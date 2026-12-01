@@ -471,7 +471,7 @@ Every tool was chosen over named alternatives, with a cost accepted on purpose. 
 | Domain types | Frozen dataclasses | Pydantic everywhere | Core stays dependency-free | Manual validation inside the core |
 | API and config schemas | Pydantic v2, `extra="forbid"` | Manual parsing, attrs | Strict validation at the edges | Runtime cost at boundaries |
 | CLI | Typer | argparse, Click | Commands from type hints | Extra dependency |
-| Database | PostgreSQL 16 + pgvector | SQLite + sqlite-vec, Qdrant | ADR-003 | A server even locally |
+| Database | PostgreSQL 18 + pgvector | SQLite + sqlite-vec, Qdrant | ADR-003, ADR-0020 | A server even locally |
 | DB access | psycopg 3 async, plain SQL, connection pool | SQLAlchemy, asyncpg | ADR-011; psycopg serves both sync CLI and async API | Hand-written mapping |
 | Migrations | Numbered `.sql` files + a small runner you write | Alembic | Teaches what migration tools do | No autogenerate or downgrades |
 | Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
