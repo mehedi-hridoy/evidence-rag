@@ -119,6 +119,8 @@ def test_failed_migration_can_be_retried_after_fix(empty_db_url: str, tmp_path: 
     assert [(r.version, r.status) for r in results] == [(1, "applied")]
 
 
+# Smoke check only: it shows the lock is not left held after a failure, not that the lock
+# serialises concurrent runners.
 def test_advisory_lock_is_released_after_failure(empty_db_url: str, tmp_path: Path) -> None:
     _write(tmp_path, "0001_bad.sql", "SELECT * FROM nope;")
     with pytest.raises(psycopg.Error):
@@ -161,3 +163,91 @@ def test_cli_migrate_applies_then_reports_skipped(
     assert "applied  0001_init" in first.output
     assert second.exit_code == 0, second.output
     assert "skipped  0001_init" in second.output
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "BEGIN;\nCREATE TABLE a (x INT);\nCOMMIT;",
+        "create table a (x int); commit;",
+        "ROLLBACK;",
+        "start   transaction;",
+        "SAVEPOINT s1;",
+        "CREATE TABLE a (x INT);\nEND;",
+        "CREATE TABLE a (x TEXT DEFAULT E'\\'');\nBEGIN;\nCOMMIT;",
+        "CREATE TABLE a$b$ (x int); COMMIT; CREATE TABLE c$b$ (y int);",
+        "PREPARE TRANSACTION 'x';",
+        "ABORT;",
+    ],
+)
+def test_transaction_control_is_rejected_before_touching_db(
+    empty_db_url: str, tmp_path: Path, body: str
+) -> None:
+    _write(tmp_path, "0001_tx.sql", body)
+
+    with pytest.raises(MigrationError, match="0001_tx.sql"):
+        run_migrations(empty_db_url, tmp_path)
+
+    assert "schema_migrations" not in _tables(empty_db_url)
+
+
+def test_transaction_words_in_comments_strings_and_function_bodies_are_allowed(
+    empty_db_url: str, tmp_path: Path
+) -> None:
+    _write(
+        tmp_path,
+        "0001_ok.sql",
+        """-- BEGIN; COMMIT;
+/* ROLLBACK; /* nested BEGIN; */ END; */
+CREATE TABLE a (note TEXT DEFAULT 'BEGIN; COMMIT;');
+CREATE FUNCTION f() RETURNS int AS $$
+BEGIN
+    RETURN 1;
+END
+$$ LANGUAGE plpgsql;
+CREATE TABLE e (note TEXT DEFAULT E'it\\'s; commit');
+CREATE TABLE f$b$ (x int);
+PREPARE p AS SELECT 1;
+CREATE FUNCTION g() RETURNS int AS $body$
+BEGIN
+    RETURN 2;
+END
+$body$ LANGUAGE plpgsql;
+""",
+    )
+
+    results = run_migrations(empty_db_url, tmp_path)
+
+    assert [(r.version, r.status) for r in results] == [(1, "applied")]
+
+
+def test_applied_migration_with_missing_file_is_rejected(empty_db_url: str, tmp_path: Path) -> None:
+    _write(tmp_path, "0001_a.sql", "CREATE TABLE a (x INT);")
+    gone = _write(tmp_path, "0002_b.sql", "CREATE TABLE b (x INT);")
+    run_migrations(empty_db_url, tmp_path)
+    gone.unlink()
+
+    with pytest.raises(MigrationError, match=r"\[2\]"):
+        run_migrations(empty_db_url, tmp_path)
+
+
+def test_unapplied_version_lower_than_max_applied_is_rejected(
+    empty_db_url: str, tmp_path: Path
+) -> None:
+    _write(tmp_path, "0001_a.sql", "CREATE TABLE a (x INT);")
+    _write(tmp_path, "0003_c.sql", "CREATE TABLE c (x INT);")
+    run_migrations(empty_db_url, tmp_path)
+    _write(tmp_path, "0002_b.sql", "CREATE TABLE b (x INT);")
+
+    with pytest.raises(MigrationError, match="0002_b.sql.*out of order"):
+        run_migrations(empty_db_url, tmp_path)
+
+    assert "b" not in _tables(empty_db_url)
+    assert _versions(empty_db_url) == [1, 3]
+
+
+def test_non_utf8_migration_is_rejected_naming_file(empty_db_url: str, tmp_path: Path) -> None:
+    (tmp_path / "0001_bin.sql").write_bytes(b"SELECT '\xff';")
+
+    with pytest.raises(MigrationError, match="0001_bin.sql"):
+        run_migrations(empty_db_url, tmp_path)
