@@ -1,7 +1,7 @@
 """Documents, their heading sections, and the parser result type."""
 
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -59,6 +59,10 @@ class ParsedDocument:
         if not self.parser_version:
             raise ValueError("parser_version must not be empty")
         _check_sections(self.text, self.sections)
+
+
+# A parser turns raw file bytes into normalised text plus sections. It raises on bad input.
+Parser = Callable[[bytes], ParsedDocument]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

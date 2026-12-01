@@ -1,17 +1,24 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
 from evidencerag.adapters.storage.db import create_pool
+from evidencerag.domain.document import Parser
 from evidencerag.interfaces.api.errors import register_error_handlers
-from evidencerag.interfaces.api.middleware import RequestIdMiddleware
-from evidencerag.interfaces.api.routers import health
+from evidencerag.interfaces.api.middleware import BodySizeLimitMiddleware, RequestIdMiddleware
+from evidencerag.interfaces.api.routers import collections, health
 from evidencerag.observability import configure_logging
 from evidencerag.settings import Settings
 
+# Keyed by lowercase suffix, e.g. ".md". Empty until the Markdown parser lands (#12/#28),
+# so real uploads return 415 for now.
+PARSERS: Mapping[str, Parser] = {}
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+
+def create_app(
+    settings: Settings | None = None, parsers: Mapping[str, Parser] | None = None
+) -> FastAPI:
     settings = settings or Settings()
     configure_logging()
 
@@ -24,7 +31,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(title="EvidenceRAG", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
+    app.state.parsers = PARSERS if parsers is None else parsers
     register_error_handlers(app)
+    # Last added is outermost: request IDs and logs cover the size-limit rejections too.
+    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(RequestIdMiddleware)
     app.include_router(health.router, prefix="/api/v1")
+    app.include_router(collections.router, prefix="/api/v1")
     return app
