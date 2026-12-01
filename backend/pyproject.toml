@@ -44,7 +44,10 @@ strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: needs a running Postgres"]
+markers = [
+    "integration: needs a running Postgres",
+    "corpus: needs the downloaded corpus under corpus/",
+]
 
 [tool.importlinter]
 root_package = "evidencerag"
