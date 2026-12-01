@@ -684,7 +684,7 @@ Each gate must pass, and its "Know" topics be explained out loud, before the nex
 ### Week 1, concretely
 
 - [ ] Repo: uv project, ruff, mypy, pytest, import-linter, GitHub Actions running all four.
-- [ ] Docker Compose with Postgres 16 + pgvector; write the migration runner and the first migration.
+- [ ] Docker Compose with Postgres 18 + pgvector (ADR-0020); write the migration runner and the first migration.
 - [ ] FastAPI app with `/health`, the error envelope, structured logging and a request ID middleware.
 - [ ] Domain dataclasses for Document, Chunk, EvidenceSpan, Question.
 - [ ] Download the FastAPI docs at a pinned commit; write the Markdown parser with tests.

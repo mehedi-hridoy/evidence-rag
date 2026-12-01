@@ -12,7 +12,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.1-pg18
         env:
           POSTGRES_USER: evidencerag
           POSTGRES_PASSWORD: evidencerag
