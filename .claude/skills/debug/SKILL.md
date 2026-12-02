@@ -78,7 +78,7 @@ Tell me about the problem. Any of these help:
 
 - **Database:** `docker compose ps` and `docker logs evidencerag-db`. The app connects on port **5434** (set in `backend/.env`). A "password authentication failed" error on 5432 means it is hitting another Postgres.
 - **Migrations:** `uv run evidencerag migrate` (run in `backend/`). A checksum mismatch means someone edited an applied migration.
-- **API:** `uv run uvicorn evidencerag.interfaces.api.app:create_app --factory --reload`, then `/api/v1/health` and the structured logs (keyed by request ID once PLT-3 lands).
+- **API:** prefer reproducing in-process with FastAPI `TestClient` inside a pytest test. If you need the real server, the user runs `uv run uvicorn evidencerag.interfaces.api.app:create_app --factory --reload` in their own terminal (agents never leave it running), then `/api/v1/health` and the structured logs (keyed by request ID once PLT-3 lands).
 - **Tests:** `uv run pytest -x -k <name>` to reproduce. Turn the reproduction into a failing test before fixing.
 - **Recent changes:** `git log --oneline -15`, `git diff main...HEAD`, and `gh pr list --state merged`.
 - **Static checks:** the same as CI: `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy src`, and `uv run lint-imports` (the layer rule).

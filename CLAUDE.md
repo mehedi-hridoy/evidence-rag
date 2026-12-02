@@ -29,7 +29,7 @@ Subagents cannot call each other; the main session runs the pipeline and passes 
 2. **tech-lead** (design) - brief, plus ADR if needed. Skip for trivial changes.
 3. **qa-engineer** (plan) - test list and fixtures.
 4. **senior-engineer** - build or scaffold; the user writes core parts.
-5. **qa-engineer** (break it) then **tech-lead** (review). Loop to 4 on Request changes.
+5. **qa-engineer** (break it, only for API, schema or concurrency changes) then **tech-lead** (review). On Request changes, the engineer fixes all findings at once and the tech-lead re-checks only the must-fix items (one round).
 6. **devops-engineer** - commit, push, PR into `dev`, then merge once CI is green and `lead-approved`.
 
 **Release:** devops promotes `dev -> qa`; qa-engineer verifies on `qa`; with the user's go-ahead devops promotes `qa -> main` and tags `vX.Y.Z`.
