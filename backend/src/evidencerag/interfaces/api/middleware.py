@@ -4,8 +4,10 @@ import uuid
 
 import structlog
 from starlette.datastructures import MutableHeaders
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from evidencerag.interfaces.api.errors import envelope
 from evidencerag.observability import bind_request_id, clear_request_context
 
 HEADER = "X-Request-ID"
@@ -74,3 +76,65 @@ def _fields(scope: Scope, status: int, start: float) -> dict[str, object]:
         "status": status,
         "duration_ms": round((time.perf_counter() - start) * 1000, 2),
     }
+
+
+_BODY_METHODS = {"POST", "PUT", "PATCH"}
+
+
+class BodySizeLimitMiddleware:
+    """Reject oversized request bodies before they are buffered (413), and chunked bodies
+    without a Content-Length (411). Pure ASGI, like RequestIdMiddleware.
+
+    Only the declared Content-Length is checked: the HTTP server enforces it (a body that
+    disagrees with it is cut off or rejected), so counting streamed bytes here would add
+    nothing. A request with neither Content-Length nor Transfer-Encoding has no body and
+    passes through.
+    """
+
+    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+        self.app = app
+        self.max_bytes = max_bytes
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or scope["method"] not in _BODY_METHODS:
+            await self.app(scope, receive, send)
+            return
+
+        headers = dict(scope["headers"])
+        raw = headers.get(b"content-length")
+        if raw is None:
+            if b"transfer-encoding" in headers:
+                await self._reject(
+                    scope, receive, send, 411, "length_required", "Content-Length required"
+                )
+                return
+            await self.app(scope, receive, send)
+            return
+        try:
+            declared = int(raw)
+        except ValueError:
+            declared = -1
+        if declared < 0:
+            await self._reject(
+                scope, receive, send, 400, "bad_request", "Invalid Content-Length header"
+            )
+            return
+        if declared > self.max_bytes:
+            limit_mib = self.max_bytes / (1024 * 1024)
+            await self._reject(
+                scope,
+                receive,
+                send,
+                413,
+                "payload_too_large",
+                f"Request body exceeds the {limit_mib:g} MiB limit",
+            )
+            return
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    async def _reject(
+        scope: Scope, receive: Receive, send: Send, status: int, code: str, message: str
+    ) -> None:
+        response = JSONResponse(status_code=status, content=envelope(code, message))
+        await response(scope, receive, send)

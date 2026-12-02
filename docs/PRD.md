@@ -251,7 +251,7 @@ So: an assistant message has one or more generations, each generation has exactl
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | collections | id, name, active_build_id | Active build answers chat |
-| documents | id, collection_id, filename, content_hash, parser_version, text | Normalized text |
+| documents | id, collection_id, filename, content_hash, parser_version, text, sections | Normalized text; sections (JSONB) are heading paths with char ranges tiling text |
 | ingestion_jobs | id, collection_id, status, progress, error | Polled by the UI |
 | index_builds | id, collection_id, doc_set_hash, chunker_config, embed_model, embed_revision, config_hash | Immutable |
 | chunks | id, build_id, document_id, ord, start_char, end_char, token_count, heading_path, text_hash | Offsets power citations and coverage |

@@ -3,9 +3,13 @@ from collections.abc import Iterator
 
 import psycopg
 import pytest
+from fakes import fake_parser
+from fastapi.testclient import TestClient
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
 
+from evidencerag.adapters.storage.migrate import run_migrations
+from evidencerag.interfaces.api.app import create_app
 from evidencerag.settings import Settings
 
 
@@ -21,3 +25,17 @@ def empty_db_url() -> Iterator[str]:
     finally:
         with psycopg.connect(admin_url, autocommit=True) as conn:
             conn.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+@pytest.fixture
+def migrated_db_url(empty_db_url: str) -> str:
+    """A fresh database with all migrations applied."""
+    run_migrations(empty_db_url)
+    return empty_db_url
+
+
+@pytest.fixture
+def client(migrated_db_url: str) -> Iterator[TestClient]:
+    app = create_app(Settings(database_url=migrated_db_url), parsers={".md": fake_parser})
+    with TestClient(app) as test_client:
+        yield test_client

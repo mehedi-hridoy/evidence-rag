@@ -1,5 +1,18 @@
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from evidencerag.services.errors import (
+    CollectionNotFound,
+    ParseFailed,
+    ServiceError,
+    UnsupportedMediaType,
+)
+
+
+def envelope(code: str, message: str, retryable: bool = False) -> dict[str, dict[str, object]]:
+    return {"error": {"code": code, "message": message, "retryable": retryable}}
 
 
 class AppError(Exception):
@@ -18,23 +31,69 @@ class ServiceUnavailable(AppError):
     retryable = True
 
 
+class ValidationFailed(AppError):
+    status_code = 422
+    code = "validation_error"
+
+
+class PayloadTooLarge(AppError):
+    status_code = 413
+    code = "payload_too_large"
+
+
+_SERVICE_STATUS: dict[type[ServiceError], int] = {
+    CollectionNotFound: 404,
+    UnsupportedMediaType: 415,
+    ParseFailed: 422,
+}
+
+_HTTP_CODES = {
+    404: "not_found",
+    405: "method_not_allowed",
+    411: "length_required",
+    413: "payload_too_large",
+}
+
+
 def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:
-        body = {"error": {"code": exc.code, "message": exc.message, "retryable": exc.retryable}}
-        return JSONResponse(status_code=exc.status_code, content=body)
+        return JSONResponse(
+            status_code=exc.status_code, content=envelope(exc.code, exc.message, exc.retryable)
+        )
+
+    @app.exception_handler(ServiceError)
+    async def handle_service_error(request: Request, exc: ServiceError) -> JSONResponse:
+        status = _SERVICE_STATUS.get(type(exc), 500)
+        return JSONResponse(status_code=status, content=envelope(exc.code, exc.message))
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Name the offending fields and error types only; never echo the submitted input.
+        problems = "; ".join(
+            f"{'.'.join(str(part) for part in err['loc'])} ({err['type']})" for err in exc.errors()
+        )
+        return JSONResponse(
+            status_code=422, content=envelope("validation_error", f"Invalid request: {problems}")
+        )
+
+    @app.exception_handler(StarletteHTTPException)
+    async def handle_http(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        code = _HTTP_CODES.get(exc.status_code, "http_error")
+        return JSONResponse(
+            status_code=exc.status_code,
+            content=envelope(code, str(exc.detail)),
+            headers=exc.headers,
+        )
 
     @app.exception_handler(Exception)
     async def handle_unexpected(request: Request, exc: Exception) -> JSONResponse:
         # Details were logged by RequestIdMiddleware; nothing internal goes to the client.
         # This handler runs outside the middleware, so read the ID from request state.
-        body = {
-            "error": {
-                "code": "internal_error",
-                "message": "Internal server error",
-                "retryable": False,
-            }
-        }
         request_id = getattr(request.state, "request_id", None)
         headers = {"X-Request-ID": request_id} if request_id else None
-        return JSONResponse(status_code=500, content=body, headers=headers)
+        return JSONResponse(
+            status_code=500,
+            content=envelope("internal_error", "Internal server error"),
+            headers=headers,
+        )

@@ -1,0 +1,77 @@
+"""SQL for the documents table. Callers own the connection and transaction."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from psycopg import AsyncConnection
+from psycopg.rows import TupleRow
+from psycopg.types.json import Jsonb
+
+from evidencerag.domain.document import ParsedDocument, Section
+from evidencerag.domain.ids import DocumentId
+
+Conn = AsyncConnection[TupleRow]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StoredDocument:
+    id: DocumentId
+    filename: str
+    parser_version: str
+    created: bool  # False: an identical file already existed in the collection (ADR-0025)
+
+
+def sections_to_json(sections: Sequence[Section]) -> list[dict[str, Any]]:
+    return [
+        {"heading_path": list(s.heading_path), "start": s.start, "end": s.end} for s in sections
+    ]
+
+
+async def insert_or_get(
+    conn: Conn,
+    *,
+    collection_id: UUID,
+    filename: str,
+    content_hash: str,
+    parsed: ParsedDocument,
+) -> StoredDocument:
+    cur = await conn.execute(
+        "INSERT INTO documents"
+        " (collection_id, filename, content_hash, parser_version, text, sections)"
+        " VALUES (%s, %s, %s, %s, %s, %s)"
+        " ON CONFLICT (collection_id, content_hash) DO NOTHING"
+        " RETURNING id",
+        (
+            collection_id,
+            filename,
+            content_hash,
+            parsed.parser_version,
+            parsed.text,
+            Jsonb(sections_to_json(parsed.sections)),
+        ),
+    )
+    row = await cur.fetchone()
+    if row is not None:
+        return StoredDocument(
+            id=DocumentId(row[0]),
+            filename=filename,
+            parser_version=parsed.parser_version,
+            created=True,
+        )
+    # Conflict: under READ COMMITTED the conflicting row is visible to this statement.
+    cur = await conn.execute(
+        "SELECT id, filename, parser_version FROM documents"
+        " WHERE collection_id = %s AND content_hash = %s",
+        (collection_id, content_hash),
+    )
+    existing = await cur.fetchone()
+    if existing is None:
+        raise RuntimeError("conflicting document vanished")
+    return StoredDocument(
+        id=DocumentId(existing[0]),
+        filename=existing[1],
+        parser_version=existing[2],
+        created=False,
+    )
