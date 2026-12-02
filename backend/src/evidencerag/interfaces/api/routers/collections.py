@@ -1,0 +1,89 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, File, Query, Request, UploadFile
+
+from evidencerag.domain.collection import Collection
+from evidencerag.interfaces.api.cursor import InvalidCursor, decode_cursor, encode_cursor
+from evidencerag.interfaces.api.errors import PayloadTooLarge, ValidationFailed
+from evidencerag.interfaces.api.schemas import (
+    CollectionListOut,
+    CollectionOut,
+    CreateCollectionRequest,
+    UploadedDocumentOut,
+    UploadOut,
+    has_control_chars,
+)
+from evidencerag.services import collections as collections_service
+from evidencerag.services.ingest import IncomingFile, ingest_documents
+
+router = APIRouter()
+
+MAX_FILENAME_CHARS = 255
+
+
+def _out(collection: Collection) -> CollectionOut:
+    return CollectionOut(id=collection.id, name=collection.name, created_at=collection.created_at)
+
+
+@router.post("/collections", status_code=201)
+async def create_collection(body: CreateCollectionRequest, request: Request) -> CollectionOut:
+    collection = await collections_service.create_collection(request.app.state.pool, body.name)
+    return _out(collection)
+
+
+@router.get("/collections")
+async def list_collections(
+    request: Request,
+    cursor: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> CollectionListOut:
+    try:
+        after = decode_cursor(cursor) if cursor is not None else None
+    except InvalidCursor as exc:
+        raise ValidationFailed("Invalid request: query.cursor (invalid_cursor)") from exc
+    page = await collections_service.list_collections(
+        request.app.state.pool, after=after, limit=limit
+    )
+    return CollectionListOut(
+        items=[_out(c) for c in page.items],
+        next_cursor=encode_cursor(page.next_after) if page.next_after is not None else None,
+    )
+
+
+@router.post("/collections/{collection_id}/documents")
+async def upload_documents(
+    collection_id: UUID,
+    request: Request,
+    files: Annotated[list[UploadFile], File()],
+) -> UploadOut:
+    settings = request.app.state.settings
+    if len(files) > settings.max_files_per_request:
+        raise PayloadTooLarge(f"At most {settings.max_files_per_request} files per request")
+    incoming: list[IncomingFile] = []
+    for file in files:
+        if not file.filename:
+            raise ValidationFailed("Invalid request: files (missing_filename)")
+        if len(file.filename) > MAX_FILENAME_CHARS or has_control_chars(file.filename):
+            raise ValidationFailed("Invalid request: files (invalid_filename)")
+        if file.size is not None and file.size > settings.max_file_bytes:
+            raise PayloadTooLarge(f"{file.filename!r} exceeds the per-file size limit")
+        data = await file.read()
+        if len(data) > settings.max_file_bytes:
+            raise PayloadTooLarge(f"{file.filename!r} exceeds the per-file size limit")
+        incoming.append(IncomingFile(filename=file.filename, data=data))
+    outcomes = await ingest_documents(
+        request.app.state.pool, request.app.state.parsers, collection_id, incoming
+    )
+    return UploadOut(
+        documents=[
+            UploadedDocumentOut(
+                id=o.id,
+                filename=o.filename,
+                content_hash=o.content_hash,
+                parser_version=o.parser_version,
+                status=o.status,
+            )
+            for o in outcomes
+        ]
+    )

@@ -251,7 +251,7 @@ So: an assistant message has one or more generations, each generation has exactl
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | collections | id, name, active_build_id | Active build answers chat |
-| documents | id, collection_id, filename, content_hash, parser_version, text | Normalized text |
+| documents | id, collection_id, filename, content_hash, parser_version, text, sections | Normalized text; sections (JSONB) are heading paths with char ranges tiling text |
 | ingestion_jobs | id, collection_id, status, progress, error | Polled by the UI |
 | index_builds | id, collection_id, doc_set_hash, chunker_config, embed_model, embed_revision, config_hash | Immutable |
 | chunks | id, build_id, document_id, ord, start_char, end_char, token_count, heading_path, text_hash | Offsets power citations and coverage |
@@ -471,7 +471,7 @@ Every tool was chosen over named alternatives, with a cost accepted on purpose. 
 | Domain types | Frozen dataclasses | Pydantic everywhere | Core stays dependency-free | Manual validation inside the core |
 | API and config schemas | Pydantic v2, `extra="forbid"` | Manual parsing, attrs | Strict validation at the edges | Runtime cost at boundaries |
 | CLI | Typer | argparse, Click | Commands from type hints | Extra dependency |
-| Database | PostgreSQL 16 + pgvector | SQLite + sqlite-vec, Qdrant | ADR-003 | A server even locally |
+| Database | PostgreSQL 18 + pgvector | SQLite + sqlite-vec, Qdrant | ADR-003, ADR-0020 | A server even locally |
 | DB access | psycopg 3 async, plain SQL, connection pool | SQLAlchemy, asyncpg | ADR-011; psycopg serves both sync CLI and async API | Hand-written mapping |
 | Migrations | Numbered `.sql` files + a small runner you write | Alembic | Teaches what migration tools do | No autogenerate or downgrades |
 | Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
@@ -684,11 +684,11 @@ Each gate must pass, and its "Know" topics be explained out loud, before the nex
 ### Week 1, concretely
 
 - [ ] Repo: uv project, ruff, mypy, pytest, import-linter, GitHub Actions running all four.
-- [ ] Docker Compose with Postgres 16 + pgvector; write the migration runner and the first migration.
+- [ ] Docker Compose with Postgres 18 + pgvector (ADR-0020); write the migration runner and the first migration.
 - [ ] FastAPI app with `/health`, the error envelope, structured logging and a request ID middleware.
 - [ ] Domain dataclasses for Document, Chunk, EvidenceSpan, Question.
 - [ ] Download the FastAPI docs at a pinned commit; write the Markdown parser with tests.
-- [ ] Write the first 20 golden questions by hand.
+- [ ] Curate the first 20 golden questions from agent drafts (see ADR-0023).
 - [ ] Write ADR-019 onward for anything decided this week that isn't already in section 12.
 
 ## 14. Risks and open questions

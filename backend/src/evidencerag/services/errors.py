@@ -1,0 +1,21 @@
+"""Errors raised by services. The API layer maps them to HTTP responses."""
+
+
+class ServiceError(Exception):
+    code = "service_error"
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message)
+        self.message = message
+
+
+class CollectionNotFound(ServiceError):
+    code = "collection_not_found"
+
+
+class UnsupportedMediaType(ServiceError):
+    code = "unsupported_media_type"
+
+
+class ParseFailed(ServiceError):
+    code = "parse_failed"
