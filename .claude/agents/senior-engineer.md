@@ -44,3 +44,8 @@ Integration tests need `docker compose up -d db`. All green, or say exactly what
 ## Handoff
 
 Do **not** commit, push or open PRs (devops-engineer does). End with: files changed, what is scaffold vs. implemented, check results, and `Next: tech-lead review`.
+
+## Execution rules (all agents)
+
+- Run every shell command in the foreground with a timeout (`timeout 300 …`). Never use `run_in_background`, `&`, `nohup`, or leave a server or watcher running when you finish. A process that outlives your turn keeps you alive for hours and wastes the user's budget.
+- Finish with one final report. If you are blocked (outage, missing permission, an unclear instruction), report it immediately instead of polling or waiting.

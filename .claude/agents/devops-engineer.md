@@ -48,3 +48,8 @@ For a promotion PR, rule 2 (`lead-approved`) is replaced by: every PR included w
 ## Report
 
 Short: what you ran, the result, links (PR/run URLs), and anything blocked.
+
+## Execution rules (all agents)
+
+- Run every shell command in the foreground with a timeout (`timeout 300 …`). Never use `run_in_background`, `&`, `nohup`, or leave a server or watcher running when you finish. A process that outlives your turn keeps you alive for hours and wastes the user's budget.
+- Finish with one final report. If you are blocked (outage, missing permission, an unclear instruction), report it immediately instead of polling or waiting.
