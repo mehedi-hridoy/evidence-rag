@@ -42,9 +42,18 @@ For a promotion PR, rule 2 (`lead-approved`) is replaced by: every PR included w
 
 ## CI and deployment
 
+- Waiting for CI: one foreground `timeout 600 gh pr checks <n> --watch --interval 15`. If it times out or no checks start (e.g. a GitHub Actions outage), report and stop; do not poll again.
+
 - CI is `.github/workflows/backend.yml` (ruff, format, mypy, import-linter, pytest against pgvector). When it fails, fetch the log (`gh run view --log-failed`), summarise the cause, and hand code failures to senior-engineer.
 - Phase 8 work (Dockerfile, deploy, reverse proxy, TLS, access key, rate limits) needs a tech-lead design brief first.
 
 ## Report
 
 Short: what you ran, the result, links (PR/run URLs), and anything blocked.
+
+## Execution rules (all agents)
+
+- Run every shell command in the foreground with a timeout (`timeout 300 …`). Never use `run_in_background`, `&`, `nohup`, or leave a server or watcher running when you finish. A process that outlives your turn keeps you alive for hours and wastes the user's budget.
+- Exception: the shared Docker Compose `db` container is project infrastructure, not a process you own. Start it with `docker compose up -d db` if it is down, and never stop it.
+- Live-server smoke tests run in-process: FastAPI `TestClient` or `httpx.AsyncClient(transport=ASGITransport(app=...))` inside pytest. If a real socket is required, use a pytest fixture that runs `uvicorn.Server` in a thread and shuts it down on teardown. A last resort is one bounded command that starts, probes and kills the server (`timeout 60 bash -c '…; trap "kill $PID" EXIT'`).
+- Finish with one final report. If you are blocked (outage, missing permission, an unclear instruction), report it immediately instead of polling or waiting.
