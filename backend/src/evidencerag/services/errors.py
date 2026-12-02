@@ -13,6 +13,10 @@ class CollectionNotFound(ServiceError):
     code = "collection_not_found"
 
 
+class CollectionNotEmpty(ServiceError):
+    code = "collection_not_empty"
+
+
 class UnsupportedMediaType(ServiceError):
     code = "unsupported_media_type"
 

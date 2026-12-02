@@ -16,12 +16,19 @@ def no_control_chars(value: str) -> str:
     return value
 
 
+CollectionName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(no_control_chars),
+]
+
+
 class CreateCollectionRequest(BaseModel):
-    name: Annotated[
-        str,
-        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-        AfterValidator(no_control_chars),
-    ]
+    name: CollectionName
+
+
+class RenameCollectionRequest(BaseModel):
+    name: CollectionName
 
 
 class CollectionOut(BaseModel):
