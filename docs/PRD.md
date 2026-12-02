@@ -88,8 +88,8 @@ Each requirement has an ID that commits, tests and ADRs can cite.
 - **ING-1** Create, rename and delete collections. Upload files via API (UI) or a folder via CLI.
 - **ING-2** Parsers for Markdown, TXT and text PDF produce normalized text with heading paths. Each parser has a version string.
 - **ING-3** Two hand-written chunkers: fixed-size by tokens with overlap; structure-aware (headings first, then size).
-- **ING-4** An index build = (document set hash, parser versions, chunker config, embedding model + revision). Builds are immutable. A collection has one active build; others are kept for experiments.
-- **ING-5** Embeddings cached by (model, revision, text hash).
+- **ING-4** An index build = (document set hash, parser versions, chunker config, embedding model + revision). Builds are immutable. A collection has one active build; others are kept for experiments (see ADR-0027).
+- **ING-5** Embeddings cached by (model, revision, text hash) (see ADR-0026).
 - **ING-6** Ingestion runs as a background task with a status (queued, parsing, chunking, embedding, ready, failed) and progress the UI can poll.
 
 ### Retrieval
@@ -247,6 +247,8 @@ The central decision: a chat request, a message, a generation and a trace are fo
 So: an assistant message has one or more generations, each generation has exactly one trace, and a run item also has exactly one trace. The trace viewer, metrics and promotion to the golden set work on traces, so they work on chat and evaluation alike.
 
 ### Tables
+
+Index builds, chunks and embeddings: see ADR-0026/0027. Traces, runs, run items and metric values: see ADR-0028.
 
 | Table | Key columns | Notes |
 | --- | --- | --- |
@@ -474,7 +476,7 @@ Every tool was chosen over named alternatives, with a cost accepted on purpose. 
 | Database | PostgreSQL 18 + pgvector | SQLite + sqlite-vec, Qdrant | ADR-003, ADR-0020 | A server even locally |
 | DB access | psycopg 3 async, plain SQL, connection pool | SQLAlchemy, asyncpg | ADR-011; psycopg serves both sync CLI and async API | Hand-written mapping |
 | Migrations | Numbered `.sql` files + a small runner you write | Alembic | Teaches what migration tools do | No autogenerate or downgrades |
-| Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
+| Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision (see ADR-0026) | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
 | Chunk tokenizer | The embedding model's tokenizer | tiktoken, whitespace | Sizes in the units the model sees | Differs from generator tokens |
 | Reranker | Local cross-encoder (`bge-reranker-base`) | None, hosted rerankers | Free; clean on/off experiment | About a second per query on CPU |
 | Claim verifier | Local NLI cross-encoder | LLM-only | Deterministic and free | 512-token premise limit |
