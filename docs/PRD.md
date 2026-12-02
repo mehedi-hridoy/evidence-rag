@@ -688,7 +688,7 @@ Each gate must pass, and its "Know" topics be explained out loud, before the nex
 - [ ] FastAPI app with `/health`, the error envelope, structured logging and a request ID middleware.
 - [ ] Domain dataclasses for Document, Chunk, EvidenceSpan, Question.
 - [ ] Download the FastAPI docs at a pinned commit; write the Markdown parser with tests.
-- [ ] Write the first 20 golden questions by hand.
+- [ ] Curate the first 20 golden questions from agent drafts (see ADR-0023).
 - [ ] Write ADR-019 onward for anything decided this week that isn't already in section 12.
 
 ## 14. Risks and open questions
