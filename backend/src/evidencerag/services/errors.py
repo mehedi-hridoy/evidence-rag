@@ -23,3 +23,19 @@ class UnsupportedMediaType(ServiceError):
 
 class ParseFailed(ServiceError):
     code = "parse_failed"
+
+
+class CollectionEmpty(ServiceError):
+    code = "collection_empty"
+
+
+class IndexBuildFailed(ServiceError):
+    code = "index_build_failed"
+
+
+class BuildNotFound(ServiceError):
+    code = "build_not_found"
+
+
+class BuildNotReady(ServiceError):
+    code = "build_not_ready"

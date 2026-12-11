@@ -1,5 +1,6 @@
 """SQL for chunks. Chunk text is not stored: it is documents.text[start:end]."""
 
+import json
 from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
@@ -79,3 +80,40 @@ async def list_for_build(
         )
         for r in await cur.fetchall()
     ]
+
+
+async def copy_many(conn: Conn, build_id: UUID, chunks: Sequence[tuple[Chunk, str]]) -> int:
+    """Bulk-insert (chunk, text_hash) pairs with COPY. Returns the number of rows written."""
+    async with (
+        conn.cursor() as cur,
+        cur.copy(
+            "COPY chunks (build_id, document_id, ord, start_char, end_char, token_count,"
+            " heading_path, text_hash) FROM STDIN"
+        ) as copy,
+    ):
+        for chunk, text_hash in chunks:
+            await copy.write_row(
+                (
+                    build_id,
+                    chunk.document_id,
+                    chunk.ord,
+                    chunk.start,
+                    chunk.end,
+                    chunk.token_count,
+                    json.dumps(list(chunk.heading_path)),
+                    text_hash,
+                )
+            )
+    return len(chunks)
+
+
+async def count_without_embedding(conn: Conn, build_id: UUID, *, model: str, revision: str) -> int:
+    """Chunks of the build whose text_hash has no cached vector for (model, revision)."""
+    cur = await conn.execute(
+        "SELECT count(*) FROM chunks c LEFT JOIN embeddings e"
+        " ON e.model = %s AND e.revision = %s AND e.text_hash = c.text_hash"
+        " WHERE c.build_id = %s AND e.text_hash IS NULL",
+        (model, revision, build_id),
+    )
+    row = await cur.fetchone()
+    return int(row[0]) if row else 0

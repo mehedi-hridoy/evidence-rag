@@ -58,5 +58,12 @@ async def missing(
     conn: Conn, *, model: str, revision: str, text_hashes: Sequence[str]
 ) -> list[str]:
     """Hashes with no cached vector, in input order, without duplicates."""
-    found = await get_many(conn, model=model, revision=revision, text_hashes=text_hashes)
+    if not text_hashes:
+        return []
+    cur = await conn.execute(
+        "SELECT text_hash FROM embeddings"
+        " WHERE model = %s AND revision = %s AND text_hash = ANY(%s)",
+        (model, revision, list(text_hashes)),
+    )
+    found = {row[0] for row in await cur.fetchall()}
     return [h for h in dict.fromkeys(text_hashes) if h not in found]

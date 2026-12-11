@@ -130,21 +130,41 @@ async def mark_failed(conn: Conn, build_id: UUID) -> None:
     await _finish(conn, build_id, BuildStatus.FAILED)
 
 
+class BuildNotFoundError(LookupError):
+    """No such build in that collection."""
+
+
+class BuildNotReadyError(ValueError):
+    """The build exists but is not 'ready'."""
+
+
 async def set_active(conn: Conn, *, collection_id: UUID, build_id: UUID | None) -> None:
-    """Point the collection at a ready build of the same collection (None clears it)."""
-    if build_id is not None:
+    """Point the collection at a ready build of the same collection (None clears it).
+
+    The only activation path: one UPDATE guarded on status='ready', so it cannot race with
+    the status flip.
+    """
+    if build_id is None:
         cur = await conn.execute(
-            "SELECT status FROM index_builds WHERE id = %s AND collection_id = %s",
-            (build_id, collection_id),
+            "UPDATE collections SET active_build_id = NULL WHERE id = %s", (collection_id,)
         )
-        row = await cur.fetchone()
-        if row is None or row[0] != BuildStatus.READY.value:
-            raise ValueError("active build must be a ready build of the collection")
+        if cur.rowcount != 1:
+            raise LookupError(f"collection {collection_id} not found")
+        return
     cur = await conn.execute(
-        "UPDATE collections SET active_build_id = %s WHERE id = %s", (build_id, collection_id)
+        "UPDATE collections c SET active_build_id = b.id FROM index_builds b"
+        " WHERE c.id = %s AND b.id = %s AND b.collection_id = c.id AND b.status = 'ready'",
+        (collection_id, build_id),
     )
-    if cur.rowcount != 1:
-        raise LookupError(f"collection {collection_id} not found")
+    if cur.rowcount == 1:
+        return
+    cur = await conn.execute(
+        "SELECT 1 FROM index_builds WHERE id = %s AND collection_id = %s",
+        (build_id, collection_id),
+    )
+    if await cur.fetchone() is None:
+        raise BuildNotFoundError(f"build {build_id} not found in collection {collection_id}")
+    raise BuildNotReadyError(f"build {build_id} is not ready")
 
 
 async def get_active(conn: Conn, collection_id: UUID) -> IndexBuild | None:
@@ -155,3 +175,28 @@ async def get_active(conn: Conn, collection_id: UUID) -> IndexBuild | None:
     )
     row = await cur.fetchone()
     return None if row is None else _to_build(row)
+
+
+async def lock(conn: Conn, build_id: UUID) -> None:
+    """Session-level advisory lock marking this connection as the live builder."""
+    await conn.execute("SELECT pg_advisory_lock(hashtextextended(%s, 0))", (str(build_id),))
+
+
+async def try_lock(conn: Conn, build_id: UUID) -> bool:
+    cur = await conn.execute(
+        "SELECT pg_try_advisory_lock(hashtextextended(%s, 0))", (str(build_id),)
+    )
+    row = await cur.fetchone()
+    return bool(row and row[0])
+
+
+async def unlock_all(conn: Conn) -> None:
+    await conn.execute("SELECT pg_advisory_unlock_all()")
+
+
+async def mark_failed_if_building(conn: Conn, build_id: UUID) -> None:
+    await conn.execute(
+        "UPDATE index_builds SET status = 'failed', finished_at = NOW()"
+        " WHERE id = %s AND status = 'building'",
+        (build_id,),
+    )
