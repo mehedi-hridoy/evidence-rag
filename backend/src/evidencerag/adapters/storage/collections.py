@@ -25,6 +25,21 @@ async def insert(conn: Conn, name: str) -> Collection:
     return _to_collection(row)
 
 
+async def rename(conn: Conn, collection_id: UUID, name: str) -> Collection | None:
+    cur = await conn.execute(
+        "UPDATE collections SET name = %s WHERE id = %s RETURNING id, name, created_at",
+        (name, collection_id),
+    )
+    row = await cur.fetchone()
+    return _to_collection(row) if row is not None else None
+
+
+async def delete(conn: Conn, collection_id: UUID) -> bool:
+    """True if a row was deleted. Raises RestrictViolation if documents reference it."""
+    cur = await conn.execute("DELETE FROM collections WHERE id = %s", (collection_id,))
+    return cur.rowcount == 1
+
+
 async def exists(conn: Conn, collection_id: UUID) -> bool:
     cur = await conn.execute("SELECT 1 FROM collections WHERE id = %s", (collection_id,))
     return await cur.fetchone() is not None
