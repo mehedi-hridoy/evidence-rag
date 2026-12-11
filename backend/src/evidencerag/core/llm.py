@@ -1,0 +1,99 @@
+"""LLM port (PRD PLT-1). Pure: no I/O, implementations live in adapters."""
+
+from collections.abc import AsyncGenerator
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+Role = Literal["system", "user", "assistant"]
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    role: Role
+    content: str
+
+
+@dataclass(frozen=True, slots=True)
+class Usage:
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class Delta:
+    """One streamed chunk. Text deltas carry only ``text``; the stream ends with exactly one
+    final item (empty text) carrying ``finish_reason``, ``usage`` and ``cost_usd``."""
+
+    text: str = ""
+    finish_reason: str | None = None
+    usage: Usage | None = None
+    cost_usd: float | None = None
+    cache_hit: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class Completion:
+    text: str
+    model: str
+    usage: Usage | None = None
+    finish_reason: str | None = None
+    cost_usd: float | None = None
+    cache_hit: bool = False
+
+
+class LLMError(Exception):
+    """Base of all provider failures. ``retryable`` feeds the API error envelope."""
+
+    code = "llm_error"
+    retryable = False
+
+
+class LLMRateLimitError(LLMError):
+    code = "llm_rate_limited"
+    retryable = True
+
+
+class LLMProviderError(LLMError):
+    """Provider 5xx, malformed stream, or connection failure."""
+
+    code = "llm_provider_error"
+    retryable = True
+
+
+class LLMTimeoutError(LLMError):
+    code = "llm_timeout"
+    retryable = True
+
+
+class LLMBadRequestError(LLMError):
+    """4xx other than 429: retrying the same request cannot succeed."""
+
+    code = "llm_bad_request"
+    retryable = False
+
+
+class LLMClient(Protocol):
+    """Chat-completion client. ``stream`` raises typed ``LLMError`` subclasses.
+
+    Cancelling the consumer (``aclose`` or task cancellation) must release the connection.
+    """
+
+    def stream(
+        self,
+        messages: list[Message],
+        model: str,
+        *,
+        temperature: float = 0.0,
+        max_tokens: int | None = None,
+        seed: int | None = None,
+    ) -> AsyncGenerator[Delta, None]: ...
+
+    async def complete(
+        self,
+        messages: list[Message],
+        model: str,
+        *,
+        temperature: float = 0.0,
+        max_tokens: int | None = None,
+        seed: int | None = None,
+    ) -> Completion: ...

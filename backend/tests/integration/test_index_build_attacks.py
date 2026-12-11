@@ -89,7 +89,9 @@ def test_cancelled_build_releases_advisory_lock_and_does_not_strand_building_row
         with pytest.raises(asyncio.CancelledError):
             await task
         locks = await _scalar(
-            pool, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted"
+            pool,
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND granted "
+            "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
         )
         assert locks == 0, "session advisory lock leaked back into the pool"
         status = await _scalar(pool, "SELECT status FROM index_builds")
