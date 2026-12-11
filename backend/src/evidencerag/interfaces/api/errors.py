@@ -6,6 +6,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from evidencerag.services.errors import (
     CollectionNotEmpty,
     CollectionNotFound,
+    DocumentInUse,
+    DocumentNotFound,
     ParseFailed,
     ServiceError,
     UnsupportedMediaType,
@@ -45,6 +47,8 @@ class PayloadTooLarge(AppError):
 _SERVICE_STATUS: dict[type[ServiceError], int] = {
     CollectionNotFound: 404,
     CollectionNotEmpty: 409,
+    DocumentNotFound: 404,
+    DocumentInUse: 409,
     UnsupportedMediaType: 415,
     ParseFailed: 422,
 }

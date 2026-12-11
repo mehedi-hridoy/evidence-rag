@@ -346,7 +346,8 @@ REST resources plus one SSE stream per generation, all under `/api/v1`. Routers 
 | POST | /collections | Create a collection |
 | GET | /collections | List collections |
 | PATCH | /collections/{id} | Rename a collection (`{"name"}`); 404 `collection_not_found` |
-| DELETE | /collections/{id} | Delete an empty collection (204); 409 `collection_not_empty` while it has documents or other dependent data, no cascade (ADR-0020) |
+| DELETE | /collections/{id} | Delete an empty collection (204); 409 `collection_not_empty` while it has documents or other dependent data, no cascade (ADR-0020, ADR-0029) |
+| DELETE | /collections/{id}/documents/{doc_id} | Delete a document (204); 404 `collection_not_found` / `document_not_found`; 409 `document_in_use` while an index build references it (ADR-0029) |
 | POST | /collections/{id}/documents | Upload files (multipart); starts an ingestion job |
 | GET | /ingestion-jobs/{id} | Job status and progress |
 | GET | /documents/{id}/passages?start=&end= | Source text around a citation, for the preview pane |
