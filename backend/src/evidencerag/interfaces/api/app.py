@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from evidencerag.adapters.llm.cache import CachedLLMClient
 from evidencerag.adapters.llm.fake import FakeLLMClient
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
+from evidencerag.adapters.parsers.markdown import parse as parse_markdown
 from evidencerag.adapters.storage.db import create_pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
 from evidencerag.core.llm import LLMClient
@@ -16,9 +17,8 @@ from evidencerag.interfaces.api.routers import collections, health
 from evidencerag.observability import configure_logging
 from evidencerag.settings import Settings
 
-# Keyed by lowercase suffix, e.g. ".md". Empty until the Markdown parser lands (#12/#28),
-# so real uploads return 415 for now.
-PARSERS: Mapping[str, Parser] = {}
+# Keyed by lowercase suffix, e.g. ".md".
+PARSERS: Mapping[str, Parser] = {".md": parse_markdown}
 
 
 def create_app(

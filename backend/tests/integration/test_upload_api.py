@@ -6,6 +6,7 @@ import pytest
 from fakes import fake_parser
 from fastapi.testclient import TestClient
 
+from evidencerag.adapters.parsers.markdown import PARSER_VERSION
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.interfaces.api.app import create_app
 from evidencerag.settings import Settings
@@ -147,10 +148,13 @@ def test_extension_match_is_case_insensitive(client: TestClient) -> None:
     assert _upload(client, cid, _files(("A.MD", "x"))).status_code == 200
 
 
-def test_default_app_has_no_parsers_so_415(migrated_db_url: str) -> None:
+def test_default_app_parses_markdown_and_rejects_other_types(migrated_db_url: str) -> None:
     with TestClient(create_app(Settings(database_url=migrated_db_url))) as client:
         cid = _collection(client)
-        assert _upload(client, cid, _files(("a.md", "x"))).status_code == 415
+        ok = _upload(client, cid, _files(("a.md", "# A\nx\n")))
+        assert ok.status_code == 200
+        assert ok.json()["documents"][0]["parser_version"] == PARSER_VERSION
+        assert _upload(client, cid, _files(("a.pdf", "x"))).status_code == 415
 
 
 def test_missing_files_field_is_422(client: TestClient) -> None:
