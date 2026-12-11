@@ -74,7 +74,7 @@ layers = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["sentence_transformers", "torch"]
+module = ["sentence_transformers", "torch", "transformers"]
 ignore_missing_imports = true
 
 # CPU-only torch: keeps CUDA/nvidia/triton wheels out of uv.lock (ADR-0026 is CPU-only).
