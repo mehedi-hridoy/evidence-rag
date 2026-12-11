@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 
 from evidencerag.domain.collection import Collection
 from evidencerag.interfaces.api.cursor import InvalidCursor, decode_cursor, encode_cursor
@@ -10,6 +10,7 @@ from evidencerag.interfaces.api.schemas import (
     CollectionListOut,
     CollectionOut,
     CreateCollectionRequest,
+    RenameCollectionRequest,
     UploadedDocumentOut,
     UploadOut,
     has_control_chars,
@@ -49,6 +50,22 @@ async def list_collections(
         items=[_out(c) for c in page.items],
         next_cursor=encode_cursor(page.next_after) if page.next_after is not None else None,
     )
+
+
+@router.patch("/collections/{collection_id}")
+async def rename_collection(
+    collection_id: UUID, body: RenameCollectionRequest, request: Request
+) -> CollectionOut:
+    collection = await collections_service.rename_collection(
+        request.app.state.pool, collection_id, body.name
+    )
+    return _out(collection)
+
+
+@router.delete("/collections/{collection_id}", status_code=204)
+async def delete_collection(collection_id: UUID, request: Request) -> Response:
+    await collections_service.delete_collection(request.app.state.pool, collection_id)
+    return Response(status_code=204)
 
 
 @router.post("/collections/{collection_id}/documents")
