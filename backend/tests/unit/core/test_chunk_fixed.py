@@ -15,7 +15,6 @@ from evidencerag.domain.document import Section
 from evidencerag.domain.ids import DocumentId
 
 DOC = DocumentId(uuid.UUID(int=1))
-xfail_scaffold = pytest.mark.xfail(raises=NotImplementedError, strict=True)
 
 
 def ws_tokens(text: str) -> list[tuple[int, int]]:
@@ -60,10 +59,9 @@ def test_config_invalid(size: int, overlap: int) -> None:
         FixedChunkerConfig(chunk_tokens=size, overlap_tokens=overlap)
 
 
-# --- chunker (scaffold, xfail until implemented) ---
+# --- chunker ---
 
 
-@xfail_scaffold
 def test_no_overlap_short_tail() -> None:
     # 10 tokens, size 4, stride 4: [0:4) [4:8) [8:10) -> counts 4, 4, 2
     ws = words(10)
@@ -73,7 +71,6 @@ def test_no_overlap_short_tail() -> None:
     assert [c.ord for c in chunks] == [0, 1, 2]
 
 
-@xfail_scaffold
 def test_overlap_1() -> None:
     # 10 tokens, size 4, stride 3: starts 0,3,6 -> [0:4) [3:7) [6:10); the last reaches
     # token 10, so no window at start 9 (would be a 1-token duplicate tail).
@@ -83,7 +80,6 @@ def test_overlap_1() -> None:
     assert [c.token_count for c in chunks] == [4, 4, 4]
 
 
-@xfail_scaffold
 def test_overlap_2() -> None:
     # stride 2: starts 0,2,4,6 -> [0:4) [2:6) [4:8) [6:10); start 8 would give [8:10),
     # fully covered by the previous window, so it is not emitted.
@@ -92,7 +88,6 @@ def test_overlap_2() -> None:
     assert [c.text for c in chunks] == expected_texts(ws, [(0, 4), (2, 6), (4, 8), (6, 10)])
 
 
-@xfail_scaffold
 def test_exact_multiple() -> None:
     # 8 tokens, size 4, overlap 0: [0:4) [4:8), no empty third window.
     ws = words(8)
@@ -103,7 +98,6 @@ def test_exact_multiple() -> None:
     assert [c.text for c in chunks] == expected_texts(ws, [(0, 4), (2, 6), (4, 8)])
 
 
-@xfail_scaffold
 def test_fewer_tokens_than_chunk_size() -> None:
     # 3 tokens, size 4: a single short chunk [0:3).
     ws = words(3)
@@ -113,12 +107,10 @@ def test_fewer_tokens_than_chunk_size() -> None:
     assert (chunks[0].start, chunks[0].end) == (0, 8)
 
 
-@xfail_scaffold
 def test_zero_tokens() -> None:
     assert run("   \n  ", 4, 1) == []
 
 
-@xfail_scaffold
 def test_offsets_contract_and_no_stripping() -> None:
     # Leading/trailing whitespace between tokens must not leak: chunk starts at the first
     # token's start and ends at the last token's end, interior whitespace preserved.
@@ -134,7 +126,6 @@ def test_offsets_contract_and_no_stripping() -> None:
     assert chunks[0].text == "alpha   beta"
 
 
-@xfail_scaffold
 def test_heading_path_from_section_of_start() -> None:
     # "# A\none two\n" is chars 0..12 (section A); "# B\nthree four five" is 12..end.
     text = "# A\none two\n# B\nthree four five"
@@ -153,7 +144,6 @@ def test_heading_path_from_section_of_start() -> None:
     assert chunks[1].end > 12
 
 
-@xfail_scaffold
 def test_non_ascii_offsets_are_code_points() -> None:
     ws = ["héllo", "wörld", "日本語", "テスト", "ñandú"]
     text = " ".join(ws)
@@ -164,13 +154,11 @@ def test_non_ascii_offsets_are_code_points() -> None:
     assert all(text[c.start : c.end] == c.text for c in chunks)
 
 
-@xfail_scaffold
 def test_deterministic() -> None:
     text = " ".join(words(25))
     assert run(text, 6, 2) == run(text, 6, 2)
 
 
-@xfail_scaffold
 def test_full_coverage_and_overlap_property() -> None:
     text = " ".join(words(37))
     size, overlap = 5, 2
@@ -184,12 +172,10 @@ def test_full_coverage_and_overlap_property() -> None:
     assert all(c.token_count <= size for c in chunks)
 
 
-@xfail_scaffold
 def test_document_id_propagated() -> None:
     assert all(c.document_id == DOC for c in run(" ".join(words(6)), 2, 0))
 
 
-@xfail_scaffold
 def test_size_one_and_single_token() -> None:
     ws = words(3)
     chunks = run(" ".join(ws), 1, 0)
@@ -199,7 +185,6 @@ def test_size_one_and_single_token() -> None:
     assert [(c.text, c.start, c.end, c.token_count) for c in single] == [("only", 0, 4, 1)]
 
 
-@xfail_scaffold
 @pytest.mark.parametrize(
     ("spans", "size"),
     [
@@ -222,7 +207,6 @@ def test_invalid_spans_raise(spans: list[tuple[int, int]], size: int) -> None:
         )
 
 
-@xfail_scaffold
 def test_window_properties_exhaustive_small() -> None:
     for n in range(0, 13):
         for size in range(1, 6):

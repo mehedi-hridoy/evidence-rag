@@ -22,6 +22,7 @@ Contract of ``chunk_fixed``:
 * Fixed windows may start or end mid-word, by design (the tokenizer decides the units).
 """
 
+from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -64,4 +65,33 @@ def chunk_fixed(
     ``tokens`` are (start, end) character spans into ``text``, sorted and
     non-overlapping. ``sections`` tile ``text``. Raises ``ValueError`` on invalid spans.
     """
-    raise NotImplementedError
+    prev_end = 0
+    for a, b in tokens:
+        if not (prev_end <= a < b <= len(text)):
+            raise ValueError(f"invalid token spans: ({a}, {b}) after end {prev_end}")
+        prev_end = b
+    n = len(tokens)
+    if n == 0:
+        return []
+    section_starts = [sec.start for sec in sections]
+    chunks: list[Chunk] = []
+    s = 0
+    while True:
+        e = min(s + config.chunk_tokens, n)
+        start, end = tokens[s][0], tokens[e - 1][1]
+        idx = max(bisect_right(section_starts, start) - 1, 0)
+        chunks.append(
+            Chunk(
+                document_id=document_id,
+                ord=len(chunks),
+                start=start,
+                end=end,
+                token_count=e - s,
+                heading_path=sections[idx].heading_path if sections else (),
+                text=text[start:end],
+            )
+        )
+        if e >= n:
+            break
+        s += config.stride
+    return chunks
