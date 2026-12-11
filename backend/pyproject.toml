@@ -56,6 +56,7 @@ testpaths = ["tests"]
 markers = [
   "integration: needs a running Postgres",
   "model: loads the real embedding model (skipped by default)",
+  "corpus: needs the downloaded corpus under corpus/",
 ]
 addopts = "-m \"not model\""
 

@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
+from evidencerag.adapters.parsers.markdown import parse as parse_markdown
 from evidencerag.adapters.storage.db import create_pool
 from evidencerag.domain.document import Parser
 from evidencerag.interfaces.api.errors import register_error_handlers
@@ -11,9 +12,8 @@ from evidencerag.interfaces.api.routers import collections, health
 from evidencerag.observability import configure_logging
 from evidencerag.settings import Settings
 
-# Keyed by lowercase suffix, e.g. ".md". Empty until the Markdown parser lands (#12/#28),
-# so real uploads return 415 for now.
-PARSERS: Mapping[str, Parser] = {}
+# Keyed by lowercase suffix, e.g. ".md".
+PARSERS: Mapping[str, Parser] = {".md": parse_markdown}
 
 
 def create_app(
