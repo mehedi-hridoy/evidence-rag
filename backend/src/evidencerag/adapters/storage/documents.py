@@ -29,6 +29,12 @@ def sections_to_json(sections: Sequence[Section]) -> list[dict[str, Any]]:
     ]
 
 
+def sections_from_json(raw: Sequence[dict[str, Any]]) -> tuple[Section, ...]:
+    return tuple(
+        Section(heading_path=tuple(s["heading_path"]), start=s["start"], end=s["end"]) for s in raw
+    )
+
+
 async def insert_or_get(
     conn: Conn,
     *,
@@ -75,3 +81,33 @@ async def insert_or_get(
         parser_version=existing[2],
         created=False,
     )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MemberRow:
+    id: DocumentId
+    content_hash: str
+    parser_version: str
+
+
+async def lock_members(conn: Conn, collection_id: UUID) -> list[MemberRow]:
+    """Documents of a collection, share-locked so none can be deleted until the tx ends."""
+    cur = await conn.execute(
+        "SELECT id, content_hash, parser_version FROM documents"
+        " WHERE collection_id = %s ORDER BY id FOR SHARE",
+        (collection_id,),
+    )
+    return [
+        MemberRow(id=DocumentId(r[0]), content_hash=r[1], parser_version=r[2])
+        for r in await cur.fetchall()
+    ]
+
+
+async def get_text_and_sections(
+    conn: Conn, document_id: UUID
+) -> tuple[str, tuple[Section, ...]] | None:
+    cur = await conn.execute("SELECT text, sections FROM documents WHERE id = %s", (document_id,))
+    row = await cur.fetchone()
+    if row is None:
+        return None
+    return row[0], sections_from_json(row[1])

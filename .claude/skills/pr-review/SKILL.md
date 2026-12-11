@@ -25,7 +25,7 @@ Review the user's change the way a strict senior engineer would. **Review only: 
 7. **Migrations:** new numbered file `NNNN_name.sql`. An existing migration is never edited (the runner checks checksums).
 8. **Errors:** API errors use the one envelope `{"error": {"code", "message", "retryable"}}` with the right status code. No stack traces leave the server (PLT-4).
 9. **API conventions:** under `/api/v1`, cursor pagination (never offset), and `Idempotency-Key` where the PRD requires it.
-10. **Determinism:** anything evaluation touches is reproducible: pinned versions, seeded randomness, and hashed configs.
+10. **Determinism:** anything evaluation touches is reproducible: pinned versions, seeded randomness, and hashed configs. A chunker change that can alter output must bump that module's `VERSION`, or `config_hash` silently reuses the old build (ADR-0027).
 
 ## General review dimensions
 

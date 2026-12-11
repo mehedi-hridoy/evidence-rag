@@ -1,4 +1,10 @@
+import hashlib
+from collections.abc import Sequence
+
+from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import ParsedDocument, Section
+from evidencerag.domain.ids import DocumentId
+from evidencerag.domain.index_build import ChunkerSpec
 
 
 def fake_parser(data: bytes) -> ParsedDocument:
@@ -11,3 +17,53 @@ def fake_parser(data: bytes) -> ParsedDocument:
         sections=(Section(heading_path=(), start=0, end=len(text)),),
         parser_version="fake-1",
     )
+
+
+# --- index-build test doubles. FAKES: they are not the real chunker (#41) or tokenizer. ---
+
+
+class FakeTokenizer:
+    """Whitespace-token spans; counts calls."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def token_spans(self, text: str) -> list[tuple[int, int]]:
+        self.calls += 1
+        spans: list[tuple[int, int]] = []
+        i = 0
+        for word in text.split():
+            start = text.index(word, i)
+            spans.append((start, start + len(word)))
+            i = start + len(word)
+        return spans
+
+
+def fake_chunker(size: int = 10, version: str = "fake-1") -> ChunkerSpec:
+    """TEST-ONLY chunker: consecutive windows of `size` characters, ord per document."""
+
+    def fn(
+        *,
+        document_id: DocumentId,
+        text: str,
+        sections: Sequence[Section],
+        tokens: Sequence[tuple[int, int]],
+    ) -> list[Chunk]:
+        return [
+            Chunk(
+                document_id=document_id,
+                ord=n,
+                start=s,
+                end=min(s + size, len(text)),
+                token_count=1,
+                heading_path=(),
+                text=text[s : s + size],
+            )
+            for n, s in enumerate(range(0, len(text), size))
+        ]
+
+    return ChunkerSpec(name="fake-window", version=version, params={"size": size}, fn=fn)
+
+
+def content_hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()

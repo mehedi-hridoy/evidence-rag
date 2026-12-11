@@ -62,6 +62,10 @@ class CachedEmbedder:
         self._cache = cache
 
     @property
+    def cache(self) -> EmbeddingCache:
+        return self._cache
+
+    @property
     def model_id(self) -> str:
         return self._inner.model_id
 
