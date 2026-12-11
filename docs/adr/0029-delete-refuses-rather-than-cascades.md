@@ -1,6 +1,6 @@
 # ADR-0029: Deleting Documents and Collections Refuses Rather Than Cascades
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-11, by the user)
 - **Date:** 2026-12-11
 
 ## Context
