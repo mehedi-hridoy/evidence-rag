@@ -16,6 +16,7 @@ from evidencerag.interfaces.api.schemas import (
     has_control_chars,
 )
 from evidencerag.services import collections as collections_service
+from evidencerag.services import documents as documents_service
 from evidencerag.services.ingest import IncomingFile, ingest_documents
 
 router = APIRouter()
@@ -65,6 +66,12 @@ async def rename_collection(
 @router.delete("/collections/{collection_id}", status_code=204)
 async def delete_collection(collection_id: UUID, request: Request) -> Response:
     await collections_service.delete_collection(request.app.state.pool, collection_id)
+    return Response(status_code=204)
+
+
+@router.delete("/collections/{collection_id}/documents/{document_id}", status_code=204)
+async def delete_document(collection_id: UUID, document_id: UUID, request: Request) -> Response:
+    await documents_service.delete_document(request.app.state.pool, collection_id, document_id)
     return Response(status_code=204)
 
 

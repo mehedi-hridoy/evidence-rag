@@ -17,6 +17,14 @@ class CollectionNotEmpty(ServiceError):
     code = "collection_not_empty"
 
 
+class DocumentNotFound(ServiceError):
+    code = "document_not_found"
+
+
+class DocumentInUse(ServiceError):
+    code = "document_in_use"
+
+
 class UnsupportedMediaType(ServiceError):
     code = "unsupported_media_type"
 

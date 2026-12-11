@@ -75,3 +75,11 @@ async def insert_or_get(
         parser_version=existing[2],
         created=False,
     )
+
+
+async def delete(conn: Conn, collection_id: UUID, document_id: UUID) -> bool:
+    """True if deleted. Raises a FK/Restrict violation if an index build references it."""
+    cur = await conn.execute(
+        "DELETE FROM documents WHERE id = %s AND collection_id = %s", (document_id, collection_id)
+    )
+    return cur.rowcount == 1
