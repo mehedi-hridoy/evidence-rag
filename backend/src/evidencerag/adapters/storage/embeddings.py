@@ -15,7 +15,8 @@ Conn = AsyncConnection[TupleRow]
 DIM = 384
 
 
-def _to_text(vector: Sequence[float]) -> str:
+def to_text(vector: Sequence[float]) -> str:
+    """pgvector text form `[x,y,...]`; float32 values round-trip exactly."""
     if len(vector) != DIM:
         raise ValueError(f"vector must have {DIM} dimensions, got {len(vector)}")
     return "[" + ",".join(repr(float(x)) for x in vector) + "]"
@@ -34,7 +35,7 @@ async def insert_many(
         cur = await conn.execute(
             "INSERT INTO embeddings (model, revision, text_hash, vector)"
             " VALUES (%s, %s, %s, %s::vector) ON CONFLICT DO NOTHING",
-            (model, revision, text_hash, _to_text(vector)),
+            (model, revision, text_hash, to_text(vector)),
         )
         inserted += cur.rowcount
     return inserted
