@@ -10,6 +10,7 @@ requires-python = ">=3.12"
 dependencies = [
     "anyio>=4.15.1",
     "fastapi>=0.162.0",
+    "numpy>=2.5.5",
     "psycopg[binary,pool]>=3.3.6",
     "pydantic-settings>=2.16.2",
     "python-multipart>=0.0.34",
@@ -20,6 +21,12 @@ dependencies = [
 
 [project.scripts]
 evidencerag = "evidencerag.interfaces.cli:app"
+
+[project.optional-dependencies]
+model = [
+    "sentence-transformers>=6.3.0",
+    "torch",
+]
 
 [build-system]
 requires = ["uv_build>=0.11.18,<0.12.0"]
@@ -46,7 +53,11 @@ strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: needs a running Postgres"]
+markers = [
+  "integration: needs a running Postgres",
+  "model: loads the real embedding model (skipped by default)",
+]
+addopts = "-m \"not model\""
 
 [tool.importlinter]
 root_package = "evidencerag"
@@ -61,3 +72,16 @@ layers = [
   "evidencerag.core",
   "evidencerag.domain",
 ]
+
+[[tool.mypy.overrides]]
+module = ["sentence_transformers", "torch"]
+ignore_missing_imports = true
+
+# CPU-only torch: keeps CUDA/nvidia/triton wheels out of uv.lock (ADR-0026 is CPU-only).
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
