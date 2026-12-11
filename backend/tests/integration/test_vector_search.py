@@ -23,6 +23,7 @@ from psycopg.types.json import Jsonb
 from evidencerag.adapters.storage import chunks, embeddings, index_builds
 from evidencerag.adapters.storage.migrate import run_migrations
 from evidencerag.adapters.storage.vector_search import SEARCH_SQL, search_build
+from evidencerag.core.retrieval.vector_reference import exact_cosine_top_k
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.ids import ChunkId, DocumentId
 from evidencerag.domain.index_build import IndexBuild
@@ -240,12 +241,8 @@ def _check_equivalent(
             assert {h.chunk_id for h in pg[a:]} <= ref_set
 
 
-@pytest.mark.xfail(
-    raises=NotImplementedError, strict=True, reason="exact_cosine_top_k not yet written (#43)"
-)
 def test_pgvector_matches_numpy_reference(world: World) -> None:
-    topk = pytest.importorskip("evidencerag.core.retrieval.vector_reference").exact_cosine_top_k
-    topk(world.queries[0], world.matrix, 15)  # fail fast while the reference is a scaffold
+    topk = exact_cosine_top_k
     results = asyncio.run(_search_all(world, [1, 10, 50]))
     results.update(asyncio.run(_search_all(world, [N + 10], n_queries=5)))  # k > n
     exact_ranks = total_ranks = 0
@@ -255,12 +252,17 @@ def test_pgvector_matches_numpy_reference(world: World) -> None:
         if k == 10:
             ref = topk(q, world.matrix, k + 5)
             runs = _runs([r.score for r in ref])
-            total_ranks += k
-            exact_ranks += sum(1 for a, b in runs if b - a == 1 and a < k)
+            if qi < 170:  # random queries: ranks mostly one-for-one
+                total_ranks += k
+                exact_ranks += sum(1 for a, b in runs if b - a == 1 and a < k)
             if qi >= 170:  # cluster and duplicate queries must really exercise the set rule
                 assert any(b - a > 1 for a, b in runs), qi
-    # Most ranks must be checked one-for-one, not as sets.
-    assert exact_ranks / total_ranks > 0.95
+    # The 170 random queries are checked mostly one-for-one (measured 98.4%; the rest are
+    # cluster members in their top-k plus a few chance near-ties (within GAP) between
+    # unrelated random vectors; both legitimately form near-tie runs). The 30 adversarial
+    # cluster/duplicate queries are excluded: they diluted this ratio to ~0.94 and are covered
+    # by the set rule.
+    assert exact_ranks / total_ranks > 0.97
 
 
 def test_duplicate_texts_come_back_in_row_key_order(world: World) -> None:
@@ -268,6 +270,8 @@ def test_duplicate_texts_come_back_in_row_key_order(world: World) -> None:
     for qi, g in world.dup_queries.items():
         hits = results[(qi, 10)]
         assert [h.chunk_id for h in hits[:3]] == world.dup_groups[g]
+        ref = exact_cosine_top_k(world.queries[qi], world.matrix, 3)
+        assert [world.ids[r.index] for r in ref] == world.dup_groups[g]
         assert [h.score for h in hits[:3]] == [pytest.approx(1.0, abs=1e-6)] * 3
 
 

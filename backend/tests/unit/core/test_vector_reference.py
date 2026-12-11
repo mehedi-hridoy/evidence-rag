@@ -1,4 +1,4 @@
-"""Tests for the NumPy exact cosine reference (RET-1). Scaffold: all xfail until implemented.
+"""Tests for the NumPy exact cosine reference (RET-1).
 
 Expected values are derived by hand in comments.
 """
@@ -10,8 +10,6 @@ import numpy as np
 import pytest
 
 from evidencerag.core.retrieval.vector_reference import VectorHit, exact_cosine_top_k
-
-todo = pytest.mark.xfail(raises=NotImplementedError, strict=True)
 
 
 def f32(rows: list[list[float]]) -> np.ndarray:
@@ -31,7 +29,6 @@ TOY_ORDER = [2, 1, 4, 0, 3]
 TOY_SCORES = [1.0, math.sqrt(2) / 2, 0.5, 0.0, -1.0]
 
 
-@todo
 def test_toy_angles_ranked_by_cosine() -> None:
     hits = exact_cosine_top_k(TOY_Q, TOY, 5)
     assert [h.index for h in hits] == TOY_ORDER
@@ -39,7 +36,6 @@ def test_toy_angles_ranked_by_cosine() -> None:
     assert [h.score for h in hits] == pytest.approx(TOY_SCORES, abs=1e-6)
 
 
-@todo
 def test_top_k_truncates() -> None:
     hits = exact_cosine_top_k(TOY_Q, TOY, 2)
     assert hits == [
@@ -48,7 +44,6 @@ def test_top_k_truncates() -> None:
     ]
 
 
-@todo
 def test_unnormalised_inputs_match_normalised() -> None:
     # Scaling rows and query by positive constants must not change order or scores:
     # cos(a*u, b*v) = cos(u, v) for a, b > 0.
@@ -58,7 +53,6 @@ def test_unnormalised_inputs_match_normalised() -> None:
     assert [h.score for h in hits] == pytest.approx(TOY_SCORES, abs=1e-6)
 
 
-@todo
 def test_exact_ties_lower_row_index_first() -> None:
     # q = (1, 0). r1 = (2,0), r2 = (1,0), r3 = (3,0) all normalise to exactly (1,0), so
     # cos = 1.0 exactly for all three: tie -> indices 1, 2, 3. r0 = (0,1) -> 0 comes last.
@@ -69,7 +63,6 @@ def test_exact_ties_lower_row_index_first() -> None:
     assert [h.score for h in hits] == pytest.approx([1.0, 1.0, 1.0, 0.0], abs=1e-6)
 
 
-@todo
 def test_identical_rows_tie_break_is_stable_for_top_k() -> None:
     # Five identical rows, k = 3: must be rows 0, 1, 2 (never an arbitrary subset).
     m = f32([[1, 1]] * 5)
@@ -77,44 +70,36 @@ def test_identical_rows_tie_break_is_stable_for_top_k() -> None:
     assert [h.index for h in hits] == [0, 1, 2]
 
 
-@todo
 def test_k_greater_than_n_returns_n_hits() -> None:
     hits = exact_cosine_top_k(TOY_Q, TOY, 99)
     assert [h.index for h in hits] == TOY_ORDER
 
 
-@todo
 def test_empty_matrix_returns_empty() -> None:
     assert exact_cosine_top_k(TOY_Q, np.zeros((0, 2), dtype=np.float32), 3) == []
 
 
 @pytest.mark.parametrize("k", [0, -1])
-@todo
 def test_non_positive_k_raises(k: int) -> None:
-    # ValueError expected once implemented; NotImplementedError today -> xfail(strict).
     with pytest.raises(ValueError):
         exact_cosine_top_k(TOY_Q, TOY, k)
 
 
-@todo
 def test_zero_row_raises() -> None:
     with pytest.raises(ValueError):
         exact_cosine_top_k(TOY_Q, f32([[1, 0], [0, 0]]), 2)
 
 
-@todo
 def test_zero_query_raises() -> None:
     with pytest.raises(ValueError):
         exact_cosine_top_k(f32([0, 0]), TOY, 2)
 
 
-@todo
 def test_dimension_mismatch_raises() -> None:
     with pytest.raises(ValueError):
         exact_cosine_top_k(f32([1, 0, 0]), TOY, 2)
 
 
-@todo
 def test_scores_are_python_floats_and_inputs_not_mutated() -> None:
     q, m = TOY_Q.copy(), TOY.copy()
     hits = exact_cosine_top_k(q, m, 3)
@@ -137,7 +122,6 @@ def _brute_force(q: list[float], rows: list[list[float]], k: int) -> list[tuple[
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
 @pytest.mark.parametrize("k", [1, 10, 60])
-@todo
 def test_random_matrix_matches_brute_force(seed: int, k: int) -> None:
     # 50 rows x 8 dims of seeded gaussians (n = 50, so k = 60 exercises k > n). Values are
     # rounded through float32 first so the test and the function see identical inputs.
@@ -151,7 +135,6 @@ def test_random_matrix_matches_brute_force(seed: int, k: int) -> None:
     assert [h.rank for h in hits] == list(range(1, len(expected) + 1))
 
 
-@todo
 def test_many_ties_across_three_directions_use_row_index() -> None:
     # 200 rows, each a copy of one of three directions, chosen by random.Random(7).
     # q = (1, 0): (1,0) -> cos 1 (label 0), (1,1) -> 0.7071 (label 1), (0,1) -> 0 (label 2).
@@ -165,3 +148,17 @@ def test_many_ties_across_three_directions_use_row_index() -> None:
     hits = exact_cosine_top_k(f32([1, 0]), m, 50)
     assert [h.index for h in hits] == expected
     assert [h.rank for h in hits] == list(range(1, 51))
+
+
+@pytest.mark.parametrize("n", [100, 3000, 5000])
+def test_identical_rows_at_corpus_scale_score_bit_identically(n: int) -> None:
+    # Duplicate texts share one embedding, so their rows are bit-identical and must score
+    # bit-identically wherever they sit; only then does "ties -> lower row index" hold and
+    # match the SQL's (distance, document_id, ord). Multithreaded BLAS gemv (a plain `@`)
+    # splits rows across kernels and can give copies scores 1 ulp apart at n >= ~3000.
+    rng = np.random.default_rng(0)
+    v = rng.standard_normal(384).astype(np.float32)
+    q = rng.standard_normal(384).astype(np.float32)
+    hits = exact_cosine_top_k(q, np.tile(v, (n, 1)), n)
+    assert len({h.score for h in hits}) == 1
+    assert [h.index for h in hits] == list(range(n))
