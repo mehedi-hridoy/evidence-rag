@@ -5,5 +5,6 @@ from uuid import UUID
 
 CollectionId = NewType("CollectionId", UUID)
 DocumentId = NewType("DocumentId", UUID)
+IndexBuildId = NewType("IndexBuildId", UUID)
 ChunkId = NewType("ChunkId", UUID)
 QuestionId = NewType("QuestionId", str)  # golden keys such as "fa-017"
