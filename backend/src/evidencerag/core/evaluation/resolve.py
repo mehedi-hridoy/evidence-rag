@@ -58,4 +58,57 @@ def resolve(
        substring, starting and ending on non-whitespace, and its whitespace-normalised
        form equals the whitespace-normalised quote.
     """
-    raise NotImplementedError
+    needle = quote.text.strip()
+    if not needle:
+        raise ValueError("evidence quote is empty after stripping whitespace")
+    where = f"question {question_id}, doc {quote.doc!r}, passage {needle[:60]!r}"
+
+    hits = _find_all(document_text, needle)
+    if len(hits) == 1:
+        return _span(document_id, hits[0], hits[0] + len(needle))
+    if hits:
+        raise AmbiguousEvidence(f"evidence matches {len(hits)} times exactly: {where}")
+
+    norm, idx_map = _normalise_with_map(document_text)
+    qnorm, _ = _normalise_with_map(needle)
+    hits = _find_all(norm, qnorm)
+    if not hits:
+        raise EvidenceNotFound(f"evidence not found: {where}")
+    if len(hits) > 1:
+        raise AmbiguousEvidence(
+            f"evidence matches {len(hits)} times after normalising whitespace: {where}"
+        )
+    i = hits[0]
+    return _span(document_id, idx_map[i], idx_map[i + len(qnorm) - 1] + 1)
+
+
+def _span(document_id: DocumentId, start: int, end: int) -> EvidenceSpan:
+    return EvidenceSpan(document_id=document_id, start=start, end=end)
+
+
+def _find_all(haystack: str, needle: str) -> list[int]:
+    """All start indices of ``needle``, overlapping matches included."""
+    out: list[int] = []
+    i = haystack.find(needle)
+    while i != -1:
+        out.append(i)
+        i = haystack.find(needle, i + 1)
+    return out
+
+
+def _normalise_with_map(text: str) -> tuple[str, list[int]]:
+    """Collapse whitespace runs to one space; map each output char to its original index."""
+    chars: list[str] = []
+    idx_map: list[int] = []
+    in_ws = False
+    for i, ch in enumerate(text):
+        if ch.isspace():
+            if not in_ws:
+                chars.append(" ")
+                idx_map.append(i)
+                in_ws = True
+        else:
+            chars.append(ch)
+            idx_map.append(i)
+            in_ws = False
+    return "".join(chars), idx_map
