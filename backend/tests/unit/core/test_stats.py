@@ -89,7 +89,9 @@ def test_mcnemar_empty_and_mismatch() -> None:
 
 
 def _iv(low: float, high: float) -> BootstrapInterval:
-    return BootstrapInterval(mean_diff=0.0, low=low, high=high, resamples=1, seed=0, confidence=0.95)
+    return BootstrapInterval(
+        mean_diff=0.0, low=low, high=high, resamples=1, seed=0, confidence=0.95
+    )
 
 
 @pytest.mark.parametrize(

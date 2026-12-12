@@ -258,7 +258,7 @@ async def create_pipeline_config(
     pool: Pool, *, name: str, body: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """Validate (``InvalidPipelineConfig``) and store; the second return is True if new."""
-    parse_retrieval_config(body)
+    parsed = parse_retrieval_config(body)
     async with pool.connection() as conn, conn.transaction():
-        cfg = await configs_repo.insert_or_get(conn, name=name, body=body)
+        cfg = await configs_repo.insert_or_get(conn, name=name, body=parsed.body)
     return _config_out(cfg), cfg.created
