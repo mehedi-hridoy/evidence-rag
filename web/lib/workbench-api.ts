@@ -1,18 +1,9 @@
 /** Typed client for the workbench endpoints (brief #93, WP-B). Same envelope errors as api.ts. */
-import { API_BASE, ApiError } from "./api";
+import { API_BASE, ApiError, envelopeError } from "./api";
 
 const V1 = `${API_BASE}/api/v1`;
 
 export { ApiError };
-
-function envelopeError(status: number, body: unknown): ApiError {
-  const e = (body as { error?: { code?: unknown; message?: unknown; retryable?: unknown } } | null)
-    ?.error;
-  if (e && typeof e.code === "string") {
-    return new ApiError(status, e.code, String(e.message ?? ""), Boolean(e.retryable));
-  }
-  return new ApiError(status, "http_error", `Request failed (${status})`, false);
-}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
@@ -32,6 +23,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return (await res.json()) as T;
 }
+
+const enc = encodeURIComponent;
 
 const post = (body?: unknown): RequestInit =>
   body === undefined
@@ -140,7 +133,7 @@ export interface Comparison {
 }
 
 export interface TraceHit {
-  chunk_id: string;
+  chunk: string;
   rank: number;
   score: number;
 }
@@ -208,13 +201,13 @@ export const THETAS = [0.3, 0.5, 0.7] as const;
 export const listRuns = (cursor?: string | null, limit = 50) =>
   request<RunList>(`/runs${qs({ cursor, limit })}`);
 export const getRun = (id: string, p: SelectorParams = {}) =>
-  request<RunDetail>(`/runs/${id}${qs({ ...p })}`);
+  request<RunDetail>(`/runs/${enc(id)}${qs({ ...p })}`);
 export const getRunItems = (id: string, p: SelectorParams = {}, cursor?: string | null, limit = 200) =>
-  request<RunItemPage>(`/runs/${id}/items${qs({ ...p, cursor, limit })}`);
+  request<RunItemPage>(`/runs/${enc(id)}/items${qs({ ...p, cursor, limit })}`);
 export const getComparison = (a: string, b: string, p: SelectorParams & { metric?: string } = {}) =>
   request<Comparison>(`/comparisons${qs({ a, b, ...p })}`);
-export const getTrace = (id: string) => request<TraceView>(`/traces/${id}`);
-export const promoteTrace = (id: string) => request<GoldenDraft>(`/traces/${id}/promote`, post());
+export const getTrace = (id: string) => request<TraceView>(`/traces/${enc(id)}`);
+export const promoteTrace = (id: string) => request<GoldenDraft>(`/traces/${enc(id)}/promote`, post());
 export const listPipelineConfigs = () => request<{ items: PipelineConfig[] }>("/pipeline-configs");
 export const createPipelineConfig = (name: string, body: Record<string, unknown>) =>
   request<PipelineConfig>("/pipeline-configs", post({ name, body }));

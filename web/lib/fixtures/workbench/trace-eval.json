@@ -1,60 +1,75 @@
 {
- "id": "0190a000-0000-7000-8000-0000000000t2",
+ "schema_version": 1,
  "origin": "eval",
- "created_at": "2026-12-10T10:00:00Z",
- "build_id": "b1",
+ "build_id": "0190a000-0000-7000-8000-0000000000b1",
  "config_hash": "aaaa1111bbbb",
  "query": "and its types?",
  "rewritten_query": "What are the types of path parameters in FastAPI?",
- "schema_version": 1,
  "stages": {
-  "rewrite": {
-   "query": "What are the types of path parameters in FastAPI?"
-  },
   "vector": {
    "hits": [
     {
-     "chunk_id": "ch1",
+     "chunk": "0190a000-0000-7000-8000-00000000c001",
      "rank": 1,
      "score": 0.83
     }
-   ]
+   ],
+   "ms": 12.5
   },
   "bm25": {
    "hits": [
     {
-     "chunk_id": "ch2",
+     "chunk": "0190a000-0000-7000-8000-00000000c002",
      "rank": 1,
      "score": 7.2
     },
     {
-     "chunk_id": "ch1",
+     "chunk": "0190a000-0000-7000-8000-00000000c001",
      "rank": 2,
      "score": 5.1
     }
-   ]
+   ],
+   "ms": 3.0
   },
   "fused": {
    "hits": [
     {
-     "chunk_id": "ch1",
+     "chunk": "0190a000-0000-7000-8000-00000000c001",
      "rank": 1,
      "score": 0.032
     },
     {
-     "chunk_id": "ch2",
+     "chunk": "0190a000-0000-7000-8000-00000000c002",
      "rank": 2,
      "score": 0.016
     }
-   ]
+   ],
+   "ms": 0.2
+  },
+  "context": {
+   "chunks": [
+    "0190a000-0000-7000-8000-00000000c001"
+   ],
+   "history_turns": 1,
+   "dropped_turns": 0,
+   "tokens": 300
+  },
+  "generate": {
+   "model": "m1",
+   "finish_reason": "stop",
+   "output_chars": 420,
+   "first_token_ms": 300.0,
+   "total_ms": 1500.0
   },
   "experimental_rerank": {
    "note": "unknown stage",
    "k": 3
   }
  },
+ "id": "0190a000-0000-7000-8000-0000000000a2",
+ "created_at": "2026-12-10T10:00:00Z",
  "chunks": {
-  "ch1": {
+  "0190a000-0000-7000-8000-00000000c001": {
    "document_id": "d1",
    "filename": "path-params.md",
    "heading_path": [
@@ -66,7 +81,7 @@
    "token_count": 70,
    "preview": "You can declare the type of a path parameter..."
   },
-  "ch2": {
+  "0190a000-0000-7000-8000-00000000c002": {
    "document_id": "d1",
    "filename": "intro.md",
    "heading_path": [],

@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { IntervalBar, VerdictBadge, verdictLabel } from "@/components/workbench/common";
-import { CompareView } from "@/components/workbench/compare-view";
-import { TraceDetail, orderStages } from "@/components/workbench/trace-view";
-import comparison from "./fixtures/workbench/comparison.json";
-import traceChat from "./fixtures/workbench/trace-chat.json";
-import traceEval from "./fixtures/workbench/trace-eval.json";
-import type { Comparison, TraceView } from "./workbench-api";
+import { IntervalBar, VerdictBadge, verdictLabel } from "./common";
+import { CompareView } from "./compare-view";
+import { TraceDetail, orderStages } from "./trace-view";
+import comparison from "@/lib/fixtures/workbench/comparison.json";
+import traceChat from "@/lib/fixtures/workbench/trace-chat.json";
+import traceEval from "@/lib/fixtures/workbench/trace-eval.json";
+import type { Comparison, TraceView } from "@/lib/workbench-api";
 
 afterEach(cleanup);
 

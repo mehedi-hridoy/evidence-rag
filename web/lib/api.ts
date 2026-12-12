@@ -21,7 +21,7 @@ export class ApiError extends Error {
   }
 }
 
-function envelopeError(status: number, body: unknown): ApiError {
+export function envelopeError(status: number, body: unknown): ApiError {
   const e = (body as { error?: { code?: unknown; message?: unknown; retryable?: unknown } } | null)
     ?.error;
   if (e && typeof e.code === "string") {

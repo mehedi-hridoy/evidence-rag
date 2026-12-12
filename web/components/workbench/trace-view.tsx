@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { chatHref } from "@/lib/routes";
 import type { TraceHit, TraceView } from "@/lib/workbench-api";
 import { Button } from "@/components/ui/button";
 import { TABLE, TD, TH, fmt } from "./common";
@@ -37,12 +38,12 @@ function StagePanel({ name, stage, chunks }: { name: string; stage: unknown; chu
             </thead>
             <tbody>
               {hits.map((h) => {
-                const c = chunks[h.chunk_id];
+                const c = chunks[h.chunk];
                 return (
-                  <tr key={`${h.chunk_id}-${h.rank}`}>
+                  <tr key={`${h.chunk}-${h.rank}`}>
                     <td className={TD}>{h.rank}</td>
                     <td className={TD}>{fmt(h.score, 4)}</td>
-                    <td className={TD}>{c?.filename ?? h.chunk_id}</td>
+                    <td className={TD}>{c?.filename ?? h.chunk}</td>
                     <td className={TD}>{c?.heading_path.join(" > ") ?? ""}</td>
                     <td className={TD}>{c?.preview ?? ""}</td>
                   </tr>
@@ -92,7 +93,7 @@ export function TraceDetail({
             </Link>
           )}
           {trace.links.chat && (
-            <Link className="underline" href="/">
+            <Link className="underline" href={chatHref(trace.links.chat.conversation_id)}>
               Chat conversation
             </Link>
           )}

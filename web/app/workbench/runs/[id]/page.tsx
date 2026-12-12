@@ -1,9 +1,10 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
+import { Button } from "@/components/ui/button";
 import { Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric } from "@/components/workbench/common";
 import { BUDGETS, THETAS, getRun, getRunItems } from "@/lib/workbench-api";
 
@@ -13,11 +14,17 @@ export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [budget, setBudget] = useState<number>(2000);
   const [theta, setTheta] = useState<number>(0.5);
-  const run = useQuery({ queryKey: ["wb", "run", id, budget, theta], queryFn: () => getRun(id, { budget, theta }) });
-  const items = useQuery({
-    queryKey: ["wb", "items", id, budget, theta],
-    queryFn: () => getRunItems(id, { budget, theta }),
+  const run = useQuery({ queryKey: ["wb", "run", id, budget, theta], queryFn: () => getRun(id, { budget, theta }),
+    placeholderData: keepPreviousData,
   });
+  const items = useInfiniteQuery({
+    queryKey: ["wb", "items", id, budget, theta],
+    queryFn: ({ pageParam }) => getRunItems(id, { budget, theta }, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => last.next_cursor,
+    placeholderData: keepPreviousData,
+  });
+  const rows = items.data?.pages.flatMap((p) => p.items) ?? [];
   const d = run.data;
   return (
     <Page current="/workbench/runs" title="Run">
@@ -124,8 +131,8 @@ export default function RunDetailPage() {
             <h2 className="mb-1 font-medium">Questions</h2>
             {items.isPending && <Loading what="questions" />}
             {items.isError && <ErrorNotice error={items.error} />}
-            {items.data && items.data.items.length === 0 && <Empty>No questions.</Empty>}
-            {items.data && items.data.items.length > 0 && (
+            {items.data && rows.length === 0 && <Empty>No questions.</Empty>}
+            {items.data && rows.length > 0 && (
               <table className={TABLE}>
                 <thead>
                   <tr>
@@ -137,7 +144,7 @@ export default function RunDetailPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {items.data.items.map((it) => (
+                  {rows.map((it) => (
                     <tr key={it.question_id}>
                       <td className={TD} title={it.query ?? undefined}>
                         {it.question_id}
@@ -166,6 +173,11 @@ export default function RunDetailPage() {
                   ))}
                 </tbody>
               </table>
+            )}
+            {items.hasNextPage && (
+              <Button className="mt-3" variant="outline" size="sm" onClick={() => items.fetchNextPage()} disabled={items.isFetchingNextPage}>
+                {items.isFetchingNextPage ? "Loading..." : "Load more"}
+              </Button>
             )}
           </section>
         </div>

@@ -65,7 +65,16 @@ export const fmt = (v: number | null | undefined, digits = 3) =>
   v == null ? "-" : v.toFixed(digits);
 export const fmtMetric = (m: Metric | undefined) =>
   m ? (m.mean == null ? `- (n=${m.n})` : `${m.mean.toFixed(3)} (n=${m.n})`) : "-";
-export const fmtDate = (iso: string) => iso.replace("T", " ").replace(/:\d\d(\.\d+)?Z$/, "Z");
+const DATE = new Intl.DateTimeFormat("en-CA", {
+  dateStyle: "short",
+  timeStyle: "short",
+  hour12: false,
+  timeZone: "UTC",
+});
+export const fmtDate = (iso: string) => {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? iso : `${DATE.format(d)} UTC`;
+};
 
 const VERDICTS: Record<Verdict, { label: string; cls: string }> = {
   b_better: {
