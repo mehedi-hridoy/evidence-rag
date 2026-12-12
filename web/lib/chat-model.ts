@@ -32,6 +32,8 @@ export interface ChatMessage {
   traceId: string | null;
   /** Character ranges (in `text`) of sentences the verifier marked unsupported. */
   unsupported: Array<{ start: number; end: number }>;
+  /** Generations kept for this message (regenerate keeps the older ones). */
+  generationCount?: number;
 }
 
 export const TERMINAL_EVENTS = new Set([
@@ -219,6 +221,7 @@ export function fromApiMessage(m: ApiMessage): ChatMessage {
     finishReason: g?.finish_reason ?? null,
     traceId: g?.trace_id ?? null,
     unsupported: g ? unsupportedRanges(g.citations ?? []) : [],
+    generationCount: m.generation_count ?? (g ? 1 : 0),
   };
 }
 

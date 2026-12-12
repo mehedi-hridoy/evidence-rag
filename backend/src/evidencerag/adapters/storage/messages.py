@@ -52,6 +52,64 @@ async def by_idempotency_key(conn: Conn, conversation_id: UUID, key: str) -> Ide
     )
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AssistantTurn:
+    """An assistant message with its position and the user question it answers."""
+
+    id: MessageId
+    conversation_id: ConversationId
+    seq: int
+    is_last: bool
+    question: str | None
+
+
+async def assistant_turn(conn: Conn, message_id: UUID) -> AssistantTurn | None:
+    """None when the message does not exist or is not an assistant message."""
+    cur = await conn.execute(
+        "SELECT a.id, a.conversation_id, a.seq, u.content,"
+        " a.seq = (SELECT MAX(seq) FROM messages WHERE conversation_id = a.conversation_id)"
+        " FROM messages a LEFT JOIN messages u"
+        " ON u.conversation_id = a.conversation_id AND u.seq = a.seq - 1 AND u.role = 'user'"
+        " WHERE a.id = %s AND a.role = 'assistant'",
+        (message_id,),
+    )
+    row = await cur.fetchone()
+    if row is None:
+        return None
+    return AssistantTurn(
+        id=MessageId(row[0]),
+        conversation_id=ConversationId(row[1]),
+        seq=row[2],
+        question=row[3],
+        is_last=bool(row[4]),
+    )
+
+
+async def user_message_before(conn: Conn, conversation_id: UUID, seq: int) -> Message | None:
+    """The user message at ``seq - 1``: the question the assistant message at ``seq`` answers."""
+    cur = await conn.execute(
+        "SELECT " + _COLS + " FROM messages WHERE conversation_id = %s AND seq = %s",
+        (conversation_id, seq - 1),
+    )
+    row = await cur.fetchone()
+    return None if row is None else _to_message(row)
+
+
+async def activate_generation(conn: Conn, generation_id: UUID) -> None:
+    """Show this generation on its message (called when it completes)."""
+    await conn.execute(
+        "UPDATE messages SET active_generation_id = g.id FROM generations g"
+        " WHERE g.id = %s AND messages.id = g.message_id",
+        (generation_id,),
+    )
+
+
+async def conversation_of(conn: Conn, message_id: UUID) -> UUID | None:
+    cur = await conn.execute("SELECT conversation_id FROM messages WHERE id = %s", (message_id,))
+    row = await cur.fetchone()
+    return None if row is None else UUID(str(row[0]))
+
+
 async def next_seq(conn: Conn, conversation_id: UUID) -> int:
     cur = await conn.execute(
         "SELECT COALESCE(MAX(seq), 0) + 1 FROM messages WHERE conversation_id = %s",
@@ -122,6 +180,14 @@ async def page_before(
         )
         for r in await cur.fetchall():
             cites[r[0]].append(gen_repo.to_citation(r))
+    counts: dict[UUID, int] = {}
+    if rows:
+        cur = await conn.execute(
+            "SELECT message_id, COUNT(*) FROM generations WHERE message_id = ANY(%s)"
+            " GROUP BY message_id",
+            ([r[0] for r in rows],),
+        )
+        counts = {r[0]: int(r[1]) for r in await cur.fetchall()}
     out: list[Message] = []
     for r in reversed(rows):
         msg = _to_message(r[:6])
@@ -136,6 +202,7 @@ async def page_before(
                 created_at=msg.created_at,
                 generation=gen,
                 citations=tuple(cites[gen.id]) if gen is not None else (),
+                generation_count=counts.get(msg.id, 0),
             )
         )
     return out
