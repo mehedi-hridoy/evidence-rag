@@ -117,7 +117,7 @@ async def page_before(
         gens = {g.id: g for g in (gen_repo.to_generation(r) for r in await cur.fetchall())}
         cur = await conn.execute(
             gen_repo.CITATION_SELECT + " WHERE ci.generation_id = ANY(%s)"
-            " ORDER BY ci.sentence_idx, substring(ci.marker from 2)::numeric",
+            " ORDER BY ci.sentence_idx, NULLIF(substring(ci.marker from 2), '')::numeric",
             (gen_ids,),
         )
         for r in await cur.fetchall():

@@ -30,8 +30,8 @@ export interface ChatMessage {
   finishReason: string | null;
   /** Link target for the trace viewer; null until the generation is persisted. */
   traceId: string | null;
-  /** Character ranges (in `text`) of sentences the verifier marked unsupported. */
-  unsupported: Array<{ start: number; end: number }>;
+  /** Sentences the verifier flagged (anything but supported), as ranges in `text`. */
+  unsupported: Array<{ start: number; end: number; verdict?: string }>;
 }
 
 export const TERMINAL_EVENTS = new Set([
@@ -96,7 +96,7 @@ export function applyEvent(m: ChatMessage, type: string, p: Payload): ChatMessag
           }
         }
       }
-      return { ...m, sources, status: "completed" };
+      return { ...m, sources, unsupported: flaggedFromSentences(p.sentences), status: "completed" };
     }
     case "generation.cancelled":
       return { ...m, status: "cancelled" };
@@ -132,6 +132,7 @@ function errorFromApi(e: unknown): GenerationError | null {
 export function citationsToSources(cs: ApiCitation[]): Record<string, Source> {
   const out: Record<string, Source> = {};
   for (const c of cs) {
+    if (!c.marker) continue; // sentinel row of an uncited sentence
     out[c.marker] = {
       marker: c.marker,
       chunk_id: c.chunk_id,
@@ -144,16 +145,40 @@ export function citationsToSources(cs: ApiCitation[]): Record<string, Source> {
   return out;
 }
 
-/** Distinct sentence spans whose citation verdict is "unsupported" (verdict is null today). */
-export function unsupportedRanges(cs: ApiCitation[]): Array<{ start: number; end: number }> {
+export interface Flagged {
+  start: number;
+  end: number;
+  verdict?: string;
+}
+
+/** v1 flags and never removes: every verdict except "supported" is marked. */
+export function isFlagged(verdict: unknown): verdict is string {
+  return typeof verdict === "string" && verdict !== "supported";
+}
+
+/** Flagged sentences from the `sentences` of a verification.completed payload. */
+export function flaggedFromSentences(sentences: unknown): Flagged[] {
+  if (!Array.isArray(sentences)) return [];
+  const out: Flagged[] = [];
+  for (const s of sentences) {
+    const o = (s ?? {}) as Payload;
+    const start = num(o.start);
+    const end = num(o.end);
+    if (isFlagged(o.verdict) && start !== null && end !== null) out.push({ start, end, verdict: o.verdict });
+  }
+  return out;
+}
+
+/** Flagged sentences from reloaded citation rows (one verdict per sentence, repeated per row). */
+export function flaggedFromCitations(cs: ApiCitation[]): Flagged[] {
   const seen = new Set<string>();
-  const out: Array<{ start: number; end: number }> = [];
+  const out: Flagged[] = [];
   for (const c of cs) {
-    if (c.verdict !== "unsupported") continue;
+    if (!isFlagged(c.verdict)) continue;
     const k = `${c.sentence_start}:${c.sentence_end}`;
     if (seen.has(k)) continue;
     seen.add(k);
-    out.push({ start: c.sentence_start, end: c.sentence_end });
+    out.push({ start: c.sentence_start, end: c.sentence_end, verdict: c.verdict });
   }
   return out;
 }
@@ -218,7 +243,7 @@ export function fromApiMessage(m: ApiMessage): ChatMessage {
     error: g ? errorFromApi(g.error) : null,
     finishReason: g?.finish_reason ?? null,
     traceId: g?.trace_id ?? null,
-    unsupported: g ? unsupportedRanges(g.citations ?? []) : [],
+    unsupported: g ? flaggedFromCitations(g.citations ?? []) : [],
   };
 }
 

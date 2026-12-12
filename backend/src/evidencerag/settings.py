@@ -27,6 +27,13 @@ class Settings(BaseSettings):
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.
     embedder: Literal["e5", "fake"] = "e5"
+    # Claim verifier (ANS-4). None follows the embedder: nli with e5, fake otherwise.
+    # The local NLI model (nli-deberta-v3-xsmall) is English-only (ADR-0038); llm is the
+    # multilingual option.
+    verifier: Literal["nli", "llm", "fake"] | None = None
+    verifier_supported_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    verifier_misattributed_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    verifier_timeout_s: float = 30.0
     max_concurrent_builds: int = Field(default=1, ge=1)  # per process; extra starts get 409
     build_shutdown_grace_s: float = 5.0
     chunk_tokens: int = 256

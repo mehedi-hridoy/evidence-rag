@@ -59,7 +59,13 @@ export const MessageBubble = memo(function MessageBubble({
               {m.unsupported.map((r) => (
                 <li key={`${r.start}:${r.end}`} className="flex gap-1">
                   <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                  <span>Unsupported by sources: &ldquo;{m.text.slice(r.start, r.end).trim()}&rdquo;</span>
+                  <span
+                    data-testid="flagged"
+                    title={r.verdict ?? "unsupported"}
+                    className="underline decoration-dotted underline-offset-2"
+                  >
+                    {m.text.slice(r.start, r.end).trim()}
+                  </span>
                 </li>
               ))}
             </ul>

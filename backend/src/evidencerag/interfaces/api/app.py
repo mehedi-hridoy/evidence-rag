@@ -13,8 +13,10 @@ from evidencerag.adapters.llm.fake import FakeLLMClient
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
 from evidencerag.adapters.storage.db import create_pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
+from evidencerag.adapters.verifiers.factory import make_verifier
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.llm import LLMClient
+from evidencerag.core.verification import Thresholds
 from evidencerag.domain.document import Parser
 from evidencerag.interfaces import parsers as parser_registry
 from evidencerag.interfaces.api.errors import register_error_handlers
@@ -109,6 +111,17 @@ def create_app(
                 llm=chat_llm,
                 llm_provider=settings.llm_provider,
                 lexical=LexicalIndexCache(),
+                verifier=make_verifier(
+                    settings.verifier,
+                    embedder=settings.embedder,
+                    llm=chat_llm,
+                    llm_model=settings.llm_model,
+                    thresholds=Thresholds(
+                        supported=settings.verifier_supported_threshold,
+                        misattributed=settings.verifier_misattributed_threshold,
+                    ),
+                ),
+                verify_timeout_s=settings.verifier_timeout_s,
             )
             chat_setup = ChatSetup(pool, settings)
             app.state.chat_setup = chat_setup

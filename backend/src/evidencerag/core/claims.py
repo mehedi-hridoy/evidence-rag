@@ -7,7 +7,7 @@ belong to that sentence. Offsets are code-point indexes into the original text.
 """
 
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -140,10 +140,24 @@ def resolve(refs: Sequence[CitationRef], chunks: Sequence[ContextChunk]) -> list
     return out
 
 
-def verification_sentences(text: str, citations: Sequence[Citation]) -> tuple[dict[str, Any], ...]:
-    """The ``sentences`` array of ``verification.completed`` (verdicts stay null until Phase 6)."""
+def verification_sentences(
+    text: str,
+    citations: Sequence[Citation],
+    verdicts: Sequence[Mapping[str, Any]] | None = None,
+) -> tuple[dict[str, Any], ...]:
+    """The ``sentences`` array of ``verification.completed``.
+
+    ``verdicts`` are ``{sentence_idx, verdict, chunk_id}`` rows; a sentence without one (verifier
+    off or failed) has ``verdict`` null. ``chunk_id`` is the best supporting chunk.
+    """
+    by_verdict = {int(v["sentence_idx"]): v for v in verdicts or ()}
     by_sentence: dict[int, list[dict[str, Any]]] = {}
+    sentence_verdict: dict[int, str] = {}
     for c in citations:
+        if c.verdict is not None:
+            sentence_verdict.setdefault(c.sentence_idx, c.verdict)
+        if not c.marker:  # sentinel row of an uncited sentence (ADR-0038 §7)
+            continue
         by_sentence.setdefault(c.sentence_idx, []).append(
             {
                 "marker": c.marker,
@@ -153,12 +167,24 @@ def verification_sentences(text: str, citations: Sequence[Citation]) -> tuple[di
                 "end_char": c.end_char,
             }
         )
+    # Best supporting chunk: the verifier's pick when live; on reload (not stored) the first
+    # resolved citation of a supported sentence.
+    best_chunk: dict[int, str | None] = {}
+    for idx, row in by_verdict.items():
+        best_chunk[idx] = row.get("chunk_id")
+    for idx, items in by_sentence.items():
+        if sentence_verdict.get(idx) == "supported" and best_chunk.get(idx) is None:
+            best_chunk[idx] = next((i["chunk_id"] for i in items if i["chunk_id"]), None)
     return tuple(
         {
             "idx": idx,
             "start": start,
             "end": end,
-            "verdict": None,
+            "sentence_idx": idx,
+            "verdict": by_verdict[idx]["verdict"]
+            if idx in by_verdict
+            else sentence_verdict.get(idx),
+            "chunk_id": best_chunk.get(idx),
             "citations": by_sentence.get(idx, []),
         }
         for idx, (start, end) in enumerate(split_sentences(text))

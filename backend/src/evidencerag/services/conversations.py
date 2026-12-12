@@ -33,6 +33,7 @@ from evidencerag.core.events import (
     VerificationCompleted,
 )
 from evidencerag.core.llm import LLMError
+from evidencerag.core.verification import apply_verdicts, build_claims, verdict_json
 from evidencerag.domain.conversation import (
     Citation,
     Conversation,
@@ -43,6 +44,7 @@ from evidencerag.domain.index_build import IndexBuild
 from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import ContextChunk
 from evidencerag.domain.trace import GenerateStage
+from evidencerag.domain.verification import Verdict
 from evidencerag.services.config import ChatSetup, load_chat_config
 from evidencerag.services.engine import (
     Answered,
@@ -430,7 +432,13 @@ def _emit_terminal(live: LiveGeneration, final: "_Final", progress: _Progress) -
                 text_length=len(text),
             )
         )
-        live.emit(VerificationCompleted(sentences=verification_sentences(text, final.citations)))
+        live.emit(
+            VerificationCompleted(
+                sentences=verification_sentences(text, final.citations, final.verdicts),
+                verifier=final.verifier or "none",
+                error="verifier_unavailable" if final.verifier_error else None,
+            )
+        )
     elif final.outcome.status is GenerationStatus.CANCELLED:
         live.emit(GenerationCancelled(partial_length=len(text)))
     else:
@@ -450,6 +458,24 @@ class _Final:
     outcome: _Outcome
     text: str
     citations: tuple[Citation, ...]
+    verdicts: tuple[dict[str, Any], ...] | None = None
+    verifier: str | None = None
+    verifier_error: bool = False
+
+
+async def _verify(deps: EngineDeps, text: str, prepared: Prepared) -> list[Verdict] | None:
+    """Run the verifier over the finished answer. None: it failed or timed out (never raises)."""
+    verifier = deps.verifier
+    assert verifier is not None
+    try:
+        async with asyncio.timeout(deps.verify_timeout_s):
+            return await verifier.verify(
+                build_claims(text, prepared.chunks),
+                {c.chunk_id: c.text for c in prepared.chunks},
+            )
+    except Exception:
+        logger.exception("claim verification failed")
+        return None
 
 
 async def _finalize(
@@ -525,6 +551,17 @@ async def _terminal_transaction(
                 first_token_ms=progress.first_token_ms,
                 total_ms=(time.perf_counter() - started) * 1000.0,
             )
+    verdicts: list[Verdict] | None = None
+    verifier_error = False
+    if (
+        answered is not None
+        and prepared is not None
+        and deps.verifier is not None
+        and prepared.chunks
+        and text
+    ):
+        verdicts = await _verify(deps, text, prepared)
+        verifier_error = verdicts is None
     trace = build_trace(
         origin="chat",
         build=build,
@@ -536,6 +573,8 @@ async def _terminal_transaction(
     citations: tuple[Citation, ...] = ()
     if text and prepared is not None:
         citations = tuple(resolve(parse_citations(text), prepared.chunks))
+    if verdicts is not None:
+        citations = apply_verdicts(citations, verdicts)  # ADR-0038 §7: citations hold verdicts
     llm_call = None
     if prepared is not None and generate is not None and generate.finish_reason != "no_context":
         usage = answered.usage if answered is not None else None
@@ -568,7 +607,14 @@ async def _terminal_transaction(
             raise _Superseded
         await gen_repo.insert_citations(conn, generation_id, citations)
         await repo.touch(conn, conversation_id)
-    return _Final(outcome=outcome, text=text, citations=citations)
+    return _Final(
+        outcome=outcome,
+        text=text,
+        citations=citations,
+        verdicts=None if verdicts is None else tuple(verdict_json(v) for v in verdicts),
+        verifier=None if deps.verifier is None else deps.verifier.name,
+        verifier_error=verifier_error,
+    )
 
 
 class _Superseded(Exception):

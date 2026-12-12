@@ -102,7 +102,7 @@ async def insert_citations(
     async with conn.cursor() as cur:
         await cur.executemany(
             "INSERT INTO citations (generation_id, sentence_idx, marker, sentence_start,"
-            " sentence_end, chunk_id) VALUES (%s, %s, %s, %s, %s, %s)",
+            " sentence_end, chunk_id, verdict) VALUES (%s, %s, %s, %s, %s, %s, %s)",
             [
                 (
                     generation_id,
@@ -111,6 +111,7 @@ async def insert_citations(
                     c.sentence_start,
                     c.sentence_end,
                     c.chunk_id,
+                    c.verdict,
                 )
                 for c in citations
             ],
@@ -144,7 +145,7 @@ def to_citation(row: TupleRow) -> Citation:
 async def list_citations(conn: Conn, generation_id: UUID) -> list[Citation]:
     cur = await conn.execute(
         CITATION_SELECT + " WHERE ci.generation_id = %s"
-        " ORDER BY ci.sentence_idx, substring(ci.marker from 2)::numeric",
+        " ORDER BY ci.sentence_idx, NULLIF(substring(ci.marker from 2), '')::numeric",
         (generation_id,),
     )
     return [to_citation(r) for r in await cur.fetchall()]
