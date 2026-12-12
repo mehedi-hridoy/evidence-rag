@@ -100,3 +100,9 @@ def test_authorization_is_a_cors_allowed_header() -> None:
         },
     )
     assert pre.status_code == 200
+
+
+def test_implicit_bidi_marks_are_stripped_too() -> None:
+    from evidencerag.interfaces.api.schemas import sanitize_filename
+
+    assert sanitize_filename("a‎b‏c؜d.md") == "abcd.md"

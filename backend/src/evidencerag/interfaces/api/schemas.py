@@ -10,7 +10,8 @@ def has_control_chars(value: str) -> bool:
     return any(unicodedata.category(ch) == "Cc" for ch in value)
 
 
-_BIDI = {chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))}
+# Embeddings/overrides/isolates (U+202A-E, U+2066-9) and the implicit marks LRM, RLM, ALM.
+_BIDI = {chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A), 0x200E, 0x200F, 0x061C)}
 
 
 def sanitize_filename(raw: str) -> str:

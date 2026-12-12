@@ -124,10 +124,10 @@ async def upload_documents(
         if not filename:
             raise ValidationFailed("Invalid request: files (invalid_filename)")
         if file.size is not None and file.size > settings.max_file_bytes:
-            raise PayloadTooLarge(f"{file.filename!r} exceeds the per-file size limit")
+            raise PayloadTooLarge(f"{filename!r} exceeds the per-file size limit")
         data = await file.read()
         if len(data) > settings.max_file_bytes:
-            raise PayloadTooLarge(f"{file.filename!r} exceeds the per-file size limit")
+            raise PayloadTooLarge(f"{filename!r} exceeds the per-file size limit")
         incoming.append(IncomingFile(filename=filename, data=data))
     outcomes = await ingest_documents(
         request.app.state.pool, request.app.state.parsers, collection_id, incoming
