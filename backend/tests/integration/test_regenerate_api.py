@@ -103,3 +103,25 @@ def test_regenerate_idempotency_key_replays(migrated_db_url: str) -> None:
         again = _regen(client, aid, **{"Idempotency-Key": "r1"})  # replay after completion
         assert again.json()["generation_id"] == a.json()["generation_id"]
         assert rows(migrated_db_url, "SELECT 1 FROM generations WHERE idempotency_key = 'r1'")
+
+
+def test_regenerate_counts_against_the_global_generation_cap(migrated_db_url: str) -> None:
+    """A regenerate takes a global slot like a send: 503 busy at the cap, released after."""
+    coll = seed_index(migrated_db_url)
+    with running(migrated_db_url, llm_fake_delay_s=0.3, max_concurrent_generations=1) as srv:
+        client = srv.client()
+        conv_a = new_conversation(client, coll)
+        first = send(client, conv_a).json()
+        wait_status(migrated_db_url, first["generation_id"], {"completed"})
+
+        conv_b = new_conversation(client, coll)
+        busy_holder = send(client, conv_b).json()  # takes the only slot (slow fake LLM)
+        r = _regen(client, first["assistant_message_id"])
+        assert r.status_code == 503, r.text
+        assert r.json()["error"]["code"] == "busy"
+        assert r.headers["Retry-After"] == "5"
+
+        wait_status(migrated_db_url, busy_holder["generation_id"], {"completed"})
+        r = _regen(client, first["assistant_message_id"])  # slot released: allowed now
+        assert r.status_code == 202, r.text
+        wait_status(migrated_db_url, r.json()["generation_id"], {"completed"})

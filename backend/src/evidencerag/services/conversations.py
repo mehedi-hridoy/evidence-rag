@@ -321,7 +321,24 @@ async def regenerate_message(
     """T1 for a regenerate: a new generation on the same assistant message.
 
     The shown generation (``active_generation_id``) switches only when the new one completes.
+    Counts against ``max_concurrent_generations`` like a send (503 ``busy``).
     """
+    with generation_slot(registry, settings.max_concurrent_generations) as slot:
+        return await _regenerate_message(
+            pool, registry, deps, settings, setup, assistant_message_id, idempotency_key, slot
+        )
+
+
+async def _regenerate_message(
+    pool: Pool,
+    registry: GenerationRegistry,
+    deps: EngineDeps,
+    settings: Settings,
+    setup: ChatSetup,
+    assistant_message_id: UUID,
+    idempotency_key: str | None,
+    slot: Slot,
+) -> SendResult:
     await setup.ensure()
     if idempotency_key is not None:
         _check_text("Idempotency-Key", idempotency_key)
@@ -358,6 +375,9 @@ async def regenerate_message(
             embedder = deps.query_embedder
             if (build.embed_model, build.embed_revision) != (embedder.model_id, embedder.revision):
                 raise IndexIncompatible("The active index was built with a different embedder")
+            # As in send: take the global slot only past the lock, the replay check and the
+            # last-answer check, so requests that end in 409 or a replay never hold one.
+            slot.reserve()
             config = await load_chat_config(conn, conversation.pipeline_config_id)
             generation_id = await gen_repo.insert_streaming(
                 conn,
@@ -391,6 +411,7 @@ async def regenerate_message(
             question=question,
         ),
     )
+    slot.started()
     return SendResult(
         user_message=user,
         assistant_message_id=turn.id,
