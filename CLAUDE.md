@@ -45,3 +45,10 @@ Before a phase gate, run **mentor** (PRD §3 rule 7).
 - **One review round.** The tech-lead lists every finding in a single pass; the engineer fixes all of them at once. Re-review only when a must-fix was raised, and only those items.
 - **QA break-it only for API, schema or concurrency changes.** Everything else relies on the engineer's tests plus tech-lead review.
 - **No background processes** in any agent (see each agent's "Execution rules"). A blocked agent reports and stops; it never polls.
+- **Agent prompts carry the spec.** Paste the needed PRD/ADR excerpt (or exact line ranges) into the prompt instead of "read PR X" or "read the PRD". Cold start is about 9K tokens per agent; do not add re-exploration on top.
+- **Fewer, bigger agents.** One devops agent per wave (commit + PR for every ready branch at once), not one per PR. Do not spawn an agent for a single git or gh command; the main session runs it.
+- **Model per job.** Re-checks of must-fix items go to the tech-lead with only the fix diff (`git diff <reviewed-sha>..HEAD`). First reviews and design stay on opus; everything mechanical stays on sonnet or haiku.
+- **Tests: targeted locally, full suite in CI.** Agents run the test files for the modules they touched plus ruff/mypy/lint-imports. The full `pytest -q` runs in CI. Never run two full suites at once against the shared Postgres (they time out).
+- **CI is watched once.** After push, one `gh pr checks <n> --watch` by the main session, not by an agent.
+- **Commit WIP before a session ends.** Push work-in-progress branches so the next session starts from git, not from re-exploration.
+- **Short orchestrator messages.** Status updates to the user are a few lines; long reports go to a file.
