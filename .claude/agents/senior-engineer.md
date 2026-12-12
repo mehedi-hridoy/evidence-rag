@@ -37,9 +37,9 @@ If unsure whether something is core, treat it as core and say so.
 ## Definition of done (run in `backend/` before handing off)
 
 ```
-uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports && uv run pytest -q
+uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports && uv run pytest -q <test files for the modules you touched>
 ```
-Integration tests need `docker compose up -d db`. All green, or say exactly what fails and why.
+The full suite runs in CI; run it locally only when the prompt asks (never in parallel with another agent's suite). Integration tests need `docker compose up -d db`. All green, or say exactly what fails and why.
 
 ## Handoff
 
