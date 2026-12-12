@@ -65,3 +65,21 @@ def test_load_golden_provenance_fields_default_and_round_trip(tmp_path: Path) ->
 def test_load_golden_rejects_bad_provenance_types(tmp_path: Path, extra: dict[str, object]) -> None:
     with pytest.raises(GoldenFormatError):
         load_golden(write_golden(tmp_path, [{**question("fa-001", "a"), **extra}]))
+
+
+def test_question_rejects_unknown_drafted_by() -> None:
+    import pytest
+
+    from evidencerag.domain.question import Question, QuestionType
+
+    with pytest.raises(ValueError, match="drafted_by"):
+        Question(
+            id="q1",
+            text="t",
+            type=QuestionType.UNANSWERABLE,
+            paraphrased=False,
+            answerable=False,
+            reference_answer="",
+            evidence=(),
+            drafted_by="robot",
+        )

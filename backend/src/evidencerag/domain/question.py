@@ -31,6 +31,8 @@ class Question:
             raise ValueError("id must not be blank")
         if not self.text.strip():
             raise ValueError("text must not be blank")
+        if self.drafted_by not in ("user", "agent"):
+            raise ValueError("drafted_by must be 'user' or 'agent'")
         if self.answerable != (self.type != QuestionType.UNANSWERABLE):
             raise ValueError("answerable must equal (type != unanswerable)")
         if self.answerable:
