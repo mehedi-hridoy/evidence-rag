@@ -16,5 +16,33 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    profiles: ["app"]
+    build:
+      context: backend
+      args:
+        WITH_MODEL: ${WITH_MODEL:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      EVIDENCERAG_DATABASE_URL: postgresql://evidencerag:evidencerag@db:5432/evidencerag
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  web:
+    profiles: ["app"]
+    build:
+      context: web
+      args:
+        NEXT_PUBLIC_API_BASE: ${NEXT_PUBLIC_API_BASE:-http://127.0.0.1:8000}
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:3000:3000"
+
 volumes:
   pgdata:
