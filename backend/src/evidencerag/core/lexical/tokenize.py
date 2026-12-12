@@ -12,12 +12,11 @@ TOKENIZER_VERSION = 1
 Stopwords = Literal["none", "english"]
 
 # Lucene's English stop set (33 words).
-ENGLISH_STOPWORDS: frozenset[str] = frozenset(
-    (
-        "a an and are as at be but by for if in into is it no not of on or such that the their "
-        "then there these they this to was will with"
-    ).split()
+_WORDS = (
+    "a an and are as at be but by for if in into is it no not of on or such that the their "
+    "then there these they this to was will with"
 )
+ENGLISH_STOPWORDS: frozenset[str] = frozenset(_WORDS.split(" "))
 _TOKEN = re.compile(r"[^\W_]+")
 
 

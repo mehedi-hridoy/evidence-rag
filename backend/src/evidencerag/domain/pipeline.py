@@ -97,7 +97,7 @@ def normalized_config_hash(body: dict[str, Any]) -> tuple[dict[str, Any], str]:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class RetrievalConfig:
-    """The retrieval part of a normalized config body (ADR-0035); keys that do not apply are None."""
+    """The retrieval part of a normalized config body (ADR-0035); inapplicable keys are None."""
 
     retriever: Retriever
     k: int  # retrieval_k: length of the final ranking

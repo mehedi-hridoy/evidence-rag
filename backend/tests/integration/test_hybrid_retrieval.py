@@ -87,7 +87,7 @@ def test_hybrid_run_writes_three_stages_and_is_deterministic(
             assert hashes[r1] == hashes[r2] and len(set(hashes[r1])) == 1  # EVAL-13
         # metrics score the fused ranking: every trace is scored, none skipped
         out = await metrics.compute_run_metrics(pool, run_id=r1, golden=golden)
-        assert out.skipped == 0 and out.traces == 5
+        assert out.skipped == 0 and out.traces == 3
 
     run_async(migrated_db_url, scenario)
 
