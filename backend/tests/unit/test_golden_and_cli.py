@@ -41,5 +41,7 @@ def test_load_golden_rejects_duplicate_ids(tmp_path: Path) -> None:
 def test_cli_test_split_needs_explicit_flag(tmp_path: Path) -> None:
     g = write_golden(tmp_path, [question("fa-001", "a")])
     args = ["run", "--config", "c", "--build", "00000000-0000-0000-0000-000000000000"]
-    result = CliRunner().invoke(app, [*args, "--golden", str(g), "--split", "test"])
+    result = CliRunner(env={"NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "200"}).invoke(
+        app, [*args, "--golden", str(g), "--split", "test"]
+    )
     assert result.exit_code != 0 and "--allow-test" in result.output
