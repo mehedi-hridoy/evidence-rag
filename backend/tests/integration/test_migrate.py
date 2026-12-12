@@ -128,7 +128,8 @@ def test_advisory_lock_is_released_after_failure(empty_db_url: str, tmp_path: Pa
 
     with psycopg.connect(empty_db_url) as conn:
         row = conn.execute(
-            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 727001"
+            "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = 727001 "
+            "AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"
         ).fetchone()
     assert row == (0,)
 

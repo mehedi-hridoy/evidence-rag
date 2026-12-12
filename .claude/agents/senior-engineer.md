@@ -37,10 +37,17 @@ If unsure whether something is core, treat it as core and say so.
 ## Definition of done (run in `backend/` before handing off)
 
 ```
-uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports && uv run pytest -q
+uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports && uv run pytest -q <test files for the modules you touched>
 ```
-Integration tests need `docker compose up -d db`. All green, or say exactly what fails and why.
+The full suite runs in CI; run it locally only when the prompt asks (never in parallel with another agent's suite). Integration tests need `docker compose up -d db`. All green, or say exactly what fails and why.
 
 ## Handoff
 
 Do **not** commit, push or open PRs (devops-engineer does). End with: files changed, what is scaffold vs. implemented, check results, and `Next: tech-lead review`.
+
+## Execution rules (all agents)
+
+- Run every shell command in the foreground with a timeout (`timeout 300 …`). Never use `run_in_background`, `&`, `nohup`, or leave a server or watcher running when you finish. A process that outlives your turn keeps you alive for hours and wastes the user's budget.
+- Exception: the shared Docker Compose `db` container is project infrastructure, not a process you own. Start it with `docker compose up -d db` if it is down, and never stop it.
+- Live-server smoke tests run in-process: FastAPI `TestClient` or `httpx.AsyncClient(transport=ASGITransport(app=...))` inside pytest. If a real socket is required, use a pytest fixture that runs `uvicorn.Server` in a thread and shuts it down on teardown. A last resort is one bounded command that starts, probes and kills the server (`timeout 60 bash -c '…; trap "kill $PID" EXIT'`).
+- Finish with one final report. If you are blocked (outage, missing permission, an unclear instruction), report it immediately instead of polling or waiting.

@@ -1,4 +1,6 @@
+import asyncio
 from pathlib import Path
+from typing import Annotated
 
 import typer
 
@@ -9,10 +11,25 @@ from evidencerag.adapters.corpus.fastapi_docs import (
     parse_manifest,
     verify_manifest,
 )
+from evidencerag.adapters.embedders.cache import CachedEmbedder
+from evidencerag.adapters.embedders.factory import make_embedder_pair
+from evidencerag.adapters.storage import collections as collections_repo
+from evidencerag.adapters.storage.db import Pool, create_pool
+from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
 from evidencerag.adapters.storage.migrate import run_migrations
+from evidencerag.core.chunking.fixed import FixedChunkerConfig
+from evidencerag.domain.collection import Collection
+from evidencerag.interfaces import parsers as parser_registry
+from evidencerag.interfaces.cli_runs import register as register_run_commands
+from evidencerag.services import collections as collections_service
+from evidencerag.services.chunkers import fixed_chunker_spec
+from evidencerag.services.errors import CollectionNotFound, ServiceError
+from evidencerag.services.index_build import BuildOutcome, build_index
+from evidencerag.services.ingest import IncomingFile, ingest_documents
 from evidencerag.settings import Settings
 
 app = typer.Typer(no_args_is_help=True)
+register_run_commands(app)
 
 
 @app.callback()
@@ -25,6 +42,113 @@ def migrate() -> None:
     """Apply pending SQL migrations."""
     for result in run_migrations(Settings().database_url):
         typer.echo(f"{result.status:>8}  {result.version:04d}_{result.name}")
+
+
+INGEST_BATCH = 50
+
+
+async def _find_or_create_collection(pool: Pool, name: str, *, create: bool) -> Collection | None:
+    async with pool.connection() as conn:
+        found = await collections_repo.get_by_name(conn, name)
+    if found is not None or not create:
+        return found
+    return await collections_service.create_collection(pool, name)
+
+
+async def _ingest(folder: Path, name: str, settings: Settings) -> tuple[Collection, int, int]:
+    parsers = parser_registry.PARSERS
+    suffixes = set(parsers.keys())
+    files = sorted(
+        p
+        for p in folder.rglob("*")
+        if p.is_file()
+        and p.suffix.lower() in suffixes
+        and not any(part.startswith(".") for part in p.relative_to(folder).parts)
+    )
+    incoming: list[IncomingFile] = []
+    for p in files:
+        rel = p.relative_to(folder).as_posix()
+        if p.stat().st_size > settings.max_file_bytes:
+            raise typer.BadParameter(f"{rel!r} exceeds the per-file size limit")
+        incoming.append(IncomingFile(filename=rel, data=p.read_bytes()))
+    pool = create_pool(settings.database_url)
+    await pool.open(wait=True)
+    try:
+        collection = await _find_or_create_collection(pool, name, create=True)
+        assert collection is not None
+        created = duplicate = 0
+        for i in range(0, len(incoming), INGEST_BATCH):
+            outcomes = await ingest_documents(
+                pool, parsers, collection.id, incoming[i : i + INGEST_BATCH]
+            )
+            created += sum(o.status == "created" for o in outcomes)
+            duplicate += sum(o.status == "duplicate" for o in outcomes)
+        return collection, created, duplicate
+    finally:
+        await pool.close()
+
+
+@app.command()
+def ingest(
+    folder: Annotated[
+        Path, typer.Argument(exists=True, file_okay=False, help="Folder of .md files.")
+    ],
+    collection: Annotated[
+        str, typer.Option("--collection", help="Collection name (created if new).")
+    ],
+) -> None:
+    """Upload every .md file under FOLDER into a collection (same service as the API)."""
+    try:
+        coll, created, duplicate = asyncio.run(_ingest(folder, collection, Settings()))
+    except ServiceError as exc:
+        typer.echo(f"error: {exc.message}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"collection {coll.name!r} ({coll.id}): {created} created, {duplicate} duplicate")
+
+
+async def _build(name: str, settings: Settings, *, activate: bool) -> BuildOutcome:
+    pool = create_pool(settings.database_url)
+    await pool.open(wait=True)
+    try:
+        coll = await _find_or_create_collection(pool, name, create=False)
+        if coll is None:
+            raise CollectionNotFound(f"Collection {name!r} not found")
+        embedder, tokenizer = make_embedder_pair(settings.embedder)
+        return await build_index(
+            pool,
+            collection_id=coll.id,
+            chunker=fixed_chunker_spec(
+                FixedChunkerConfig(
+                    chunk_tokens=settings.chunk_tokens, overlap_tokens=settings.chunk_overlap_tokens
+                )
+            ),
+            tokenizer=tokenizer,
+            embedder=CachedEmbedder(embedder, PgEmbeddingCache(pool)),
+            activate=activate,
+        )
+    finally:
+        await pool.close()
+
+
+@app.command()
+def build(
+    collection: Annotated[str, typer.Option("--collection", help="Collection name.")],
+    activate: Annotated[
+        bool, typer.Option("--activate/--no-activate", help="Make the build the active one.")
+    ] = False,
+) -> None:
+    """Build an index for a collection (chunk sizes from settings); active only with --activate."""
+    try:
+        outcome = asyncio.run(_build(collection, Settings(), activate=activate))
+    except (ServiceError, ValueError, RuntimeError) as exc:
+        typer.echo(f"error: {getattr(exc, 'message', exc)}", err=True)
+        raise typer.Exit(1) from exc
+    b = outcome.build
+    state = "created" if outcome.created else "reused existing build"
+    typer.echo(
+        f"build {b.id} {b.status.value} ({state}): {outcome.chunks} chunks, "
+        f"{outcome.embedded} embedded, {outcome.cache_hits} cache hits"
+    )
 
 
 def _repo_root() -> Path:

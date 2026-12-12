@@ -88,8 +88,8 @@ Each requirement has an ID that commits, tests and ADRs can cite.
 - **ING-1** Create, rename and delete collections. Upload files via API (UI) or a folder via CLI.
 - **ING-2** Parsers for Markdown, TXT and text PDF produce normalized text with heading paths. Each parser has a version string.
 - **ING-3** Two hand-written chunkers: fixed-size by tokens with overlap; structure-aware (headings first, then size).
-- **ING-4** An index build = (document set hash, parser versions, chunker config, embedding model + revision). Builds are immutable. A collection has one active build; others are kept for experiments.
-- **ING-5** Embeddings cached by (model, revision, text hash).
+- **ING-4** An index build = (document set hash, parser versions, chunker config, embedding model + revision). Builds are immutable. A collection has one active build; others are kept for experiments (see ADR-0027).
+- **ING-5** Embeddings cached by (model, revision, text hash) (see ADR-0026).
 - **ING-6** Ingestion runs as a background task with a status (queued, parsing, chunking, embedding, ready, failed) and progress the UI can poll.
 
 ### Retrieval
@@ -248,6 +248,8 @@ So: an assistant message has one or more generations, each generation has exactl
 
 ### Tables
 
+Index builds, chunks and embeddings: see ADR-0026/0027. Traces, runs, run items and metric values: see ADR-0028.
+
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | collections | id, name, active_build_id | Active build answers chat |
@@ -342,8 +344,15 @@ REST resources plus one SSE stream per generation, all under `/api/v1`. Routers 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | /collections | Create a collection |
-| GET | /collections | List collections |
+| GET | /collections | List collections, newest first, cursor-paginated; each item has `document_count` and `active_build_id` |
+| PATCH | /collections/{id} | Rename a collection (`{"name"}`); 404 `collection_not_found` |
+| DELETE | /collections/{id} | Delete an empty collection (204); 409 `collection_not_empty` while it has documents or other dependent data, no cascade (ADR-0020, ADR-0029) |
+| DELETE | /collections/{id}/documents/{doc_id} | Delete a document (204); 404 `collection_not_found` / `document_not_found`; 409 `document_in_use` while an index build references it (ADR-0029) |
+| GET | /collections/{id}/documents | List documents (`id, filename, content_hash, created_at, size`), oldest first; 404 `collection_not_found` |
 | POST | /collections/{id}/documents | Upload files (multipart); starts an ingestion job |
+| POST | /collections/{id}/index-builds | Start an index build (optional `{"chunk_tokens","overlap_tokens"}`, defaults from settings); 202 with the build (`status: building`); 409 `build_in_progress`; 422 `collection_empty`. A v1 in-process stand-in for the ING-6 job; the build activates itself when ready |
+| GET | /collections/{id}/index-builds | List builds, newest first (`?limit=`, max 100) |
+| GET | /index-builds/{id} | Build status (`building`, `ready`, `failed`) and whether it is the active build |
 | GET | /ingestion-jobs/{id} | Job status and progress |
 | GET | /documents/{id}/passages?start=&end= | Source text around a citation, for the preview pane |
 | POST | /conversations | Create, with collection_id and optional pipeline_config_id |
@@ -474,7 +483,7 @@ Every tool was chosen over named alternatives, with a cost accepted on purpose. 
 | Database | PostgreSQL 18 + pgvector | SQLite + sqlite-vec, Qdrant | ADR-003, ADR-0020 | A server even locally |
 | DB access | psycopg 3 async, plain SQL, connection pool | SQLAlchemy, asyncpg | ADR-011; psycopg serves both sync CLI and async API | Hand-written mapping |
 | Migrations | Numbered `.sql` files + a small runner you write | Alembic | Teaches what migration tools do | No autogenerate or downgrades |
-| Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
+| Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision (see ADR-0026) | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
 | Chunk tokenizer | The embedding model's tokenizer | tiktoken, whitespace | Sizes in the units the model sees | Differs from generator tokens |
 | Reranker | Local cross-encoder (`bge-reranker-base`) | None, hosted rerankers | Free; clean on/off experiment | About a second per query on CPU |
 | Claim verifier | Local NLI cross-encoder | LLM-only | Deterministic and free | 512-token premise limit |

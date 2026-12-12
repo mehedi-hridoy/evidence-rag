@@ -1,3 +1,6 @@
+from typing import Literal
+
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,3 +14,32 @@ class Settings(BaseSettings):
     max_file_bytes: int = 2 * 1024 * 1024
     max_files_per_request: int = 200
     max_request_bytes: int = 16 * 1024 * 1024
+
+    # LLM (PLT-1, ADR-0032 §8). Default is the deterministic fake: no API key needed.
+    llm_provider: Literal["fake", "openai"] = "fake"
+    llm_fake_delay_s: float = 0.02
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: SecretStr = SecretStr("")
+    llm_first_token_timeout_s: float = 30.0
+    llm_price_in_per_mtok: float | None = None
+    llm_price_out_per_mtok: float | None = None
+    llm_model: str = "gpt-4o-mini"
+    # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
+    # set EVIDENCERAG_EMBEDDER=fake.
+    embedder: Literal["e5", "fake"] = "e5"
+    max_concurrent_builds: int = Field(default=1, ge=1)  # per process; extra starts get 409
+    build_shutdown_grace_s: float = 5.0
+    chunk_tokens: int = 256
+    chunk_overlap_tokens: int = 32
+
+    # Browser origins allowed by CORS (Next.js dev server); env value is a JSON list.
+    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    db_pool_max: int = 10
+
+    # Chat (ADR-0030..0032). Run ONE uvicorn worker (ADR-0031 §9).
+    llm_total_timeout_s: float = 120.0
+    sse_heartbeat_s: float = 15.0
+    generation_cancel_wait_s: float = 5.0
+    generation_shutdown_grace_s: float = 5.0
+    max_question_chars: int = 4000

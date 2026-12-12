@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, File, Query, Request, UploadFile
+from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 
 from evidencerag.domain.collection import Collection
 from evidencerag.interfaces.api.cursor import InvalidCursor, decode_cursor, encode_cursor
@@ -9,12 +9,17 @@ from evidencerag.interfaces.api.errors import PayloadTooLarge, ValidationFailed
 from evidencerag.interfaces.api.schemas import (
     CollectionListOut,
     CollectionOut,
+    CollectionSummaryOut,
     CreateCollectionRequest,
+    DocumentListOut,
+    DocumentOut,
+    RenameCollectionRequest,
     UploadedDocumentOut,
     UploadOut,
     has_control_chars,
 )
 from evidencerag.services import collections as collections_service
+from evidencerag.services import documents as documents_service
 from evidencerag.services.ingest import IncomingFile, ingest_documents
 
 router = APIRouter()
@@ -46,8 +51,56 @@ async def list_collections(
         request.app.state.pool, after=after, limit=limit
     )
     return CollectionListOut(
-        items=[_out(c) for c in page.items],
+        items=[
+            CollectionSummaryOut(
+                id=c.id,
+                name=c.name,
+                created_at=c.created_at,
+                document_count=c.document_count,
+                active_build_id=c.active_build_id,
+            )
+            for c in page.items
+        ],
         next_cursor=encode_cursor(page.next_after) if page.next_after is not None else None,
+    )
+
+
+@router.patch("/collections/{collection_id}")
+async def rename_collection(
+    collection_id: UUID, body: RenameCollectionRequest, request: Request
+) -> CollectionOut:
+    collection = await collections_service.rename_collection(
+        request.app.state.pool, collection_id, body.name
+    )
+    return _out(collection)
+
+
+@router.delete("/collections/{collection_id}", status_code=204)
+async def delete_collection(collection_id: UUID, request: Request) -> Response:
+    await collections_service.delete_collection(request.app.state.pool, collection_id)
+    return Response(status_code=204)
+
+
+@router.delete("/collections/{collection_id}/documents/{document_id}", status_code=204)
+async def delete_document(collection_id: UUID, document_id: UUID, request: Request) -> Response:
+    await documents_service.delete_document(request.app.state.pool, collection_id, document_id)
+    return Response(status_code=204)
+
+
+@router.get("/collections/{collection_id}/documents")
+async def list_documents(collection_id: UUID, request: Request) -> DocumentListOut:
+    docs = await documents_service.list_documents(request.app.state.pool, collection_id)
+    return DocumentListOut(
+        items=[
+            DocumentOut(
+                id=d.id,
+                filename=d.filename,
+                content_hash=d.content_hash,
+                created_at=d.created_at,
+                char_count=d.char_count,
+            )
+            for d in docs
+        ]
     )
 
 

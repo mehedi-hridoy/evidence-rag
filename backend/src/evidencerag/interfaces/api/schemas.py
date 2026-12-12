@@ -1,6 +1,6 @@
 import unicodedata
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
@@ -16,12 +16,19 @@ def no_control_chars(value: str) -> str:
     return value
 
 
+CollectionName = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(no_control_chars),
+]
+
+
 class CreateCollectionRequest(BaseModel):
-    name: Annotated[
-        str,
-        StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-        AfterValidator(no_control_chars),
-    ]
+    name: CollectionName
+
+
+class RenameCollectionRequest(BaseModel):
+    name: CollectionName
 
 
 class CollectionOut(BaseModel):
@@ -30,8 +37,13 @@ class CollectionOut(BaseModel):
     created_at: datetime
 
 
+class CollectionSummaryOut(CollectionOut):
+    document_count: int
+    active_build_id: UUID | None
+
+
 class CollectionListOut(BaseModel):
-    items: list[CollectionOut]
+    items: list[CollectionSummaryOut]
     next_cursor: str | None
 
 
@@ -47,3 +59,367 @@ class UploadedDocumentOut(BaseModel):
 
 class UploadOut(BaseModel):
     documents: list[UploadedDocumentOut]
+
+
+class StartIndexBuildRequest(BaseModel):
+    """Fixed-size chunker settings; omitted fields default from settings."""
+
+    chunk_tokens: int | None = Field(default=None, ge=1, le=500)
+    overlap_tokens: int | None = Field(default=None, ge=0)
+
+
+class IndexBuildOut(BaseModel):
+    id: UUID
+    collection_id: UUID
+    status: Literal["building", "ready", "failed"]
+    chunker_config: dict[str, object]
+    embed_model: str
+    embed_revision: str
+    active: bool = Field(description="True when this is the collection's active build.")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class IndexBuildListOut(BaseModel):
+    items: list[IndexBuildOut]
+
+
+class DocumentOut(BaseModel):
+    id: UUID
+    filename: str
+    content_hash: str
+    created_at: datetime
+    char_count: int
+
+
+class DocumentListOut(BaseModel):
+    items: list[DocumentOut]
+
+
+ConversationTitle = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(no_control_chars),
+]
+
+
+class CreateConversationRequest(BaseModel):
+    collection_id: UUID
+    pipeline_config_id: UUID | None = None
+    title: ConversationTitle | None = None
+
+
+class ConversationOut(BaseModel):
+    id: UUID
+    collection_id: UUID
+    pipeline_config_id: UUID
+    title: str | None
+    created_at: datetime
+    last_activity_at: datetime
+
+
+class ConversationListOut(BaseModel):
+    items: list[ConversationOut]
+    next_cursor: str | None
+
+
+class SendMessageRequest(BaseModel):
+    content: str
+
+
+class CitationOut(BaseModel):
+    sentence_idx: int
+    sentence_start: int
+    sentence_end: int
+    marker: str
+    chunk_id: UUID | None
+    document_id: UUID | None
+    filename: str | None
+    start_char: int | None
+    end_char: int | None
+    verdict: str | None
+
+
+class GenerationOut(BaseModel):
+    id: UUID
+    status: str
+    text: str
+    finish_reason: str | None
+    error: str | None
+    trace_id: UUID | None
+    started_at: datetime
+    finished_at: datetime | None
+    citations: list[CitationOut]
+
+
+class MessageOut(BaseModel):
+    id: UUID
+    seq: int
+    role: str
+    content: str | None
+    created_at: datetime
+    generation: GenerationOut | None
+
+
+class MessageListOut(BaseModel):
+    items: list[MessageOut]
+    next_before_seq: int | None
+
+
+class SendMessageOut(BaseModel):
+    user_message: MessageOut
+    assistant_message_id: UUID
+    generation_id: UUID
+    events_url: str
+
+
+class CancelOut(BaseModel):
+    generation_id: UUID
+    status: str
+
+
+class PassageOut(BaseModel):
+    document_id: UUID
+    filename: str
+    start: int
+    end: int
+    text: str
+    before: str
+    after: str
+
+
+# --- Workbench (ADR-0036) ---------------------------------------------------------------
+
+
+class MetricOut(BaseModel):
+    name: str
+    params: dict[str, Any]
+    mean: float | None
+    n: int
+
+
+class RunCollectionOut(BaseModel):
+    id: UUID
+    name: str
+
+
+class RunCountsOut(BaseModel):
+    total: int
+    done: int
+    failed: int
+    pending: int
+
+
+class RunListConfigOut(BaseModel):
+    hash: str
+    name: str | None
+    retriever: str | None
+
+
+class RunDetailConfigOut(BaseModel):
+    hash: str
+    name: str | None
+    body: dict[str, Any] | None
+
+
+class _RunBase(BaseModel):
+    id: UUID
+    status: str
+    created_at: datetime
+    finished_at: datetime | None
+    collection: RunCollectionOut
+    build_id: UUID
+    dataset: str
+    dataset_version: str
+    split: str
+    git_commit: str
+    counts: RunCountsOut
+    metrics: list[MetricOut]
+
+
+class RunSummaryOut(_RunBase):
+    config: RunListConfigOut
+
+
+class RunListOut(BaseModel):
+    items: list[RunSummaryOut]
+    next_cursor: str | None
+
+
+class TypeBreakdownOut(BaseModel):
+    type: str
+    n_questions: int
+    metrics: list[MetricOut]
+
+
+class SensitivityOut(BaseModel):
+    theta: float
+    recall_at_budget: MetricOut
+    hit_at_budget: MetricOut
+
+
+class RunDetailOut(_RunBase):
+    config: RunDetailConfigOut
+    environment: dict[str, Any]
+    metric_version: int
+    by_type: list[TypeBreakdownOut]
+    sensitivity: list[SensitivityOut]
+
+
+class RunItemOut(BaseModel):
+    question_id: str
+    question_type: str
+    answerable: bool | None
+    status: str
+    error: str | None
+    trace_id: UUID | None
+    query: str | None
+    values: dict[str, float | None]
+
+
+class RunItemListOut(BaseModel):
+    items: list[RunItemOut]
+    next_cursor: str | None
+
+
+class RunRefOut(BaseModel):
+    id: UUID
+    created_at: datetime
+    build_id: UUID
+    config: RunListConfigOut
+
+
+class ComparisonMetricOut(BaseModel):
+    name: str
+    params: dict[str, Any]
+
+
+class IntervalOut(BaseModel):
+    low: float
+    high: float
+    confidence: float
+    resamples: int
+    seed: int
+
+
+class McNemarOut(BaseModel):
+    metric: str
+    n: int
+    a_only: int
+    b_only: int
+    p_value: float
+
+
+class ExcludedOut(BaseModel):
+    missing_a: int
+    missing_b: int
+
+
+class ComparedQuestionOut(BaseModel):
+    question_id: str
+    question_type: str
+    value_a: float
+    value_b: float
+    diff: float
+    hit_a: bool | None
+    hit_b: bool | None
+    trace_a: UUID
+    trace_b: UUID
+
+
+class ComparisonOut(BaseModel):
+    a: RunRefOut
+    b: RunRefOut
+    metric: ComparisonMetricOut
+    n: int
+    mean_a: float
+    mean_b: float
+    mean_diff: float
+    interval: IntervalOut
+    verdict: Literal["b_better", "a_better", "no_detectable_difference"]
+    wins: int
+    losses: int
+    ties: int
+    mcnemar: McNemarOut
+    excluded: ExcludedOut
+    stats_version: int
+    questions: list[ComparedQuestionOut]
+
+
+class TraceChunkOut(BaseModel):
+    document_id: UUID
+    filename: str
+    heading_path: list[Any]
+    start: int
+    end: int
+    token_count: int
+    preview: str
+
+
+class LlmCallOut(BaseModel):
+    stage: str
+    model: str
+    input_tokens: int | None
+    output_tokens: int | None
+    ms: float
+    cost_usd: float | None
+    cache_hit: bool
+
+
+class TraceRunLinkOut(BaseModel):
+    run_id: UUID
+    question_id: str
+
+
+class TraceChatLinkOut(BaseModel):
+    conversation_id: UUID
+    message_id: UUID
+    generation_id: UUID
+
+
+class TraceLinksOut(BaseModel):
+    run: TraceRunLinkOut | None
+    chat: TraceChatLinkOut | None
+
+
+class TraceViewOut(BaseModel):
+    id: UUID
+    origin: Literal["chat", "eval"]
+    created_at: datetime
+    build_id: UUID
+    config_hash: str
+    query: str
+    rewritten_query: str | None
+    schema_version: int
+    stages: dict[str, Any]
+    chunks: dict[str, TraceChunkOut]
+    llm_calls: list[LlmCallOut]
+    links: TraceLinksOut
+    draft_id: UUID | None
+
+
+class GoldenDraftOut(BaseModel):
+    id: UUID
+    source_trace_id: UUID
+    question: str
+    original_query: str
+    answer: str | None
+    status: str
+    created_at: datetime
+
+
+class PipelineConfigOut(BaseModel):
+    id: UUID
+    name: str
+    config_hash: str
+    body: dict[str, Any]
+    created_at: datetime
+
+
+class PipelineConfigListOut(BaseModel):
+    items: list[PipelineConfigOut]
+
+
+class CreatePipelineConfigRequest(BaseModel):
+    name: CollectionName
+    body: dict[str, Any]

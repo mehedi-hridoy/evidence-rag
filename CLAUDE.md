@@ -29,7 +29,7 @@ Subagents cannot call each other; the main session runs the pipeline and passes 
 2. **tech-lead** (design) - brief, plus ADR if needed. Skip for trivial changes.
 3. **qa-engineer** (plan) - test list and fixtures.
 4. **senior-engineer** - build or scaffold; the user writes core parts.
-5. **qa-engineer** (break it) then **tech-lead** (review). Loop to 4 on Request changes.
+5. **qa-engineer** (break it, only for API, schema or concurrency changes) then **tech-lead** (review). On Request changes, the engineer fixes all findings at once and the tech-lead re-checks only the must-fix items (one round).
 6. **devops-engineer** - commit, push, PR into `dev`, then merge once CI is green and `lead-approved`.
 
 **Release:** devops promotes `dev -> qa`; qa-engineer verifies on `qa`; with the user's go-ahead devops promotes `qa -> main` and tags `vX.Y.Z`.
@@ -42,3 +42,13 @@ Before a phase gate, run **mentor** (PRD §3 rule 7).
 - Run independent steps in parallel (e.g. 2 and 3 when the plan does not need the brief).
 - Prompt agents with issue numbers, file paths and the previous agent's output, so they do not re-explore the repo.
 - One issue per conversation: `/clear` after a PR merges. The issue, PR and this file carry the context.
+- **One review round.** The tech-lead lists every finding in a single pass; the engineer fixes all of them at once. Re-review only when a must-fix was raised, and only those items.
+- **QA break-it only for API, schema or concurrency changes.** Everything else relies on the engineer's tests plus tech-lead review.
+- **No background processes** in any agent (see each agent's "Execution rules"). A blocked agent reports and stops; it never polls.
+- **Agent prompts carry the spec.** Paste the needed PRD/ADR excerpt (or exact line ranges) into the prompt instead of "read PR X" or "read the PRD". Cold start is about 9K tokens per agent; do not add re-exploration on top.
+- **Fewer, bigger agents.** One devops agent per wave (commit + PR for every ready branch at once), not one per PR. Do not spawn an agent for a single git or gh command; the main session runs it.
+- **Model per job.** Re-checks of must-fix items go to the tech-lead with only the fix diff (`git diff <reviewed-sha>..HEAD`). First reviews and design stay on opus; everything mechanical stays on sonnet or haiku.
+- **Tests: targeted locally, full suite in CI.** Agents run the test files for the modules they touched plus ruff/mypy/lint-imports. The full `pytest -q` runs in CI. Never run two full suites at once against the shared Postgres (they time out).
+- **CI is watched once.** After push, one `gh pr checks <n> --watch` by the main session, not by an agent.
+- **Commit WIP before a session ends.** Push work-in-progress branches so the next session starts from git, not from re-exploration.
+- **Short orchestrator messages.** Status updates to the user are a few lines; long reports go to a file.

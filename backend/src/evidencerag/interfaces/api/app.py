@@ -1,41 +1,158 @@
+import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
+import psycopg
 from fastapi import FastAPI
+from psycopg_pool import PoolTimeout
+from starlette.middleware.cors import CORSMiddleware
 
+from evidencerag.adapters.embedders.factory import make_embedder_pair
+from evidencerag.adapters.llm.cache import CachedLLMClient
+from evidencerag.adapters.llm.fake import FakeLLMClient
+from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
 from evidencerag.adapters.storage.db import create_pool
+from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
+from evidencerag.core.embedding import Embedder
+from evidencerag.core.llm import LLMClient
 from evidencerag.domain.document import Parser
+from evidencerag.interfaces import parsers as parser_registry
 from evidencerag.interfaces.api.errors import register_error_handlers
 from evidencerag.interfaces.api.middleware import BodySizeLimitMiddleware, RequestIdMiddleware
-from evidencerag.interfaces.api.routers import collections, health
+from evidencerag.interfaces.api.routers import (
+    collections,
+    comparisons,
+    conversations,
+    documents,
+    generations,
+    health,
+    index_builds,
+    pipeline_configs,
+    runs,
+    traces,
+)
 from evidencerag.observability import configure_logging
+from evidencerag.services.config import ChatSetup
+from evidencerag.services.engine import EngineDeps
+from evidencerag.services.generations import GenerationRegistry
+from evidencerag.services.index_build_jobs import IndexBuildJobs
+from evidencerag.services.lexical_index import LexicalIndexCache
 from evidencerag.settings import Settings
 
-# Keyed by lowercase suffix, e.g. ".md". Empty until the Markdown parser lands (#12/#28),
-# so real uploads return 415 for now.
-PARSERS: Mapping[str, Parser] = {}
+logger = logging.getLogger(__name__)
 
 
 def create_app(
-    settings: Settings | None = None, parsers: Mapping[str, Parser] | None = None
+    settings: Settings | None = None,
+    parsers: Mapping[str, Parser] | None = None,
+    *,
+    llm: LLMClient | None = None,
+    query_embedder: Embedder | None = None,
 ) -> FastAPI:
+    """Run with ONE uvicorn worker: live generations are in memory (ADR-0031 §9).
+
+    ``llm`` and ``query_embedder`` are test overrides; ``query_embedder`` replaces the one
+    embedder instance shared by index builds and chat queries.
+    """
     settings = settings or Settings()
+    if settings.llm_provider == "openai" and not settings.llm_api_key.get_secret_value():
+        raise RuntimeError("EVIDENCERAG_LLM_PROVIDER=openai requires EVIDENCERAG_LLM_API_KEY")
     configure_logging()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.pool = create_pool(settings.database_url)
-        await app.state.pool.open(wait=False)
-        yield
-        await app.state.pool.close()
+        embedder, tokenizer = make_embedder_pair(settings.embedder)  # may raise: before the pool
+        embedder = query_embedder or embedder  # ONE instance: no second model load
+        pool = create_pool(settings.database_url, settings.db_pool_max)
+        await pool.open(wait=False)
+        app.state.pool = pool
+        http_llm: OpenAICompatClient | None = None
+        try:
+            chat_llm: LLMClient
+            if settings.llm_provider == "openai":
+                price = None
+                if settings.llm_price_in_per_mtok is not None and (
+                    settings.llm_price_out_per_mtok is not None
+                ):
+                    price = (settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
+                http_llm = OpenAICompatClient(
+                    settings.llm_base_url,
+                    settings.llm_api_key.get_secret_value(),
+                    first_token_timeout_s=settings.llm_first_token_timeout_s,
+                    price_per_mtok=price,
+                )
+                chat_llm = http_llm
+                # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
+                app.state.cached_llm = CachedLLMClient(
+                    http_llm,
+                    PgLLMCacheStore(pool),
+                    namespace=f"openai:{settings.llm_base_url}",
+                )
+            else:
+                chat_llm = FakeLLMClient(delay_s=settings.llm_fake_delay_s)
+                app.state.cached_llm = chat_llm
+            chat_llm = llm or chat_llm  # tests inject a configurable fake
+            app.state.llm = chat_llm
+            index_builds = IndexBuildJobs(
+                pool,
+                embedder,
+                tokenizer,
+                max_concurrent=settings.max_concurrent_builds,
+                shutdown_grace_s=settings.build_shutdown_grace_s,
+            )
+            app.state.index_builds = index_builds
+            registry = GenerationRegistry(cancel_wait_s=settings.generation_cancel_wait_s)
+            app.state.registry = registry
+            app.state.engine_deps = EngineDeps(
+                pool=pool,
+                query_embedder=embedder,
+                llm=chat_llm,
+                llm_provider=settings.llm_provider,
+                lexical=LexicalIndexCache(),
+            )
+            chat_setup = ChatSetup(pool, settings)
+            app.state.chat_setup = chat_setup
+            try:
+                await index_builds.sweep_orphans()
+            except Exception:  # DB may be down at boot; /health reports it
+                logger.warning("startup sweep of orphaned index builds failed", exc_info=True)
+            try:
+                await chat_setup.ensure()  # sweep + default config (ADR-0031 §8)
+            except (PoolTimeout, psycopg.Error):
+                # Unreachable or unmigrated: /health reports it; retried on first conversation/send.
+                logger.exception("database not ready at startup; chat setup deferred")
+            try:
+                yield
+            finally:
+                await registry.shutdown(settings.generation_shutdown_grace_s)
+                await index_builds.shutdown()
+        finally:
+            if http_llm is not None:
+                await http_llm.aclose()
+            await pool.close()
 
     app = FastAPI(title="EvidenceRAG", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
-    app.state.parsers = PARSERS if parsers is None else parsers
+    app.state.parsers = parser_registry.PARSERS if parsers is None else parsers
     register_error_handlers(app)
     # Last added is outermost: request IDs and logs cover the size-limit rejections too.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID"],
+        expose_headers=["X-Request-ID"],
+    )
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(collections.router, prefix="/api/v1")
+    app.include_router(index_builds.router, prefix="/api/v1")
+    app.include_router(conversations.router, prefix="/api/v1")
+    app.include_router(generations.router, prefix="/api/v1")
+    app.include_router(documents.router, prefix="/api/v1")
+    app.include_router(runs.router, prefix="/api/v1")
+    app.include_router(comparisons.router, prefix="/api/v1")
+    app.include_router(traces.router, prefix="/api/v1")
+    app.include_router(pipeline_configs.router, prefix="/api/v1")
     return app

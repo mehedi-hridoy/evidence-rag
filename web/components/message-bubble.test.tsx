@@ -1,0 +1,115 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { ChatMessage, Source } from "@/lib/chat-model";
+
+const rendered: string[] = [];
+vi.mock("react-markdown", () => ({
+  default: ({ children }: { children: string }) => {
+    rendered.push(children);
+    return <div>{children}</div>;
+  },
+}));
+vi.mock("@/lib/api", () => ({
+  getPassage: vi.fn(async () => ({
+    document_id: "d1",
+    filename: "guide.md",
+    start: 10,
+    end: 20,
+    text: "cited span",
+    before: "before ctx ",
+    after: " after ctx",
+  })),
+}));
+
+import { Thread } from "./message-bubble";
+import { SourcePane } from "./source-pane";
+
+afterEach(() => {
+  cleanup();
+  rendered.length = 0;
+});
+
+const msg = (id: string, seq: number, text: string, extra: Partial<ChatMessage> = {}): ChatMessage => ({
+  id,
+  seq,
+  role: "assistant",
+  text,
+  status: "completed",
+  generationId: `g${id}`,
+  sources: {},
+  error: null,
+  finishReason: "stop",
+  traceId: null,
+  unsupported: [],
+  ...extra,
+});
+
+describe("Thread memoization", () => {
+  it("does not re-render finished messages when the streaming one gets a delta", () => {
+    const done = msg("a", 1, "finished answer");
+    const noop = vi.fn();
+    const live = (t: string) => msg("b", 2, t, { status: "streaming" });
+    const { rerender } = render(<Thread messages={[done, live("he")]} active={null} onOpenSource={noop} />);
+    expect(rendered.filter((t) => t === "finished answer")).toHaveLength(1);
+    rerender(<Thread messages={[done, live("hello")]} active={null} onOpenSource={noop} />);
+    rerender(<Thread messages={[done, live("hello wor")]} active={null} onOpenSource={noop} />);
+    expect(rendered.filter((t) => t === "finished answer")).toHaveLength(1);
+    expect(rendered).toContain("hello wor");
+  });
+});
+
+describe("message states", () => {
+  it("styles the abstain answer distinctly", () => {
+    render(
+      <Thread
+        messages={[msg("a", 1, "I could not find this in your documents.", { finishReason: "no_context" })]}
+        active={null}
+        onOpenSource={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("Not found in your documents")).toBeTruthy();
+  });
+  it("marks unsupported sentences and links the trace", () => {
+    render(
+      <Thread
+        messages={[msg("a", 1, "Good. Bad claim.", { unsupported: [{ start: 6, end: 16 }], traceId: "t9" })]}
+        active={null}
+        onOpenSource={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("unsupported").textContent).toContain("Bad claim.");
+    expect(screen.getByText("Trace").getAttribute("href")).toBe("/workbench/traces/t9");
+  });
+  it("shows no regenerate button", () => {
+    render(<Thread messages={[msg("a", 1, "x")]} active={null} onOpenSource={vi.fn()} />);
+    expect(screen.queryByText(/regenerate/i)).toBeNull();
+  });
+});
+
+describe("SourcePane", () => {
+  it("shows filename, heading path and the highlighted span between context", async () => {
+    const source: Source = {
+      marker: "c1",
+      chunk_id: "k",
+      document_id: "d1",
+      filename: "guide.md",
+      start_char: 10,
+      end_char: 20,
+      heading_path: ["Intro", "Setup"],
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SourcePane source={source} onClose={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    expect(screen.getByText(/guide\.md/)).toBeTruthy();
+    expect(screen.getByText("Intro > Setup")).toBeTruthy();
+    const mark = await waitFor(() => screen.getByText("cited span"));
+    expect(mark.tagName).toBe("MARK");
+    expect(mark.previousSibling?.textContent).toBe("before ctx ");
+    expect(mark.nextSibling?.textContent).toBe(" after ctx");
+    fireEvent.click(screen.getByLabelText("Close source"));
+  });
+});

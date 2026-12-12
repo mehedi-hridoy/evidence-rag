@@ -1,0 +1,253 @@
+"""Read-only SQL for the workbench: runs, their items and aggregated metric values (ADR-0036)."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from psycopg import AsyncConnection
+from psycopg.rows import TupleRow
+
+from evidencerag.adapters.storage.pipeline_configs import PipelineConfig
+
+Conn = AsyncConnection[TupleRow]
+MetricKey = tuple[str, str]  # (metric, params_hash)
+
+UNKNOWN_TYPE = "unknown"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RunRow:
+    id: UUID
+    status: str
+    created_at: datetime
+    finished_at: datetime | None
+    collection_id: UUID
+    collection_name: str
+    build_id: UUID
+    config_hash: str
+    config_name: str | None
+    config_body: dict[str, Any] | None
+    dataset: str
+    dataset_version: str
+    split: str
+    git_commit: str
+    environment: dict[str, Any]
+    total: int
+    done: int
+    failed: int
+    pending: int
+
+
+_RUN_SELECT = """
+SELECT r.id, r.status, r.created_at, r.finished_at, c.id, c.name, r.build_id, r.config_hash,
+       pc.name, pc.body, r.dataset, r.dataset_version, r.split, r.git_commit, r.environment,
+       COALESCE(s.total, 0), COALESCE(s.done, 0), COALESCE(s.failed, 0), COALESCE(s.pending, 0)
+FROM runs r
+JOIN index_builds b ON b.id = r.build_id
+JOIN collections c ON c.id = b.collection_id
+LEFT JOIN LATERAL (
+    SELECT name, body FROM pipeline_configs WHERE config_hash = r.config_hash ORDER BY id LIMIT 1
+) pc ON TRUE
+LEFT JOIN LATERAL (
+    SELECT count(*) AS total,
+           count(*) FILTER (WHERE status = 'done') AS done,
+           count(*) FILTER (WHERE status = 'failed') AS failed,
+           count(*) FILTER (WHERE status = 'pending') AS pending
+    FROM run_items WHERE run_id = r.id
+) s ON TRUE
+"""
+
+
+def _run_row(r: TupleRow) -> RunRow:
+    return RunRow(
+        id=r[0],
+        status=r[1],
+        created_at=r[2],
+        finished_at=r[3],
+        collection_id=r[4],
+        collection_name=r[5],
+        build_id=r[6],
+        config_hash=r[7],
+        config_name=r[8],
+        config_body=r[9],
+        dataset=r[10],
+        dataset_version=r[11],
+        split=r[12],
+        git_commit=r[13],
+        environment=r[14],
+        total=r[15],
+        done=r[16],
+        failed=r[17],
+        pending=r[18],
+    )
+
+
+async def get_run_row(conn: Conn, run_id: UUID) -> RunRow | None:
+    cur = await conn.execute(_RUN_SELECT + " WHERE r.id = %s", (run_id,))
+    row = await cur.fetchone()
+    return None if row is None else _run_row(row)
+
+
+async def list_run_rows(
+    conn: Conn, *, after: tuple[datetime, UUID] | None, limit: int
+) -> list[RunRow]:
+    """Newest first, keyset on ``(created_at, id)``."""
+    if after is None:
+        cur = await conn.execute(
+            _RUN_SELECT + " ORDER BY r.created_at DESC, r.id DESC LIMIT %s", (limit,)
+        )
+    else:
+        cur = await conn.execute(
+            _RUN_SELECT + " WHERE (r.created_at, r.id) < (%s, %s)"
+            " ORDER BY r.created_at DESC, r.id DESC LIMIT %s",
+            (after[0], after[1], limit),
+        )
+    return [_run_row(r) for r in await cur.fetchall()]
+
+
+@dataclass(frozen=True, slots=True)
+class Aggregate:
+    mean: float | None
+    n: int  # non-null values
+
+
+async def metric_aggregates(
+    conn: Conn,
+    wanted: Sequence[tuple[UUID, str, str]],
+    *,
+    metric_version: int,
+    by_type: bool = False,
+) -> dict[tuple[UUID, str | None, str, str], Aggregate]:
+    """Mean and n per ``(run_id, type, metric, params_hash)`` over the run's done items.
+
+    ``wanted`` is a list of ``(run_id, metric, params_hash)``. ``type`` is None unless
+    ``by_type`` (then NULL question types are reported as ``unknown``). Absent keys have no rows.
+    """
+    if not wanted:
+        return {}
+    type_expr = "COALESCE(ri.question_type, %s::text)" if by_type else "NULL::text"
+    type_params: tuple[str, ...] = (UNKNOWN_TYPE,) if by_type else ()
+    cur = await conn.execute(
+        f"SELECT ri.run_id, {type_expr}, mv.metric, mv.params_hash, avg(mv.value),"  # noqa: S608
+        " count(mv.value)"
+        " FROM run_items ri JOIN metric_values mv ON mv.trace_id = ri.trace_id"
+        " WHERE ri.status = 'done' AND mv.metric_version = %s"
+        " AND (ri.run_id, mv.metric, mv.params_hash) IN"
+        "   (SELECT * FROM unnest(%s::uuid[], %s::text[], %s::text[]))"
+        " GROUP BY 1, 2, 3, 4",
+        (
+            *type_params,
+            metric_version,
+            [w[0] for w in wanted],
+            [w[1] for w in wanted],
+            [w[2] for w in wanted],
+        ),
+    )
+    return {(r[0], r[1], r[2], r[3]): Aggregate(mean=r[4], n=r[5]) for r in await cur.fetchall()}
+
+
+async def type_counts(conn: Conn, run_id: UUID) -> dict[str, int]:
+    cur = await conn.execute(
+        f"SELECT COALESCE(question_type, '{UNKNOWN_TYPE}'), count(*) FROM run_items"  # noqa: S608
+        " WHERE run_id = %s GROUP BY 1",
+        (run_id,),
+    )
+    return {r[0]: r[1] for r in await cur.fetchall()}
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ItemRow:
+    question_id: str
+    question_type: str | None
+    answerable: bool | None
+    status: str
+    error: str | None
+    trace_id: UUID | None
+    query: str | None
+
+
+async def list_item_rows(
+    conn: Conn, run_id: UUID, *, after: str | None, limit: int
+) -> list[ItemRow]:
+    """Items ordered by ``question_id`` (byte order), keyset on it."""
+    cur = await conn.execute(
+        "SELECT ri.question_id, ri.question_type, ri.answerable, ri.status, ri.error,"
+        " ri.trace_id, t.query FROM run_items ri LEFT JOIN traces t ON t.id = ri.trace_id"
+        ' WHERE ri.run_id = %s AND (%s::text IS NULL OR ri.question_id COLLATE "C" > %s::text)'
+        ' ORDER BY ri.question_id COLLATE "C" LIMIT %s',
+        (run_id, after, after, limit),
+    )
+    return [
+        ItemRow(
+            question_id=r[0],
+            question_type=r[1],
+            answerable=r[2],
+            status=r[3],
+            error=r[4],
+            trace_id=r[5],
+            query=r[6],
+        )
+        for r in await cur.fetchall()
+    ]
+
+
+async def values_for_traces(
+    conn: Conn, trace_ids: Sequence[UUID], keys: Sequence[MetricKey], *, metric_version: int
+) -> dict[tuple[UUID, str, str], float | None]:
+    """Stored values per ``(trace_id, metric, params_hash)``; missing rows are absent."""
+    if not trace_ids or not keys:
+        return {}
+    cur = await conn.execute(
+        "SELECT trace_id, metric, params_hash, value FROM metric_values"
+        " WHERE trace_id = ANY(%s) AND metric_version = %s AND (metric, params_hash) IN"
+        "   (SELECT * FROM unnest(%s::text[], %s::text[]))",
+        (list(trace_ids), metric_version, [k[0] for k in keys], [k[1] for k in keys]),
+    )
+    return {(r[0], r[1], r[2]): r[3] for r in await cur.fetchall()}
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DoneItem:
+    question_type: str | None
+    trace_id: UUID
+    values: dict[MetricKey, float | None]
+
+
+async def done_item_values(
+    conn: Conn, run_id: UUID, keys: Sequence[MetricKey], *, metric_version: int
+) -> dict[str, DoneItem]:
+    """Per question: the done item with the stored values of ``keys`` (None if null or absent)."""
+    cur = await conn.execute(
+        "SELECT question_id, question_type, trace_id FROM run_items"
+        " WHERE run_id = %s AND status = 'done'",
+        (run_id,),
+    )
+    items = await cur.fetchall()
+    values = await values_for_traces(
+        conn, [r[2] for r in items], keys, metric_version=metric_version
+    )
+    return {
+        r[0]: DoneItem(
+            question_type=r[1],
+            trace_id=r[2],
+            values={k: values.get((r[2], k[0], k[1])) for k in keys},
+        )
+        for r in items
+    }
+
+
+async def list_pipeline_configs(conn: Conn, *, limit: int) -> list[PipelineConfig]:
+    """Newest first."""
+    cur = await conn.execute(
+        "SELECT id, name, body, config_hash, created_at FROM pipeline_configs"
+        " ORDER BY created_at DESC, id DESC LIMIT %s",
+        (limit,),
+    )
+    return [
+        PipelineConfig(
+            id=r[0], name=r[1], body=r[2], config_hash=r[3], created_at=r[4], created=False
+        )
+        for r in await cur.fetchall()
+    ]

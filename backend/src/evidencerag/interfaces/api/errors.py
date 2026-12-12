@@ -1,12 +1,35 @@
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from evidencerag.services.errors import (
+    BuildInProgress,
+    BuildNotFound,
+    CollectionEmpty,
+    CollectionNotEmpty,
     CollectionNotFound,
+    CollectionNotIndexed,
+    ConversationNotFound,
+    DocumentInUse,
+    DocumentNotFound,
+    GenerationInProgress,
+    GenerationNotFound,
+    GenerationNotLive,
+    IdempotencyKeyReused,
+    IndexBuildFailed,
+    IndexIncompatible,
+    InvalidInput,
+    InvalidPipelineConfig,
+    NothingToCompare,
     ParseFailed,
+    PipelineConfigNotFound,
+    RunNotFound,
+    RunsNotComparable,
     ServiceError,
+    TraceNotFound,
+    TraceNotPromotable,
     UnsupportedMediaType,
 )
 
@@ -43,8 +66,30 @@ class PayloadTooLarge(AppError):
 
 _SERVICE_STATUS: dict[type[ServiceError], int] = {
     CollectionNotFound: 404,
+    CollectionEmpty: 422,
+    BuildNotFound: 404,
+    BuildInProgress: 409,
+    IndexBuildFailed: 409,
+    CollectionNotEmpty: 409,
+    DocumentNotFound: 404,
+    DocumentInUse: 409,
     UnsupportedMediaType: 415,
     ParseFailed: 422,
+    ConversationNotFound: 404,
+    GenerationNotFound: 404,
+    PipelineConfigNotFound: 404,
+    GenerationInProgress: 409,
+    CollectionNotIndexed: 409,
+    IndexIncompatible: 409,
+    IdempotencyKeyReused: 409,
+    GenerationNotLive: 409,
+    InvalidInput: 422,
+    RunNotFound: 404,
+    TraceNotFound: 404,
+    RunsNotComparable: 409,
+    NothingToCompare: 422,
+    TraceNotPromotable: 422,
+    InvalidPipelineConfig: 422,
 }
 
 _HTTP_CODES = {
@@ -66,6 +111,14 @@ def register_error_handlers(app: FastAPI) -> None:
     async def handle_service_error(request: Request, exc: ServiceError) -> JSONResponse:
         status = _SERVICE_STATUS.get(type(exc), 500)
         return JSONResponse(status_code=status, content=envelope(exc.code, exc.message))
+
+    @app.exception_handler(PoolTimeout)
+    async def handle_pool_timeout(request: Request, exc: PoolTimeout) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content=envelope("service_unavailable", "Database is busy; retry shortly", True),
+            headers={"Retry-After": "1"},
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
