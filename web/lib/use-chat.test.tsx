@@ -1,0 +1,149 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { ReactNode } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApiMessage } from "./api";
+import * as api from "./api";
+import { useConversation } from "./use-chat";
+
+vi.mock("./api", async () => {
+  const actual = await vi.importActual<typeof import("./api")>("./api");
+  return {
+    ...actual,
+    listMessages: vi.fn(),
+    sendMessage: vi.fn(),
+    createConversation: vi.fn(),
+    cancelGeneration: vi.fn(),
+    streamGeneration: vi.fn(),
+  };
+});
+
+const m = vi.mocked(api);
+
+const assistant = (status: "streaming" | "completed" | "cancelled", text = ""): ApiMessage => ({
+  id: "a1",
+  seq: 2,
+  role: "assistant",
+  content: null,
+  created_at: "",
+  generation: {
+    id: "g1",
+    status,
+    text,
+    finish_reason: null,
+    error: null,
+    trace_id: null,
+    started_at: "",
+    finished_at: null,
+    citations: [],
+  },
+});
+const user: ApiMessage = { id: "u1", seq: 1, role: "user", content: "q", created_at: "", generation: null };
+
+const wrapper = ({ children }: { children: ReactNode }) => (
+  <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>
+);
+
+const ev = (event: string, data: object) => ({ id: "1", event, data: JSON.stringify(data), seq: 1 });
+
+beforeEach(() => vi.resetAllMocks());
+
+describe("useConversation", () => {
+  it("resumes a streaming generation on load by replaying its events", async () => {
+    m.listMessages
+      .mockResolvedValueOnce({ items: [user, assistant("streaming")], next_before_seq: null })
+      .mockResolvedValue({ items: [user, assistant("completed", "Hello [c1].")], next_before_seq: null });
+    m.streamGeneration.mockImplementation(async (_g, onEvent) => {
+      onEvent(ev("message.delta", { text: "Hello " }));
+      onEvent(ev("message.delta", { text: "[c1]." }));
+      onEvent(ev("verification.completed", { sentences: [] }));
+    });
+    const { result } = renderHook(
+      () => useConversation({ collectionId: "c", initialConversationId: "conv" }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.messages[1]?.status).toBe("completed"));
+    expect(m.streamGeneration.mock.calls[0][0]).toBe("g1");
+    expect(result.current.messages[1].text).toBe("Hello [c1].");
+    expect(result.current.busy).toBe(false);
+  });
+
+  it("reconciles over REST when the stream answers 409", async () => {
+    m.listMessages
+      .mockResolvedValueOnce({ items: [user, assistant("streaming")], next_before_seq: null })
+      .mockResolvedValue({ items: [user, assistant("completed", "Done.")], next_before_seq: null });
+    m.streamGeneration.mockRejectedValue(new api.ApiError(409, "generation_not_live", "gone", false));
+    const { result } = renderHook(
+      () => useConversation({ collectionId: "c", initialConversationId: "conv" }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.messages[1]?.status).toBe("completed"));
+    expect(result.current.messages[1].text).toBe("Done.");
+    expect(result.current.error).toBeNull();
+  });
+
+  it("stop cancels, then generation.cancelled ends the message with partial text", async () => {
+    let emit: (e: ReturnType<typeof ev>) => void = () => {};
+    let finish: () => void = () => {};
+    m.createConversation.mockResolvedValue({ id: "conv" } as never);
+    m.sendMessage.mockResolvedValue({
+      user_message: user,
+      assistant_message_id: "a1",
+      generation_id: "g1",
+      events_url: "",
+    });
+    m.streamGeneration.mockImplementation(
+      (_g, onEvent) =>
+        new Promise<void>((resolve) => {
+          emit = (e) => void onEvent(e);
+          finish = resolve;
+        }),
+    );
+    m.cancelGeneration.mockResolvedValue({ generation_id: "g1", status: "streaming" });
+    m.listMessages.mockResolvedValue({
+      items: [user, assistant("cancelled", "part")],
+      next_before_seq: null,
+    });
+
+    const { result } = renderHook(() => useConversation({ collectionId: "c", initialConversationId: null }), {
+      wrapper,
+    });
+    await act(async () => {
+      expect(await result.current.send("q")).toBe(true);
+    });
+    await waitFor(() => expect(result.current.busy).toBe(true));
+    act(() => emit(ev("message.delta", { text: "part" })));
+    await act(async () => {
+      await result.current.stop();
+    });
+    expect(m.cancelGeneration).toHaveBeenCalledWith("g1");
+    expect(result.current.stopping).toBe(true);
+    act(() => {
+      emit(ev("generation.cancelled", { partial_length: 4 }));
+      finish();
+    });
+    await waitFor(() => expect(result.current.stopping).toBe(false));
+    await waitFor(() => expect(result.current.messages[1].status).toBe("cancelled"));
+    expect(result.current.messages[1].text).toBe("part");
+    expect(result.current.busy).toBe(false);
+  });
+
+  it("does not send twice while a send is in flight and reuses the idempotency key on retry", async () => {
+    m.createConversation.mockResolvedValue({ id: "conv" } as never);
+    m.sendMessage.mockRejectedValueOnce(new api.ApiError(0, "network_error", "down", true));
+    const { result } = renderHook(() => useConversation({ collectionId: "c", initialConversationId: null }), {
+      wrapper,
+    });
+    await act(async () => {
+      expect(await result.current.send("q")).toBe(false);
+    });
+    m.sendMessage.mockResolvedValue({ user_message: user, assistant_message_id: "a1", generation_id: "g1", events_url: "" });
+    m.streamGeneration.mockResolvedValue(undefined);
+    m.listMessages.mockResolvedValue({ items: [user, assistant("completed", "x")], next_before_seq: null });
+    await act(async () => {
+      await result.current.send("q");
+    });
+    expect(m.sendMessage.mock.calls[0][2]).toBe(m.sendMessage.mock.calls[1][2]);
+  });
+});

@@ -31,3 +31,6 @@ class Settings(BaseSettings):
     build_shutdown_grace_s: float = 5.0
     chunk_tokens: int = 256
     chunk_overlap_tokens: int = 32
+
+    # Browser origins allowed by CORS (Next.js dev server); env value is a JSON list.
+    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]

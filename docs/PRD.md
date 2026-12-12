@@ -344,10 +344,11 @@ REST resources plus one SSE stream per generation, all under `/api/v1`. Routers 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | /collections | Create a collection |
-| GET | /collections | List collections |
+| GET | /collections | List collections, newest first, cursor-paginated; each item has `document_count` and `active_build_id` |
 | PATCH | /collections/{id} | Rename a collection (`{"name"}`); 404 `collection_not_found` |
 | DELETE | /collections/{id} | Delete an empty collection (204); 409 `collection_not_empty` while it has documents or other dependent data, no cascade (ADR-0020, ADR-0029) |
 | DELETE | /collections/{id}/documents/{doc_id} | Delete a document (204); 404 `collection_not_found` / `document_not_found`; 409 `document_in_use` while an index build references it (ADR-0029) |
+| GET | /collections/{id}/documents | List documents (`id, filename, content_hash, created_at, size`), oldest first; 404 `collection_not_found` |
 | POST | /collections/{id}/documents | Upload files (multipart); starts an ingestion job |
 | POST | /collections/{id}/index-builds | Start an index build (optional `{"chunk_tokens","overlap_tokens"}`, defaults from settings); 202 with the build (`status: building`); 409 `build_in_progress`; 422 `collection_empty`. A v1 in-process stand-in for the ING-6 job; the build activates itself when ready |
 | GET | /collections/{id}/index-builds | List builds, newest first (`?limit=`, max 100) |

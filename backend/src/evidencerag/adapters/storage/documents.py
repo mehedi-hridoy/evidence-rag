@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -119,3 +120,27 @@ async def delete(conn: Conn, collection_id: UUID, document_id: UUID) -> bool:
         "DELETE FROM documents WHERE id = %s AND collection_id = %s", (document_id, collection_id)
     )
     return cur.rowcount == 1
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DocumentSummary:
+    id: DocumentId
+    filename: str
+    content_hash: str
+    created_at: datetime
+    char_count: int  # characters of normalized text
+
+
+async def list_for_collection(conn: Conn, collection_id: UUID) -> list[DocumentSummary]:
+    """Oldest upload first (UUIDv7 ids sort by creation time)."""
+    cur = await conn.execute(
+        "SELECT id, filename, content_hash, created_at, char_length(text) FROM documents"
+        " WHERE collection_id = %s ORDER BY id",
+        (collection_id,),
+    )
+    return [
+        DocumentSummary(
+            id=DocumentId(r[0]), filename=r[1], content_hash=r[2], created_at=r[3], char_count=r[4]
+        )
+        for r in await cur.fetchall()
+    ]

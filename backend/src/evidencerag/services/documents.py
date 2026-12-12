@@ -19,3 +19,10 @@ async def delete_document(pool: Pool, collection_id: UUID, document_id: UUID) ->
         raise DocumentInUse("Document is part of an index build") from exc
     if not deleted:
         raise DocumentNotFound(f"Document {document_id} not found")
+
+
+async def list_documents(pool: Pool, collection_id: UUID) -> list[repo.DocumentSummary]:
+    async with pool.connection() as conn:
+        if not await collections_repo.exists(conn, collection_id):
+            raise CollectionNotFound(f"Collection {collection_id} not found")
+        return await repo.list_for_collection(conn, collection_id)
