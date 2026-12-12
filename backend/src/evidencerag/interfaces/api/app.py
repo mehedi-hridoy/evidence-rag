@@ -2,7 +2,9 @@ import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
+import psycopg
 from fastapi import FastAPI
+from psycopg_pool import PoolTimeout
 from starlette.middleware.cors import CORSMiddleware
 
 from evidencerag.adapters.embedders.factory import make_embedder_pair
@@ -11,13 +13,24 @@ from evidencerag.adapters.llm.fake import FakeLLMClient
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
 from evidencerag.adapters.storage.db import create_pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
+from evidencerag.core.embedding import Embedder
 from evidencerag.core.llm import LLMClient
 from evidencerag.domain.document import Parser
 from evidencerag.interfaces import parsers as parser_registry
 from evidencerag.interfaces.api.errors import register_error_handlers
 from evidencerag.interfaces.api.middleware import BodySizeLimitMiddleware, RequestIdMiddleware
-from evidencerag.interfaces.api.routers import collections, health, index_builds
+from evidencerag.interfaces.api.routers import (
+    collections,
+    conversations,
+    documents,
+    generations,
+    health,
+    index_builds,
+)
 from evidencerag.observability import configure_logging
+from evidencerag.services.config import ChatSetup
+from evidencerag.services.engine import EngineDeps
+from evidencerag.services.generations import GenerationRegistry
 from evidencerag.services.index_build_jobs import IndexBuildJobs
 from evidencerag.settings import Settings
 
@@ -25,8 +38,17 @@ logger = logging.getLogger(__name__)
 
 
 def create_app(
-    settings: Settings | None = None, parsers: Mapping[str, Parser] | None = None
+    settings: Settings | None = None,
+    parsers: Mapping[str, Parser] | None = None,
+    *,
+    llm: LLMClient | None = None,
+    query_embedder: Embedder | None = None,
 ) -> FastAPI:
+    """Run with ONE uvicorn worker: live generations are in memory (ADR-0031 §9).
+
+    ``llm`` and ``query_embedder`` are test overrides; ``query_embedder`` replaces the one
+    embedder instance shared by index builds and chat queries.
+    """
     settings = settings or Settings()
     if settings.llm_provider == "openai" and not settings.llm_api_key.get_secret_value():
         raise RuntimeError("EVIDENCERAG_LLM_PROVIDER=openai requires EVIDENCERAG_LLM_API_KEY")
@@ -35,51 +57,73 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         embedder, tokenizer = make_embedder_pair(settings.embedder)  # may raise: before the pool
-        app.state.pool = create_pool(settings.database_url)
-        await app.state.pool.open(wait=False)
-        llm: LLMClient
+        embedder = query_embedder or embedder  # ONE instance: no second model load
+        pool = create_pool(settings.database_url, settings.db_pool_max)
+        await pool.open(wait=False)
+        app.state.pool = pool
         http_llm: OpenAICompatClient | None = None
-        if settings.llm_provider == "openai":
-            price = None
-            if settings.llm_price_in_per_mtok is not None and (
-                settings.llm_price_out_per_mtok is not None
-            ):
-                price = (settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
-            http_llm = OpenAICompatClient(
-                settings.llm_base_url,
-                settings.llm_api_key.get_secret_value(),
-                first_token_timeout_s=settings.llm_first_token_timeout_s,
-                price_per_mtok=price,
-            )
-            llm = http_llm
-            # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
-            app.state.cached_llm = CachedLLMClient(
-                http_llm,
-                PgLLMCacheStore(app.state.pool),
-                namespace=f"openai:{settings.llm_base_url}",
-            )
-        else:
-            llm = FakeLLMClient(delay_s=settings.llm_fake_delay_s)
-            app.state.cached_llm = llm
-        app.state.llm = llm
-        app.state.index_builds = IndexBuildJobs(
-            app.state.pool,
-            embedder,
-            tokenizer,
-            max_concurrent=settings.max_concurrent_builds,
-            shutdown_grace_s=settings.build_shutdown_grace_s,
-        )
         try:
-            await app.state.index_builds.sweep_orphans()
-        except Exception:  # DB may be down at boot; /health reports it
-            logger.warning("startup sweep of orphaned index builds failed", exc_info=True)
-        try:
-            yield
+            chat_llm: LLMClient
+            if settings.llm_provider == "openai":
+                price = None
+                if settings.llm_price_in_per_mtok is not None and (
+                    settings.llm_price_out_per_mtok is not None
+                ):
+                    price = (settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
+                http_llm = OpenAICompatClient(
+                    settings.llm_base_url,
+                    settings.llm_api_key.get_secret_value(),
+                    first_token_timeout_s=settings.llm_first_token_timeout_s,
+                    price_per_mtok=price,
+                )
+                chat_llm = http_llm
+                # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
+                app.state.cached_llm = CachedLLMClient(
+                    http_llm,
+                    PgLLMCacheStore(pool),
+                    namespace=f"openai:{settings.llm_base_url}",
+                )
+            else:
+                chat_llm = FakeLLMClient(delay_s=settings.llm_fake_delay_s)
+                app.state.cached_llm = chat_llm
+            chat_llm = llm or chat_llm  # tests inject a configurable fake
+            app.state.llm = chat_llm
+            index_builds = IndexBuildJobs(
+                pool,
+                embedder,
+                tokenizer,
+                max_concurrent=settings.max_concurrent_builds,
+                shutdown_grace_s=settings.build_shutdown_grace_s,
+            )
+            app.state.index_builds = index_builds
+            registry = GenerationRegistry(cancel_wait_s=settings.generation_cancel_wait_s)
+            app.state.registry = registry
+            app.state.engine_deps = EngineDeps(
+                pool=pool,
+                query_embedder=embedder,
+                llm=chat_llm,
+                llm_provider=settings.llm_provider,
+            )
+            chat_setup = ChatSetup(pool, settings)
+            app.state.chat_setup = chat_setup
+            try:
+                await index_builds.sweep_orphans()
+            except Exception:  # DB may be down at boot; /health reports it
+                logger.warning("startup sweep of orphaned index builds failed", exc_info=True)
+            try:
+                await chat_setup.ensure()  # sweep + default config (ADR-0031 §8)
+            except (PoolTimeout, psycopg.Error):
+                # Unreachable or unmigrated: /health reports it; retried on first conversation/send.
+                logger.exception("database not ready at startup; chat setup deferred")
+            try:
+                yield
+            finally:
+                await registry.shutdown(settings.generation_shutdown_grace_s)
+                await index_builds.shutdown()
         finally:
-            await app.state.index_builds.shutdown()
             if http_llm is not None:
                 await http_llm.aclose()
-            await app.state.pool.close()
+            await pool.close()
 
     app = FastAPI(title="EvidenceRAG", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
@@ -98,4 +142,7 @@ def create_app(
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(collections.router, prefix="/api/v1")
     app.include_router(index_builds.router, prefix="/api/v1")
+    app.include_router(conversations.router, prefix="/api/v1")
+    app.include_router(generations.router, prefix="/api/v1")
+    app.include_router(documents.router, prefix="/api/v1")
     return app

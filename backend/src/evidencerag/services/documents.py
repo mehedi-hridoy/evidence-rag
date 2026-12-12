@@ -5,7 +5,12 @@ import psycopg.errors
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as repo
 from evidencerag.adapters.storage.db import Pool
-from evidencerag.services.errors import CollectionNotFound, DocumentInUse, DocumentNotFound
+from evidencerag.services.errors import (
+    CollectionNotFound,
+    DocumentInUse,
+    DocumentNotFound,
+    InvalidInput,
+)
 
 
 async def delete_document(pool: Pool, collection_id: UUID, document_id: UUID) -> None:
@@ -26,3 +31,16 @@ async def list_documents(pool: Pool, collection_id: UUID) -> list[repo.DocumentS
         if not await collections_repo.exists(conn, collection_id):
             raise CollectionNotFound(f"Collection {collection_id} not found")
         return await repo.list_for_collection(conn, collection_id)
+
+
+async def get_passage(
+    pool: Pool, document_id: UUID, start: int, end: int, context_chars: int
+) -> repo.Passage:
+    async with pool.connection() as conn:
+        try:
+            passage = await repo.get_passage(conn, document_id, start, end, context_chars)
+        except ValueError as exc:
+            raise InvalidInput("Invalid request: start/end (outside_document)") from exc
+    if passage is None:
+        raise DocumentNotFound(f"Document {document_id} not found")
+    return passage

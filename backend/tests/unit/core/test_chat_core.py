@@ -1,0 +1,202 @@
+"""Unit tests for events, claims, context and the budget rule. Expected values are hand-worked."""
+
+from dataclasses import dataclass
+from uuid import UUID
+
+import pytest
+
+from evidencerag.core.claims import (
+    parse_citations,
+    resolve,
+    split_sentences,
+    strip_markers,
+    verification_sentences,
+)
+from evidencerag.core.context import approx_tokens, render_prompt, window_history
+from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
+from evidencerag.core.events import (
+    EventLog,
+    GenerationFailed,
+    MessageCompleted,
+    MessageDelta,
+    VerificationCompleted,
+    is_terminal,
+)
+from evidencerag.domain.conversation import Turn
+from evidencerag.domain.ids import ChunkId, DocumentId
+from evidencerag.domain.retrieval import ContextChunk
+
+# --- EventLog ---
+
+
+def test_event_log_seq_starts_at_one_and_since_slices() -> None:
+    log = EventLog()
+    assert log.last_seq == 0
+    assert [log.append(MessageDelta(text=t)) for t in "abc"] == [1, 2, 3]
+    assert [s for s, _ in log.since(0)] == [1, 2, 3]
+    assert [s for s, _ in log.since(2)] == [3]
+    assert log.since(3) == []
+    assert [s for s, _ in log.since(-5)] == [1, 2, 3]
+    log.close()
+    assert log.closed
+    with pytest.raises(RuntimeError):
+        log.append(MessageDelta(text="d"))
+
+
+def test_event_payloads_and_terminal_types() -> None:
+    done = MessageCompleted(
+        finish_reason="stop", input_tokens=8, output_tokens=None, cost_usd=None, text_length=3
+    )
+    assert done.payload() == {
+        "finish_reason": "stop",
+        "usage": {"input_tokens": 8, "output_tokens": None},
+        "cost_usd": None,
+        "text_length": 3,
+    }
+    assert not is_terminal(done)
+    assert is_terminal(VerificationCompleted(sentences=()))
+    assert is_terminal(GenerationFailed(code="x", message="m", retryable=False, partial_length=0))
+
+
+# --- claims ---
+
+TEXT = "Cats purr [c1]. Dogs bark [c2][c3]! Birds fly. [c4, c5]"
+# "Cats purr [c1]." = 15 chars (0..15); one space; "Dogs bark [c2][c3]!" starts at 16 and is
+# 10 + 4 + 4 + 1 = 19 chars (16..35); one space; "Birds fly." starts at 36 (10 chars, to 46),
+# then " [c4, c5]" (1 + 8) belongs to it: 36..55 = len(TEXT).
+
+
+def test_split_sentences_attaches_trailing_markers() -> None:
+    assert len(TEXT) == 55
+    assert split_sentences(TEXT) == [(0, 15), (16, 35), (36, 55)]
+
+
+def test_split_sentences_edge_cases() -> None:
+    assert split_sentences("") == []
+    assert split_sentences("   \n ") == []
+    assert split_sentences("3.5 is a number.") == [(0, 16)]  # no split inside 3.5
+    assert split_sentences("One\nTwo") == [(0, 3), (4, 7)]  # newline ends a sentence
+    assert split_sentences("Wait... what?! ok") == [(0, 7), (8, 14), (15, 17)]
+
+
+def test_parse_citations_forms_and_dedupe() -> None:
+    refs = parse_citations(TEXT)
+    assert [(r.sentence_idx, r.marker) for r in refs] == [
+        (0, "c1"),
+        (1, "c2"),
+        (1, "c3"),
+        (2, "c4"),
+        (2, "c5"),
+    ]
+    assert (refs[0].sentence_start, refs[0].sentence_end) == (0, 15)
+    dup = parse_citations("A [c1][c1] and [c1].")
+    assert [(r.sentence_idx, r.marker) for r in dup] == [(0, "c1")]
+    assert parse_citations("No markers here.") == []
+
+
+def test_marker_before_or_after_punctuation() -> None:
+    before = parse_citations("Cats purr [c1].")
+    after = parse_citations("Cats purr. [c1]")
+    assert [(r.sentence_idx, r.marker) for r in before] == [(0, "c1")]
+    assert [(r.sentence_idx, r.marker) for r in after] == [(0, "c1")]
+
+
+def test_strip_markers() -> None:
+    assert strip_markers("Cats purr [c1]. Dogs [c2][c3] bark [c4, c5].") == "Cats purr. Dogs bark."
+    assert strip_markers("plain") == "plain"
+
+
+def _chunk(n: int) -> ContextChunk:
+    return ContextChunk(
+        marker=f"c{n}",
+        chunk_id=ChunkId(UUID(int=n)),
+        document_id=DocumentId(UUID(int=100 + n)),
+        filename=f"f{n}.md",
+        heading_path=(),
+        start=n * 10,
+        end=n * 10 + 5,
+        token_count=n,
+        rank=n,
+        score=0.5,
+        text="t",
+    )
+
+
+def test_resolve_maps_ordinal_to_chunk_and_out_of_range_to_none() -> None:
+    chunks = [_chunk(1), _chunk(2)]
+    refs = parse_citations("A [c1]. B [c2][c0][c99].")
+    out = resolve(refs, chunks)
+    assert [c.marker for c in out] == ["c1", "c2", "c0", "c99"]
+    assert out[0].chunk_id == chunks[0].chunk_id and (out[0].start_char, out[0].end_char) == (
+        10,
+        15,
+    )
+    assert out[1].document_id == chunks[1].document_id
+    assert out[2].chunk_id is None and out[3].chunk_id is None
+
+
+def test_abstain_text_has_no_citations() -> None:
+    assert parse_citations("I could not find this in your documents.") == []
+
+
+def test_verification_sentences_shape() -> None:
+    chunks = [_chunk(1)]
+    cites = resolve(parse_citations("Cats purr [c1]. Plain."), chunks)
+    sentences = verification_sentences("Cats purr [c1]. Plain.", cites)
+    assert [(s["idx"], s["start"], s["end"], s["verdict"]) for s in sentences] == [
+        (0, 0, 15, None),
+        (1, 16, 22, None),
+    ]
+    assert sentences[0]["citations"][0]["chunk_id"] == str(UUID(int=1))
+    assert sentences[1]["citations"] == []
+
+
+# --- context ---
+
+
+def test_approx_tokens_is_ceil_len_over_4() -> None:
+    assert [approx_tokens("x" * n) for n in (0, 1, 4, 5, 8)] == [0, 1, 1, 2, 2]
+
+
+def _turns(*texts: str) -> list[Turn]:
+    return [Turn(role="user" if i % 2 == 0 else "assistant", text=t) for i, t in enumerate(texts)]
+
+
+def test_window_history_by_turn_count() -> None:
+    turns = _turns("a", "b", "c", "d")
+    kept, dropped = window_history(turns, max_turns=3, max_tokens=100, count=len)
+    assert [t.text for t in kept] == ["b", "c", "d"] and dropped == 1
+
+
+def test_window_history_by_tokens_stops_at_first_misfit() -> None:
+    turns = _turns("x" * 5, "y" * 20, "z" * 5)
+    # newest first: z (5) fits; y (20) would make 25 > 10 -> stop; x is not kept across the gap.
+    kept, dropped = window_history(turns, max_turns=10, max_tokens=10, count=len)
+    assert [t.text for t in kept] == ["z" * 5] and dropped == 2
+    assert window_history([], max_turns=3, max_tokens=3, count=len) == ([], 0)
+
+
+def test_render_prompt_shape() -> None:
+    chunks = [_chunk(1), _chunk(2)]
+    messages = render_prompt(_turns("hi", "yo"), chunks, "Why?")
+    assert [m.role for m in messages] == ["system", "user", "assistant", "user"]
+    assert messages[-1].content == "Context:\n\n[c1] t\n\n[c2] t\n\nQuestion: Why?"
+
+
+# --- budget rule ---
+
+
+@dataclass
+class _C:
+    token_count: int
+
+
+def test_select_within_budget_prefix_stops_at_first_misfit() -> None:
+    chunks = [_C(3), _C(4), _C(5), _C(1)]
+    assert (
+        select_within_budget(chunks, 7) == chunks[:2]
+    )  # 3+4=7 fits; +5 does not; 1 not skipped to
+    assert select_within_budget(chunks, 2) == []
+    assert select_within_budget(chunks, 100) == chunks
+    with pytest.raises(ValueError):
+        select_within_budget(chunks, -1)

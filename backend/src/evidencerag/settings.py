@@ -34,3 +34,12 @@ class Settings(BaseSettings):
 
     # Browser origins allowed by CORS (Next.js dev server); env value is a JSON list.
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    db_pool_max: int = 10
+
+    # Chat (ADR-0030..0032). Run ONE uvicorn worker (ADR-0031 §9).
+    llm_total_timeout_s: float = 120.0
+    sse_heartbeat_s: float = 15.0
+    generation_cancel_wait_s: float = 5.0
+    generation_shutdown_grace_s: float = 5.0
+    max_question_chars: int = 4000

@@ -51,3 +51,43 @@ class BuildNotReady(ServiceError):
 
 class BuildInProgress(ServiceError):
     code = "build_in_progress"
+
+
+class ConversationNotFound(ServiceError):
+    code = "conversation_not_found"
+
+
+class GenerationNotFound(ServiceError):
+    code = "generation_not_found"
+
+
+class PipelineConfigNotFound(ServiceError):
+    code = "pipeline_config_not_found"
+
+
+class GenerationInProgress(ServiceError):
+    code = "generation_in_progress"
+
+
+class CollectionNotIndexed(ServiceError):
+    code = "collection_not_indexed"
+
+
+class IndexIncompatible(ServiceError):
+    code = "index_incompatible"
+
+
+class IdempotencyKeyReused(ServiceError):
+    code = "idempotency_key_reused"
+
+
+class GenerationNotLive(ServiceError):
+    code = "generation_not_live"
+
+
+class InvalidInput(ServiceError):
+    code = "validation_error"
+
+
+class EngineError(Exception):
+    """An unexpected failure inside answer_question (not an LLM error)."""
