@@ -3,7 +3,7 @@
 One machine, Docker only:
 
     docker compose --profile app up -d --build
-    # web: http://127.0.0.1:3000   api: http://127.0.0.1:8000/health
+    # web: http://127.0.0.1:3000   api: http://127.0.0.1:8000/api/v1/health
     docker compose --profile app stop api web
 
 `docker compose up -d db` still starts only Postgres (tests, local dev).
