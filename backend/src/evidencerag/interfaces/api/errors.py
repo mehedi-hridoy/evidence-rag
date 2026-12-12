@@ -7,6 +7,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from evidencerag.services.errors import (
     BuildInProgress,
     BuildNotFound,
+    Busy,
     CollectionEmpty,
     CollectionNotEmpty,
     CollectionNotFound,
@@ -109,6 +110,12 @@ def register_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(ServiceError)
     async def handle_service_error(request: Request, exc: ServiceError) -> JSONResponse:
+        if isinstance(exc, Busy):
+            return JSONResponse(
+                status_code=503,
+                content=envelope(exc.code, exc.message, True),
+                headers={"Retry-After": "5"},
+            )
         status = _SERVICE_STATUS.get(type(exc), 500)
         return JSONResponse(status_code=status, content=envelope(exc.code, exc.message))
 

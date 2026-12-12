@@ -43,3 +43,4 @@ class Settings(BaseSettings):
     generation_cancel_wait_s: float = 5.0
     generation_shutdown_grace_s: float = 5.0
     max_question_chars: int = 4000
+    max_concurrent_generations: int = Field(default=8, ge=1)  # process-wide; over it: 503 busy
