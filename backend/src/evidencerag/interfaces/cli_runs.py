@@ -14,12 +14,14 @@ from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.git import GitError, current_commit
 from evidencerag.adapters.golden import GoldenFormatError, GoldenSet, load_golden
 from evidencerag.adapters.pipeline_yaml import PipelineYamlError, load_pipeline_yaml
+from evidencerag.adapters.rerankers.factory import make_reranker
 from evidencerag.adapters.storage import pipeline_configs
 from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
 from evidencerag.core.evaluation.split import Split
 from evidencerag.domain.ids import RunId
+from evidencerag.domain.retrieval import Reranker
 from evidencerag.services import metrics, runs
 from evidencerag.services.errors import InvalidPipelineConfig, RunNotFound, ServiceError
 from evidencerag.settings import Settings
@@ -99,6 +101,10 @@ def register(app: typer.Typer) -> None:
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(1) from exc
         try:
+            reranker: Reranker | None = make_reranker(Settings().reranker)  # lazy model load
+        except RuntimeError:  # no `model` extra: only configs with rerank.enabled fail
+            reranker = None
+        try:
             commit = current_commit()
         except GitError as exc:
             typer.echo(f"error: {exc}", err=True)
@@ -156,6 +162,7 @@ def register(app: typer.Typer) -> None:
                 retry_failed=retry_failed,
                 build_id=build,
                 split=split,
+                reranker=reranker,
             )
 
         out = _with_pool(go)
