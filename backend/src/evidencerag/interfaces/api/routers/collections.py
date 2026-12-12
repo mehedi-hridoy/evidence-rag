@@ -17,6 +17,7 @@ from evidencerag.interfaces.api.schemas import (
     UploadedDocumentOut,
     UploadOut,
     has_control_chars,
+    sanitize_filename,
 )
 from evidencerag.services import collections as collections_service
 from evidencerag.services import documents as documents_service
@@ -119,12 +120,15 @@ async def upload_documents(
             raise ValidationFailed("Invalid request: files (missing_filename)")
         if len(file.filename) > MAX_FILENAME_CHARS or has_control_chars(file.filename):
             raise ValidationFailed("Invalid request: files (invalid_filename)")
+        filename = sanitize_filename(file.filename)
+        if not filename:
+            raise ValidationFailed("Invalid request: files (invalid_filename)")
         if file.size is not None and file.size > settings.max_file_bytes:
             raise PayloadTooLarge(f"{file.filename!r} exceeds the per-file size limit")
         data = await file.read()
         if len(data) > settings.max_file_bytes:
             raise PayloadTooLarge(f"{file.filename!r} exceeds the per-file size limit")
-        incoming.append(IncomingFile(filename=file.filename, data=data))
+        incoming.append(IncomingFile(filename=filename, data=data))
     outcomes = await ingest_documents(
         request.app.state.pool, request.app.state.parsers, collection_id, incoming
     )

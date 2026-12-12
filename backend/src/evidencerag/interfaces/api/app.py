@@ -5,7 +5,6 @@ from contextlib import asynccontextmanager
 import psycopg
 from fastapi import FastAPI
 from psycopg_pool import PoolTimeout
-from starlette.middleware.cors import CORSMiddleware
 
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.llm.cache import CachedLLMClient
@@ -20,7 +19,12 @@ from evidencerag.domain.document import Parser
 from evidencerag.interfaces import parsers as parser_registry
 from evidencerag.interfaces.api.access import MIN_KEY_LEN, AccessControlMiddleware, parse_keys
 from evidencerag.interfaces.api.errors import register_error_handlers
-from evidencerag.interfaces.api.middleware import BodySizeLimitMiddleware, RequestIdMiddleware
+from evidencerag.interfaces.api.middleware import (
+    ApiHardeningHeadersMiddleware,
+    BodySizeLimitMiddleware,
+    EnvelopeCORSMiddleware,
+    RequestIdMiddleware,
+)
 from evidencerag.interfaces.api.routers import (
     collections,
     comparisons,
@@ -136,7 +140,14 @@ def create_app(
                 await http_llm.aclose()
             await pool.close()
 
-    app = FastAPI(title="EvidenceRAG", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(
+        title="EvidenceRAG",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/docs" if settings.expose_docs else None,
+        redoc_url="/redoc" if settings.expose_docs else None,
+        openapi_url="/openapi.json" if settings.expose_docs else None,
+    )
     app.state.settings = settings
     app.state.parsers = parser_registry.PARSERS if parsers is None else parsers
     register_error_handlers(app)
@@ -156,8 +167,9 @@ def create_app(
         rate_limit_enabled=settings.rate_limit_enabled,
     )
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(ApiHardeningHeadersMiddleware)
     app.add_middleware(
-        CORSMiddleware,
+        EnvelopeCORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],

@@ -37,6 +37,9 @@ class Settings(BaseSettings):
 
     db_pool_max: int = 10
 
+    # /docs, /redoc, /openapi.json. Prod sets EVIDENCERAG_EXPOSE_DOCS=false.
+    expose_docs: bool = True
+
     # Launch access control (ADR-0037). Empty = auth off. Comma-separated list of keys.
     access_keys: SecretStr = SecretStr("")
     # CIDRs of reverse proxies whose X-Forwarded-For is honoured (JSON list in the env).

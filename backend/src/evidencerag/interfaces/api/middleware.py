@@ -3,8 +3,9 @@ import time
 import uuid
 
 import structlog
-from starlette.datastructures import MutableHeaders
-from starlette.responses import JSONResponse
+from starlette.datastructures import Headers, MutableHeaders
+from starlette.middleware.cors import CORSMiddleware
+from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from evidencerag.interfaces.api.errors import envelope
@@ -138,3 +139,48 @@ class BodySizeLimitMiddleware:
     ) -> None:
         response = JSONResponse(status_code=status, content=envelope(code, message))
         await response(scope, receive, send)
+
+
+_API_PREFIX = "/api/"
+
+
+class ApiHardeningHeadersMiddleware:
+    """nosniff, no-referrer and no-store on /api responses. Pure ASGI (streams untouched).
+
+    Headers the app already set are kept, so SSE keeps its own Cache-Control.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not scope["path"].startswith(_API_PREFIX):
+            await self.app(scope, receive, send)
+            return
+
+        async def send_hardened(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Referrer-Policy"] = "no-referrer"
+                if "cache-control" not in headers:
+                    headers["Cache-Control"] = "no-store"
+            await send(message)
+
+        await self.app(scope, receive, send_hardened)
+
+
+class EnvelopeCORSMiddleware(CORSMiddleware):
+    """CORSMiddleware whose preflight rejection is the JSON error envelope, not text/plain."""
+
+    def preflight_response(self, request_headers: Headers) -> Response:
+        response = super().preflight_response(request_headers)
+        if response.status_code < 400:
+            return response
+        return JSONResponse(
+            status_code=response.status_code,
+            content=envelope(
+                "cors_rejected", "CORS preflight not allowed for this origin or request"
+            ),
+            headers={k: v for k, v in response.headers.items() if k.startswith("access-control")},
+        )
