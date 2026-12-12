@@ -528,6 +528,19 @@ def test_second_turn_rewrites_and_retrieves_with_the_rewritten_query(migrated_db
             " JOIN traces t ON t.id = g.trace_id WHERE g.id = %s", g2,
         )[0]  # fmt: skip
         assert (q, rewritten) == ("and query ones?", want)
+        calls = rows(
+            migrated_db_url,
+            "SELECT lc.stage, lc.input_tokens, lc.output_tokens, lc.cost_usd FROM llm_calls lc"
+            " JOIN generations g ON g.trace_id = lc.trace_id WHERE g.id = %s ORDER BY lc.stage", g2,
+        )  # fmt: skip
+        assert [c[0] for c in calls] == ["generate", "rewrite"]
+        assert calls[1][1] > 0 and calls[1][2] > 0 and calls[1][3] == 0.0
+        # first turn is skipped: no rewrite call
+        assert rows(
+            migrated_db_url,
+            "SELECT 1 FROM llm_calls lc JOIN generations g ON g.trace_id = lc.trace_id"
+            " WHERE g.id = %s AND lc.stage = 'rewrite'", g1,
+        ) == []  # fmt: skip
         # the model still sees the user's original question
         assert srv.llm.last_messages[-1].content.endswith("Question: and query ones?")
 
@@ -555,11 +568,12 @@ def test_rewrite_failure_falls_back_to_the_original_question(migrated_db_url: st
         )
 
 
-def test_rewrite_disabled_has_no_rewrite_stage(migrated_db_url: str) -> None:
+@pytest.mark.parametrize("block", [{}, {"rewrite": {"enabled": False}}])
+def test_rewrite_absent_or_disabled_has_no_rewrite_stage(
+    migrated_db_url: str, block: dict[str, Any]
+) -> None:
     coll = seed_index(migrated_db_url)
-    cfg = insert_config(
-        migrated_db_url, "norewrite", {"model": "fake-1", "rewrite": {"enabled": False}}
-    )
+    cfg = insert_config(migrated_db_url, "norewrite", {"model": "fake-1", **block})
     with running(migrated_db_url) as srv:
         client = srv.client()
         conv = new_conversation(client, coll, pipeline_config_id=str(cfg))

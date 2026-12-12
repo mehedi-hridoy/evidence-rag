@@ -52,6 +52,15 @@ class EngineDeps:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class RewriteCall:
+    prompt_hash: str
+    model: str
+    usage: Usage | None
+    cost_usd: float | None
+    ms: float
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Prepared:
     """Retrieval and context are done; the prompt is ready."""
 
@@ -59,6 +68,7 @@ class Prepared:
     bm25: Bm25Stage | None
     fused: RankingStage | None
     rewrite: RewriteStage | None  # None: rewrite disabled
+    rewrite_call: RewriteCall | None  # the LLM call to record in llm_calls (ADR-015)
     retrieval_ms: float  # retrieval plus loading the chunk texts
     context: ContextStage
     chunks: tuple[ContextChunk, ...]
@@ -101,29 +111,40 @@ def prompt_hash(model: str, messages: Sequence[Message]) -> str:
 
 async def _rewrite(
     deps: EngineDeps, config: ChatConfig, history: Sequence[Turn], question: str
-) -> RewriteStage | None:
+) -> tuple[RewriteStage | None, RewriteCall | None]:
     """The ADR-015 stage. None when disabled; ``skipped`` on a first turn; ``fallback`` when the
     call fails, times out or returns something unusable. Cancellation propagates."""
     if not config.rewrite_enabled:
-        return None
+        return None, None
     if not history:
-        return RewriteStage(original=question, rewritten=question, latency_ms=0.0, skipped=True)
+        skipped = RewriteStage(original=question, rewritten=question, latency_ms=0.0, skipped=True)
+        return skipped, None
     started = time.perf_counter()
+    call: RewriteCall | None = None
+    prompt = build_rewrite_prompt(history, question)
     try:
         async with asyncio.timeout(deps.rewrite_timeout_s):
             completion = await deps.llm.complete(
-                list(build_rewrite_prompt(history, question)),
+                list(prompt),
                 config.model,
                 temperature=0.0,
                 max_tokens=120,
             )
+        call = RewriteCall(
+            prompt_hash=prompt_hash(config.model, prompt),
+            model=config.model,
+            usage=completion.usage,
+            cost_usd=completion.cost_usd,
+            ms=_ms(started),
+        )
         rewritten, fell_back = parse_rewrite(completion.text, question)
     except Exception:  # LLMError, TimeoutError, anything provider-side: retrieval must go on
         logger.warning("query rewrite failed; using the original question", exc_info=True)
         rewritten, fell_back = question, True
-    return RewriteStage(
+    stage = RewriteStage(
         original=question, rewritten=rewritten, latency_ms=_ms(started), fallback=fell_back
     )
+    return stage, call
 
 
 async def answer_question(
@@ -146,7 +167,7 @@ async def answer_question(
         count=approx_tokens,
     )
     dropped_ids = tuple(str(t.id) for t in shown[: len(shown) - len(kept)] if t.id is not None)
-    rewrite = await _rewrite(deps, config, kept, question)
+    rewrite, rewrite_call = await _rewrite(deps, config, kept, question)
     query = question if rewrite is None else rewrite.rewritten
     t0 = time.perf_counter()
     async with deps.pool.connection() as conn:
@@ -171,6 +192,7 @@ async def answer_question(
         bm25=retrieved.bm25,
         fused=retrieved.fused,
         rewrite=rewrite,
+        rewrite_call=rewrite_call,
         retrieval_ms=retrieval_ms,
         context=ContextStage(
             chunks=tuple(c.chunk_id for c in selected),

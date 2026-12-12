@@ -27,7 +27,6 @@ def test_defaults_per_retriever() -> None:
         "history_max_tokens": 1000,
         "max_output_tokens": 600,
         "temperature": 0.0,
-        "rewrite": {"enabled": True},
     }
     b = normalize_pipeline_config({"retriever": "bm25"})
     assert {k: b[k] for k in BM25} == BM25 and "rrf_k" not in b and "vector_k" not in b
@@ -133,6 +132,13 @@ def test_trace_round_trip_and_det_hash_ignores_ms() -> None:
 def test_rewrite_config_is_strict(bad: object) -> None:
     with pytest.raises(ValueError, match="rewrite"):
         normalize_pipeline_config({"rewrite": bad})
+
+
+def test_rewrite_config_is_optional_and_absent_means_no_rewrite() -> None:
+    assert "rewrite" not in normalize_pipeline_config({})
+    body, h = normalized_config_hash({"model": "m"})
+    cfg = ChatConfig.from_body(body, h)
+    assert cfg.rewrite_enabled is None and "rewrite" not in cfg.to_body()
 
 
 def test_rewrite_config_defaults_and_roundtrip() -> None:

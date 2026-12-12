@@ -96,7 +96,8 @@ class FakeLLMClient:
             self.calls += 1
             if self._rewrite_failure is not None:
                 raise self._rewrite_failure
-            return Completion(rewrite, model, None, "stop", 0.0)
+            n_prompt = sum(len(m.content.split()) for m in messages)
+            return Completion(rewrite, model, Usage(n_prompt, len(rewrite.split())), "stop", 0.0)
         parts: list[str] = []
         usage: Usage | None = None
         async for d in self.stream(messages, model):

@@ -17,7 +17,11 @@ DEFAULT_CONFIG_NAME = "chat-default"
 
 
 async def ensure_default_chat_config(pool: Pool, settings: Settings) -> repo.PipelineConfig:
-    body = {"model": settings.llm_model, **DEFAULTS}  # insert_or_get normalizes (ADR-0033)
+    body = {
+        "model": settings.llm_model,
+        **DEFAULTS,
+        "rewrite": {"enabled": True},
+    }  # insert_or_get normalizes (ADR-0033)
     async with pool.connection(timeout=settings.db_timeout_s) as conn, conn.transaction():
         return await repo.insert_or_get(conn, name=DEFAULT_CONFIG_NAME, body=body)
 
