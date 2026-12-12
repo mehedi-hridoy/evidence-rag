@@ -51,8 +51,9 @@ honesty matters more than a bigger number.
 The project keeps its decisions in `docs/adr`. A few that shaped the system:
 
 - **Plain SQL, no ORM, no RAG framework** (PRD §3). The retrieval and evaluation logic is the
-  point of the project, so chunking, BM25, RRF, metrics and statistics are hand-written and
-  readable.
+  point of the project, so chunking, BM25, RRF, metrics and statistics are written from scratch
+  in plain Python and NumPy, readable end to end. Much of it was written with AI coding agents
+  under review, and the maintainer must be able to explain each module (PRD §3 rule 7).
 - **Immutable, idempotent index builds** (ADR-0027). A run points at a build, so a result can be
   reproduced later against the same chunks and embeddings. Embedding model and revision are
   pinned (ADR-0026).
@@ -66,7 +67,7 @@ The project keeps its decisions in `docs/adr`. A few that shaped the system:
 - **Context selection matches the metric** (ADR-0032). Chat takes the longest rank-order prefix of
   chunks within the token budget, the same rule used to measure Hit@B, so evaluation measures what
   chat actually sees.
-- **Hand-written comparison statistics with NumPy's legacy RandomState** (ADR-0036), so the same
+- **From-scratch comparison statistics with NumPy's legacy RandomState** (ADR-0036), so the same
   inputs give the same numbers on any machine and NumPy version.
 - **Layered code with an enforced boundary** (`domain <- core <- adapters <- services <-
   interfaces`, checked by import-linter in CI): `core` does no I/O.

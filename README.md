@@ -35,7 +35,7 @@ Workbench (`/workbench`: runs, run detail, compare, traces, configs)
 - Strict YAML pipeline configs with a stable hash (ADR-0033).
 - Trace promotion into the golden set (API: `POST /traces/{id}/promote`).
 
-Retrieval and core (hand-written, NumPy only for stats)
+Retrieval and core (written in plain Python + NumPy, no RAG frameworks)
 - Fixed-size token chunker with overlap; evidence-span resolution to character offsets.
 - pgvector exact search and a NumPy exact-cosine reference.
 - BM25 with its own tokenizer and inverted index, RRF fusion and a hybrid retriever (ADR-0034, ADR-0035).
