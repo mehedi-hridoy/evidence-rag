@@ -113,3 +113,21 @@ class InvalidPipelineConfig(ServiceError):
 
 class GoldenEvidenceError(ServiceError):
     code = "golden_evidence_error"
+
+
+class TraceNotFound(ServiceError):
+    code = "trace_not_found"
+
+
+class RunsNotComparable(ServiceError):
+    """The runs differ in dataset, dataset version or split (ADR-0036)."""
+
+    code = "runs_not_comparable"
+
+
+class NothingToCompare(ServiceError):
+    code = "nothing_to_compare"
+
+
+class TraceNotPromotable(ServiceError):
+    code = "trace_not_promotable"

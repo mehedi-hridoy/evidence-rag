@@ -21,11 +21,15 @@ from evidencerag.interfaces.api.errors import register_error_handlers
 from evidencerag.interfaces.api.middleware import BodySizeLimitMiddleware, RequestIdMiddleware
 from evidencerag.interfaces.api.routers import (
     collections,
+    comparisons,
     conversations,
     documents,
     generations,
     health,
     index_builds,
+    pipeline_configs,
+    runs,
+    traces,
 )
 from evidencerag.observability import configure_logging
 from evidencerag.services.config import ChatSetup
@@ -147,4 +151,8 @@ def create_app(
     app.include_router(conversations.router, prefix="/api/v1")
     app.include_router(generations.router, prefix="/api/v1")
     app.include_router(documents.router, prefix="/api/v1")
+    app.include_router(runs.router, prefix="/api/v1")
+    app.include_router(comparisons.router, prefix="/api/v1")
+    app.include_router(traces.router, prefix="/api/v1")
+    app.include_router(pipeline_configs.router, prefix="/api/v1")
     return app

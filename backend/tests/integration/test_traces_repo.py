@@ -10,7 +10,8 @@ import pytest
 from psycopg import AsyncConnection
 
 from evidencerag.adapters.storage import traces as repo
-from evidencerag.domain.ids import ChunkId, IndexBuildId
+from evidencerag.domain.ids import ChunkId, IndexBuildId, QuestionId
+from evidencerag.domain.question import Question, QuestionType
 from evidencerag.domain.trace import ContextStage, Hit, Trace, VectorStage
 
 pytestmark = pytest.mark.integration
@@ -32,6 +33,21 @@ def _index_build(migrated_db_url: str) -> None:
             " VALUES (%s, %s, 'd', 'c', '{}'::jsonb, 'm', 'r')",
             (B, row[0]),
         )
+
+
+def qs(ids: list[str]) -> list[Question]:
+    return [
+        Question(
+            id=QuestionId(i),
+            text=f"text {i}",
+            type=QuestionType.UNANSWERABLE,
+            paraphrased=False,
+            answerable=False,
+            reference_answer="",
+            evidence=(),
+        )
+        for i in ids
+    ]
 
 
 RUN_KW: dict[str, Any] = {
@@ -126,7 +142,7 @@ def test_unknown_schema_version_in_db_fails_loudly(migrated_db_url: str) -> None
 
 def test_run_lifecycle(migrated_db_url: str) -> None:
     async def go(conn: Any) -> Any:
-        run = await repo.create_run(conn, question_ids=["q2", "q1", "q3"], **RUN_KW)
+        run = await repo.create_run(conn, questions=qs(["q2", "q1", "q3"]), **RUN_KW)
         first = await repo.pending_question_ids(conn, run, include_failed=False)
         await repo.complete_item(conn, run, "q1", make())
         await repo.fail_item(conn, run, "q2", "boom")
@@ -141,10 +157,21 @@ def test_run_lifecycle(migrated_db_url: str) -> None:
     assert retry == ["q2", "q3"]
 
 
+def test_create_run_stores_question_facts(migrated_db_url: str) -> None:
+    async def go(conn: Any) -> Any:
+        run = await repo.create_run(conn, questions=qs(["q1"]), **RUN_KW)
+        cur = await conn.execute(
+            "SELECT question_type, answerable FROM run_items WHERE run_id = %s", (run,)
+        )
+        return await cur.fetchall()
+
+    assert run_db(migrated_db_url, go) == [("unanswerable", False)]
+
+
 def test_create_run_is_atomic(migrated_db_url: str) -> None:
     async def go(conn: Any) -> Any:
         with pytest.raises(psycopg.errors.UniqueViolation):
-            await repo.create_run(conn, question_ids=["q1", "q1"], **RUN_KW)
+            await repo.create_run(conn, questions=qs(["q1", "q1"]), **RUN_KW)
         cur = await conn.execute("SELECT count(*) FROM runs")
         return (await cur.fetchone())[0]
 
@@ -153,7 +180,7 @@ def test_create_run_is_atomic(migrated_db_url: str) -> None:
 
 def test_complete_item_is_atomic(migrated_db_url: str) -> None:
     async def go(conn: Any) -> Any:
-        run = await repo.create_run(conn, question_ids=["q1"], **RUN_KW)
+        run = await repo.create_run(conn, questions=qs(["q1"]), **RUN_KW)
         with pytest.raises(LookupError):
             await repo.complete_item(conn, run, "missing", make())  # trace insert rolled back
         cur = await conn.execute("SELECT count(*) FROM traces")
@@ -164,7 +191,7 @@ def test_complete_item_is_atomic(migrated_db_url: str) -> None:
 
 def test_run_item_pk_and_status_checks(migrated_db_url: str) -> None:
     async def go(conn: Any) -> None:
-        run = await repo.create_run(conn, question_ids=["q1"], **RUN_KW)
+        run = await repo.create_run(conn, questions=qs(["q1"]), **RUN_KW)
         await conn.execute("INSERT INTO run_items (run_id, question_id) VALUES (%s, 'q1')", (run,))
 
     with pytest.raises(psycopg.errors.UniqueViolation):
@@ -181,7 +208,7 @@ def test_run_item_pk_and_status_checks(migrated_db_url: str) -> None:
 )
 def test_status_checks(migrated_db_url: str, stmt: str, constraint: str) -> None:
     async def go(conn: Any) -> None:
-        await repo.create_run(conn, question_ids=["q1"], **RUN_KW)
+        await repo.create_run(conn, questions=qs(["q1"]), **RUN_KW)
         await conn.execute(stmt)
 
     with pytest.raises(psycopg.errors.CheckViolation, match=constraint):
@@ -192,7 +219,7 @@ def test_run_with_items_cannot_be_deleted(
     migrated_db_url: str,
 ) -> None:
     async def go(conn: Any) -> None:
-        run = await repo.create_run(conn, question_ids=["q1"], **RUN_KW)
+        run = await repo.create_run(conn, questions=qs(["q1"]), **RUN_KW)
         await conn.execute("DELETE FROM runs WHERE id = %s", (run,))
 
     with pytest.raises(psycopg.errors.RestrictViolation, match="fk_run_items_run"):
@@ -242,7 +269,7 @@ def test_metric_params_hash_ignores_negative_zero_and_int_float(migrated_db_url:
 
 def test_complete_item_twice_does_not_orphan_first_trace(migrated_db_url: str) -> None:
     async def go(conn: Any) -> int:
-        run = await repo.create_run(conn, question_ids=["q1"], **RUN_KW)
+        run = await repo.create_run(conn, questions=qs(["q1"]), **RUN_KW)
         await repo.complete_item(conn, run, "q1", make())
         with contextlib.suppress(LookupError):
             await repo.complete_item(conn, run, "q1", make())
@@ -255,7 +282,7 @@ def test_complete_item_twice_does_not_orphan_first_trace(migrated_db_url: str) -
 
 def test_fail_item_cannot_overwrite_done_item(migrated_db_url: str) -> None:
     async def go(conn: Any) -> None:
-        run = await repo.create_run(conn, question_ids=["q1"], **RUN_KW)
+        run = await repo.create_run(conn, questions=qs(["q1"]), **RUN_KW)
         await repo.complete_item(conn, run, "q1", make())
         await repo.fail_item(conn, run, "q1", "boom")
 
@@ -274,7 +301,7 @@ def test_build_with_traces_cannot_be_deleted(migrated_db_url: str) -> None:
 
 def test_build_with_runs_cannot_be_deleted(migrated_db_url: str) -> None:
     async def go(conn: Any) -> None:
-        await repo.create_run(conn, question_ids=[], **RUN_KW)
+        await repo.create_run(conn, questions=qs([]), **RUN_KW)
         await conn.execute("DELETE FROM index_builds WHERE id = %s", (B,))
 
     with pytest.raises(psycopg.errors.RestrictViolation, match="runs_build_id_fkey"):

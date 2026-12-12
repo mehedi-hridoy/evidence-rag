@@ -21,9 +21,15 @@ from evidencerag.services.errors import (
     IndexBuildFailed,
     IndexIncompatible,
     InvalidInput,
+    InvalidPipelineConfig,
+    NothingToCompare,
     ParseFailed,
     PipelineConfigNotFound,
+    RunNotFound,
+    RunsNotComparable,
     ServiceError,
+    TraceNotFound,
+    TraceNotPromotable,
     UnsupportedMediaType,
 )
 
@@ -78,6 +84,12 @@ _SERVICE_STATUS: dict[type[ServiceError], int] = {
     IdempotencyKeyReused: 409,
     GenerationNotLive: 409,
     InvalidInput: 422,
+    RunNotFound: 404,
+    TraceNotFound: 404,
+    RunsNotComparable: 409,
+    NothingToCompare: 422,
+    TraceNotPromotable: 422,
+    InvalidPipelineConfig: 422,
 }
 
 _HTTP_CODES = {
