@@ -137,7 +137,7 @@ def test_unsupported_extension_is_415_and_stores_nothing(
     client: TestClient, migrated_db_url: str
 ) -> None:
     cid = _collection(client)
-    response = _upload(client, cid, _files(("a.md", "x"), ("b.pdf", "y")))
+    response = _upload(client, cid, _files(("a.md", "x"), ("b.docx", "y")))
     assert response.status_code == 415
     _assert_envelope(response, "unsupported_media_type")
     assert _count(migrated_db_url) == 0
@@ -154,7 +154,7 @@ def test_default_app_parses_markdown_and_rejects_other_types(migrated_db_url: st
         ok = _upload(client, cid, _files(("a.md", "# A\nx\n")))
         assert ok.status_code == 200
         assert ok.json()["documents"][0]["parser_version"] == PARSER_VERSION
-        assert _upload(client, cid, _files(("a.pdf", "x"))).status_code == 415
+        assert _upload(client, cid, _files(("a.docx", "x"))).status_code == 415
 
 
 def test_missing_files_field_is_422(client: TestClient) -> None:
@@ -282,3 +282,33 @@ def test_outcomes_follow_request_order_despite_hash_ordered_inserts(
     assert [d["status"] for d in docs] == ["created"] * 6 + ["duplicate"]
     assert docs[6]["id"] == docs[0]["id"]
     assert _count(migrated_db_url) == 6
+
+
+def test_upload_txt_and_text_pdf_with_real_parsers(migrated_db_url: str) -> None:
+    from test_text_pdf_parsers import _pdf
+
+    from evidencerag.interfaces.parsers import PARSERS
+
+    with TestClient(create_app(Settings(database_url=migrated_db_url), parsers=PARSERS)) as c:
+        cid = _collection(c)
+        files: Files = [
+            ("files", ("a.txt", b"hello\r\nworld")),
+            ("files", ("b.pdf", _pdf(["Some text"]))),
+        ]
+        response = _upload(c, cid, files)
+        assert response.status_code == 200
+        versions = [d["parser_version"] for d in response.json()["documents"]]
+        assert versions == ["txt-0.1.0", "pdf-0.1.0"]
+
+
+def test_scanned_pdf_is_422_not_500(migrated_db_url: str) -> None:
+    from test_text_pdf_parsers import _pdf
+
+    from evidencerag.interfaces.parsers import PARSERS
+
+    with TestClient(create_app(Settings(database_url=migrated_db_url), parsers=PARSERS)) as c:
+        cid = _collection(c)
+        response = _upload(c, cid, [("files", ("s.pdf", _pdf([None])))])
+        assert response.status_code == 422
+        assert "scanned PDFs are not supported" in response.json()["error"]["message"]
+        assert _count(migrated_db_url) == 0
