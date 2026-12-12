@@ -131,7 +131,7 @@ async def start_run(
             split=split.value,
             git_commit=git_commit,
             environment={**_environment(golden), **(environment or {})},
-            question_ids=[q.id for q in questions],
+            questions=questions,
         )
 
 

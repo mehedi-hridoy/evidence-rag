@@ -3,6 +3,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +13,7 @@ from psycopg.types.json import Jsonb
 
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.ids import IndexBuildId, RunId, TraceId
+from evidencerag.domain.question import Question
 from evidencerag.domain.trace import Trace
 
 Conn = AsyncConnection[TupleRow]
@@ -74,7 +76,7 @@ async def create_run(
     split: str,
     git_commit: str,
     environment: dict[str, Any],
-    question_ids: Sequence[str],
+    questions: Sequence[Question],
 ) -> RunId:
     """Insert the run and all its pending items atomically (freezes the question list)."""
     async with conn.transaction():
@@ -97,8 +99,12 @@ async def create_run(
         run_id = RunId(row[0])
         async with conn.cursor() as c:
             await c.executemany(
-                "INSERT INTO run_items (run_id, question_id) VALUES (%s, %s)",
-                [(run_id, q) for q in sorted(question_ids)],
+                "INSERT INTO run_items (run_id, question_id, question_type, answerable)"
+                " VALUES (%s, %s, %s, %s)",
+                [
+                    (run_id, q.id, q.type.value, q.answerable)
+                    for q in sorted(questions, key=lambda q: q.id)
+                ],
             )
     return run_id
 
@@ -249,3 +255,143 @@ async def done_items(conn: Conn, run_id: UUID) -> list[tuple[str, TraceId]]:
 async def list_run_ids(conn: Conn) -> list[RunId]:
     cur = await conn.execute("SELECT id FROM runs ORDER BY id")
     return [RunId(r[0]) for r in await cur.fetchall()]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TraceRow:
+    """A trace as stored: ``stages`` is the raw JSON, unmodified (ADR-0036 trace view)."""
+
+    id: UUID
+    origin: str
+    created_at: datetime
+    build_id: UUID
+    config_hash: str
+    query: str
+    rewritten_query: str | None
+    schema_version: int
+    stages: dict[str, Any]
+
+
+async def get_trace_row(conn: Conn, trace_id: UUID) -> TraceRow | None:
+    cur = await conn.execute(
+        "SELECT id, origin, created_at, build_id, config_hash, query, rewritten_query,"
+        " schema_version, stages FROM traces WHERE id = %s",
+        (trace_id,),
+    )
+    r = await cur.fetchone()
+    if r is None:
+        return None
+    return TraceRow(
+        id=r[0],
+        origin=r[1],
+        created_at=r[2],
+        build_id=r[3],
+        config_hash=r[4],
+        query=r[5],
+        rewritten_query=r[6],
+        schema_version=r[7],
+        stages=r[8],
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TraceLinks:
+    run: tuple[UUID, str] | None  # (run_id, question_id)
+    chat: tuple[UUID, UUID, UUID] | None  # (conversation_id, message_id, generation_id)
+    answer: str | None  # text of the latest completed generation
+    draft_id: UUID | None
+
+
+async def get_trace_links(conn: Conn, trace_id: UUID) -> TraceLinks:
+    cur = await conn.execute(
+        "SELECT run_id, question_id FROM run_items WHERE trace_id = %s", (trace_id,)
+    )
+    run_row = await cur.fetchone()
+    cur = await conn.execute(
+        "SELECT conversation_id, message_id, id, status, text FROM generations"
+        " WHERE trace_id = %s ORDER BY (status = 'completed') DESC, started_at DESC, id DESC"
+        " LIMIT 1",
+        (trace_id,),
+    )
+    gen = await cur.fetchone()
+    cur = await conn.execute(
+        "SELECT text FROM generations WHERE trace_id = %s AND status = 'completed'"
+        " ORDER BY started_at DESC, id DESC LIMIT 1",
+        (trace_id,),
+    )
+    done = await cur.fetchone()
+    cur = await conn.execute("SELECT id FROM golden_drafts WHERE source_trace_id = %s", (trace_id,))
+    draft = await cur.fetchone()
+    return TraceLinks(
+        run=None if run_row is None else (run_row[0], run_row[1]),
+        chat=None if gen is None else (gen[0], gen[1], gen[2]),
+        answer=None if done is None else done[0],
+        draft_id=None if draft is None else draft[0],
+    )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ChunkInfo:
+    id: UUID
+    document_id: UUID
+    filename: str
+    heading_path: list[str]
+    start: int
+    end: int
+    token_count: int
+    preview: str
+
+
+async def chunk_infos(conn: Conn, chunk_ids: Sequence[UUID]) -> dict[UUID, ChunkInfo]:
+    if not chunk_ids:
+        return {}
+    cur = await conn.execute(
+        "SELECT c.id, c.document_id, d.filename, c.heading_path, c.start_char, c.end_char,"
+        " c.token_count, substr(d.text, c.start_char + 1, LEAST(c.end_char - c.start_char, 300))"
+        " FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ANY(%s)",
+        (list(chunk_ids),),
+    )
+    return {
+        r[0]: ChunkInfo(
+            id=r[0],
+            document_id=r[1],
+            filename=r[2],
+            heading_path=r[3],
+            start=r[4],
+            end=r[5],
+            token_count=r[6],
+            preview=r[7],
+        )
+        for r in await cur.fetchall()
+    }
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LlmCallRow:
+    stage: str
+    model: str
+    input_tokens: int | None
+    output_tokens: int | None
+    ms: float
+    cost_usd: float | None
+    cache_hit: bool
+
+
+async def list_llm_calls(conn: Conn, trace_id: UUID) -> list[LlmCallRow]:
+    cur = await conn.execute(
+        "SELECT stage, model, input_tokens, output_tokens, ms, cost_usd::float8, cache_hit"
+        " FROM llm_calls WHERE trace_id = %s ORDER BY created_at, id",
+        (trace_id,),
+    )
+    return [
+        LlmCallRow(
+            stage=r[0],
+            model=r[1],
+            input_tokens=r[2],
+            output_tokens=r[3],
+            ms=r[4],
+            cost_usd=r[5],
+            cache_hit=r[6],
+        )
+        for r in await cur.fetchall()
+    ]

@@ -70,7 +70,7 @@ async def seed_run(pool: Pool, golden: GoldenSet) -> tuple[UUID, dict[str, UUID]
             split="dev",
             git_commit="c",
             environment={},
-            question_ids=list(RANKINGS),
+            questions=[q for q in golden.questions if q.id in RANKINGS],
         )
         trace_ids: dict[str, UUID] = {}
         for qid, ranking in RANKINGS.items():
