@@ -16,7 +16,7 @@ from evidencerag.adapters.storage import pipeline_configs
 from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.evaluation.split import Split
-from evidencerag.domain.canonical import pipeline_config_hash
+from evidencerag.domain.pipeline import normalized_config_hash
 from evidencerag.services import metrics, runs
 from evidencerag.services.errors import RunMismatch
 
@@ -83,8 +83,12 @@ def test_run_config_is_stored_and_environment_recorded(
             run = await repo.get_run(conn, rid)
             assert run is not None
             stored = await pipeline_configs.get_by_hash(conn, run.config_hash)
-            assert stored is not None and stored.body == CONFIG and stored.name == "named"
-            assert run.config_hash == pipeline_config_hash(CONFIG)
+            assert (
+                stored is not None
+                and stored.body == normalized_config_hash(CONFIG)[0]
+                and stored.name == "named"
+            )
+            assert run.config_hash == normalized_config_hash(CONFIG)[1]
             assert run.environment["golden_sha256"] == golden.sha256
             assert {"python", "numpy", "psycopg"} <= set(run.environment)
 

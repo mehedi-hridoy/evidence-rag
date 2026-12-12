@@ -1,7 +1,13 @@
-"""ChatConfig: the pipeline settings chat runs with (stored as a pipeline_configs body)."""
+"""The shared pipeline-config contract (ADR-0033).
+
+``normalize_pipeline_config`` is the one strict parser (chat, runs, YAML). Its output is what is
+stored in ``pipeline_configs`` and hashed. ``ChatConfig`` is the typed view chat uses.
+"""
 
 from dataclasses import dataclass
 from typing import Any
+
+from evidencerag.domain.canonical import pipeline_config_hash
 
 DEFAULTS: dict[str, Any] = {
     "retrieval_k": 20,
@@ -19,6 +25,37 @@ _INT_KEYS = (
     "max_output_tokens",
 )
 _KEYS = frozenset({*DEFAULTS, "model"})
+
+
+def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
+    """The one strict parser for pipeline configs (chat and runs; flat keys).
+
+    Returns the normalized body: every default filled in, ``temperature`` a float, ``model``
+    present only when given. An unknown key or a wrong type raises ValueError. This is the form
+    that gets stored and hashed, so ``{}`` and the same config with defaults written out are the
+    same config.
+    """
+    unknown = sorted(set(body) - _KEYS)
+    if unknown:
+        raise ValueError(f"unknown config keys: {', '.join(unknown)}")
+    merged = {**DEFAULTS, **body}
+    for key in _INT_KEYS:
+        value = merged[key]
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{key} must be an integer >= 1")
+    temp = merged["temperature"]
+    if isinstance(temp, bool) or not isinstance(temp, int | float) or not 0 <= temp <= 2:
+        raise ValueError("temperature must be a number between 0 and 2")
+    merged["temperature"] = float(temp)
+    if "model" in merged and (not isinstance(merged["model"], str) or not merged["model"].strip()):
+        raise ValueError("model must be a non-empty string")
+    return merged
+
+
+def normalized_config_hash(body: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """``(normalized body, pipeline_config_hash(normalized body))`` (ADR-0028 §1)."""
+    normalized = normalize_pipeline_config(body)
+    return normalized, pipeline_config_hash(normalized)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -46,20 +83,10 @@ class ChatConfig:
     @classmethod
     def from_body(cls, body: dict[str, Any], config_hash: str) -> "ChatConfig":
         """Strict: an unknown key, a missing ``model`` or a wrong type raises ValueError."""
-        unknown = sorted(set(body) - _KEYS)
-        if unknown:
-            raise ValueError(f"unknown config keys: {', '.join(unknown)}")
-        merged = {**DEFAULTS, **body}
+        merged = normalize_pipeline_config(body)
         model = merged.get("model")
-        if not isinstance(model, str) or not model.strip():
+        if model is None:
             raise ValueError("model must be a non-empty string")
-        for key in _INT_KEYS:
-            value = merged[key]
-            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-                raise ValueError(f"{key} must be an integer >= 1")
-        temp = merged["temperature"]
-        if isinstance(temp, bool) or not isinstance(temp, int | float) or not 0 <= temp <= 2:
-            raise ValueError("temperature must be a number between 0 and 2")
         return cls(
             config_hash=config_hash,
             model=model,
@@ -68,5 +95,5 @@ class ChatConfig:
             history_max_turns=merged["history_max_turns"],
             history_max_tokens=merged["history_max_tokens"],
             max_output_tokens=merged["max_output_tokens"],
-            temperature=float(temp),
+            temperature=merged["temperature"],
         )
