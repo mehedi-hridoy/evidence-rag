@@ -1,6 +1,8 @@
 """Retrieval results shared by every retriever."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
 from evidencerag.domain.ids import ChunkId, DocumentId
 
@@ -29,3 +31,17 @@ class ContextChunk:
     rank: int
     score: float
     text: str
+
+
+class Reranker(Protocol):
+    """Re-scores retrieved chunks against the query (RET-4).
+
+    Takes ``ContextChunk``s because a cross-encoder needs the text, which ``Hit`` lacks. Returns
+    at most ``top_n`` hits, best first, ranks 1..n, scores from the reranker (raw
+    logits for the cross-encoder: any real number, not 0..1). Every returned
+    chunk comes from the input. Ties keep input order (determinism).
+    """
+
+    model_id: str
+
+    async def rerank(self, query: str, chunks: Sequence[ContextChunk], top_n: int) -> list[Hit]: ...
