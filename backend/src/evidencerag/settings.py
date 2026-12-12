@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     max_file_bytes: int = 2 * 1024 * 1024
     max_files_per_request: int = 200
     max_request_bytes: int = 16 * 1024 * 1024
+    max_pdf_pages: int = 500
+    max_pdf_chars: int = 4 * 1024 * 1024
 
     # LLM (PLT-1, ADR-0032 §8). Default is the deterministic fake: no API key needed.
     llm_provider: Literal["fake", "openai"] = "fake"

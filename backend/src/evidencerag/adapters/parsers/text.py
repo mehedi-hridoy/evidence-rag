@@ -1,0 +1,24 @@
+"""Plain-text parser (ING-2): normalised text, one section with an empty heading path."""
+
+from evidencerag.domain.document import ParsedDocument, ParseRejected, Section
+
+PARSER_VERSION: str = "txt-0.1.0"
+
+
+def parse(data: bytes) -> ParsedDocument:
+    """Decode strict UTF-8, strip a BOM, normalise newlines to LF.
+
+    Raises:
+        ValueError: invalid UTF-8, empty input, or the bytes are really a PDF.
+    """
+    if data.startswith(b"%PDF-"):
+        raise ParseRejected("file content is a PDF, not text")
+    text = data.decode("utf-8").removeprefix("﻿")
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    if not text:
+        raise ValueError("document is empty")
+    return ParsedDocument(
+        text=text,
+        sections=(Section(heading_path=(), start=0, end=len(text)),),
+        parser_version=PARSER_VERSION,
+    )

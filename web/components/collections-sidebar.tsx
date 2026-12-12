@@ -151,6 +151,7 @@ export function CollectionsSidebar({
                 <input
                   ref={fileInput}
                   type="file"
+                  accept=".md,.txt,.pdf"
                   multiple
                   hidden
                   onChange={(e) => {

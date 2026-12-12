@@ -91,13 +91,14 @@ async def _ingest(folder: Path, name: str, settings: Settings) -> tuple[Collecti
 @app.command()
 def ingest(
     folder: Annotated[
-        Path, typer.Argument(exists=True, file_okay=False, help="Folder of .md files.")
+        Path,
+        typer.Argument(exists=True, file_okay=False, help="Folder of .md, .txt and .pdf files."),
     ],
     collection: Annotated[
         str, typer.Option("--collection", help="Collection name (created if new).")
     ],
 ) -> None:
-    """Upload every .md file under FOLDER into a collection (same service as the API)."""
+    """Upload every .md, .txt and .pdf file under FOLDER into a collection."""
     try:
         coll, created, duplicate = asyncio.run(_ingest(folder, collection, Settings()))
     except ServiceError as exc:

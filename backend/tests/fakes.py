@@ -1,5 +1,9 @@
 import hashlib
+import io
 from collections.abc import Sequence
+
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import ParsedDocument, Section
@@ -67,3 +71,29 @@ def fake_chunker(size: int = 10, version: str = "fake-1") -> ChunkerSpec:
 
 def content_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
+
+
+def make_pdf(pages: list[str | None]) -> bytes:
+    """Hand-built text PDF: one Helvetica content stream per page (None = blank page)."""
+    w = PdfWriter()
+    font = DictionaryObject(
+        {
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        }
+    )
+    font_ref = w._add_object(font)
+    for content in pages:
+        page = w.add_blank_page(width=200, height=200)
+        if content is None:
+            continue
+        stream = DecodedStreamObject()
+        stream.set_data(f"BT /F1 12 Tf 10 100 Td ({content}) Tj ET".encode())
+        page[NameObject("/Contents")] = w._add_object(stream)
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font_ref})}
+        )
+    buf = io.BytesIO()
+    w.write(buf)
+    return buf.getvalue()

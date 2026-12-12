@@ -62,6 +62,10 @@ class ParsedDocument:
 
 
 # A parser turns raw file bytes into normalised text plus sections. It raises on bad input.
+class ParseRejected(ValueError):
+    """Bad input whose message is safe to show the client (no internals)."""
+
+
 Parser = Callable[[bytes], ParsedDocument]
 
 
