@@ -17,7 +17,7 @@ from evidencerag.domain.retrieval import ContextChunk
 _GROUP = r"\[c\d+(?:\s*,\s*c\d+)*\]"
 _GROUP_RE = re.compile(_GROUP)
 _PRE_GROUP_WS_RE = re.compile(r"[ \t]*(" + _GROUP + ")")
-_STRIP_RE = re.compile(r"[ \t]*" + _GROUP)
+_STRIP_RE = re.compile(r"(?<![ \t])[ \t]*" + _GROUP)
 _NUMBER_RE = re.compile(r"c(\d+)")
 _CLOSERS = "\"')”’"
 _TERMINALS = ".!?"
