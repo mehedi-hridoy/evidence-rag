@@ -35,6 +35,8 @@ rebuild web after changing it).
 
 ## Production (public instance)
 
+Requires Docker Compose v2.24.4 or newer (the prod override uses `!reset`/`!override`); check with `docker compose version`.
+
 Caddy terminates TLS (automatic Let's Encrypt) and is the only service publishing ports
 (80/443). `/api/*` goes to api:8000 (response buffering off for SSE), everything else to
 web:3000, on one origin. api, web and db publish no host ports. The `app` profile is
