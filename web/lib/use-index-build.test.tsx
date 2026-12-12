@@ -53,4 +53,17 @@ describe("useIndexBuild", () => {
     renderHook(() => useIndexBuild(null, 10), { wrapper });
     expect(fetchMock).not.toHaveBeenCalled();
   });
+
+  it("keeps polling through a transient 429 and reaches ready", async () => {
+    let n = 0;
+    const fetchMock = vi.fn<(url: string) => Promise<Response>>(async () => {
+      n += 1;
+      if (n === 2) return res({ error: { code: "rate_limited", message: "slow down", retryable: true } }, 429);
+      return res(build(n >= 4 ? "ready" : "building"));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useIndexBuild("b1", 5), { wrapper });
+    await waitFor(() => expect(result.current.data?.status).toBe("ready"), { timeout: 2000 });
+    expect(result.current.isError).toBe(false);
+  });
 });
