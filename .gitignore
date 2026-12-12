@@ -16,3 +16,4 @@ build/
 *.egg-info/
 # Fetched corpora (see docs/corpus/)
 /corpus/
+!.env.prod.example
