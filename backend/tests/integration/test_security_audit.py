@@ -114,11 +114,6 @@ def test_concurrent_generations_across_conversations_are_bounded(migrated_db_url
 # --- LOW: spoofable / traversal filenames (routers/collections.py:upload_documents) -----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="LOW: path separators and '..' are stored and returned verbatim; any future download "
-    "or export that uses the stored name becomes a traversal sink",
-)
 @pytest.mark.parametrize("name", ["../../etc/passwd.md", "a/b/c.md", "..\\..\\win.md", "x.md/"])
 def test_filename_with_path_components_is_rejected_or_reduced(
     client: TestClient, name: str
@@ -132,15 +127,12 @@ def test_filename_with_path_components_is_rejected_or_reduced(
         assert r.status_code in (400, 415, 422)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="LOW: has_control_chars only rejects category Cc; bidi overrides (Cf) such as U+202E "
-    "are accepted in filenames and names, enabling display spoofing (evil[RLO]fdp.md)",
-)
-def test_bidi_override_in_filename_is_rejected(client: TestClient) -> None:
+def test_bidi_override_in_filename_is_stripped(client: TestClient) -> None:
+    """Fixed in #120: bidi overrides are stripped from the stored name (no display spoofing)."""
     cid = _collection(client)
     r = _upload(client, cid, "invoice‮fdp.md", b"# t\nbody\n")
-    assert r.status_code == 422, r.text
+    assert r.status_code == 200, r.text
+    assert r.json()["documents"][0]["filename"] == "invoicefdp.md"
 
 
 def test_content_type_is_ignored_and_binary_with_md_name_is_clean_422(client: TestClient) -> None:
@@ -167,20 +159,14 @@ def test_upload_limits_hold_at_the_edges(client: TestClient) -> None:
 # --- LOW: information exposure / hardening headers ---------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="LOW: /docs, /redoc and /openapi.json are public (and /docs loads assets from a CDN); "
-    "there is no setting to turn them off for the public instance",
-)
 @pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json"])
-def test_interactive_docs_are_not_served(client: TestClient, path: str) -> None:
-    assert client.get(path).status_code == 404
+def test_interactive_docs_are_not_served(migrated_db_url: str, path: str) -> None:
+    """Fixed in #120: production sets EVIDENCERAG_EXPOSE_DOCS=false (local dev keeps docs)."""
+    app = create_app(Settings(database_url=migrated_db_url, expose_docs=False))
+    with TestClient(app) as c:
+        assert c.get(path).status_code == 404
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="LOW: no X-Content-Type-Options: nosniff (or other hardening headers) on API responses",
-)
 def test_api_responses_carry_nosniff(client: TestClient) -> None:
     r = client.get(f"{API}/health")
     assert r.headers.get("x-content-type-options") == "nosniff"
@@ -276,11 +262,6 @@ def test_every_error_is_a_leak_free_json_envelope(lenient: TestClient) -> None:
     assert not problems, "\n".join(problems)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="LOW: CORS rejection (preflight from a foreign origin) is Starlette's text/plain "
-    "'Disallowed CORS origin', not the PLT-4 JSON envelope",
-)
 def test_cors_preflight_rejection_uses_the_error_envelope(client: TestClient) -> None:
     pre = client.options(
         f"{API}/collections",
