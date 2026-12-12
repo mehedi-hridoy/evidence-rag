@@ -1,0 +1,84 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { useEffect } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const nav = vi.hoisted(() => ({ pathname: "/chat/new", search: "collection=c1" }));
+const probe = vi.hoisted(() => ({ mounts: 0, props: [] as Array<Record<string, unknown>> }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => nav.pathname,
+  useSearchParams: () => new URLSearchParams(nav.search),
+}));
+vi.mock("@/lib/api", () => ({
+  getConversation: vi.fn(() => new Promise(() => {})),
+  listCollections: vi.fn(async () => ({
+    items: [{ id: "c1", name: "C", created_at: "", document_count: 1, active_build_id: "b" }],
+    next_cursor: null,
+  })),
+}));
+vi.mock("@/components/app-header", () => ({ AppHeader: () => null }));
+vi.mock("@/components/collections-sidebar", () => ({ CollectionsSidebar: () => null }));
+vi.mock("@/components/conversation-list", () => ({ ConversationList: () => null }));
+vi.mock("@/components/chat-panel", () => ({
+  ChatPanel: (p: { onCreated: (id: string) => void; onReload: () => void } & Record<string, unknown>) => {
+    probe.props.push(p);
+    useEffect(() => {
+      probe.mounts++;
+    }, []);
+    return (
+      <>
+        <button onClick={() => p.onCreated("conv-9")}>create</button>
+        <button onClick={() => p.onReload()}>reload</button>
+      </>
+    );
+  },
+}));
+
+import { ChatRoute } from "./chat-route";
+
+afterEach(() => {
+  cleanup();
+  probe.mounts = 0;
+  probe.props.length = 0;
+  nav.pathname = "/chat/new";
+  nav.search = "collection=c1";
+});
+
+describe("ChatRoute", () => {
+  it("keeps the thread mounted when the URL changes after the first send creates a chat", async () => {
+    const qc = new QueryClient();
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <ChatRoute />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    await act(async () => {});
+    expect(probe.mounts).toBe(1);
+
+    await act(async () => {
+      screen.getByText("create").click();
+    });
+    // What Next does after history.replaceState: the pathname follows, the query is gone.
+    nav.pathname = "/chat/conv-9";
+    nav.search = "";
+    rerender(tree());
+    await act(async () => {});
+
+    expect(probe.mounts).toBe(1);
+    const last = probe.props.at(-1)!;
+    expect(last.collectionId).toBe("c1");
+    expect(last.conversationId).toBeNull(); // unchanged mid-stream: no restart of the load effect
+
+    // Retry/reload must target the created conversation, not start a duplicate.
+    await act(async () => {
+      screen.getByText("reload").click();
+    });
+    expect(probe.mounts).toBe(2);
+    expect(probe.props.at(-1)!.conversationId).toBe("conv-9");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});

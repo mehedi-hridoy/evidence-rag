@@ -1,124 +1,19 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
 import { Square } from "lucide-react";
-import { Fragment, useEffect, useRef, useState } from "react";
-import { getPassage } from "@/lib/api";
-import { splitCitations, type ChatMessage, type Source } from "@/lib/chat-model";
+import { useEffect, useRef, useState } from "react";
 import { useConversation } from "@/lib/use-chat";
-import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Thread, type ActiveSource } from "@/components/message-bubble";
+import type { Source } from "@/lib/chat-model";
 
-const chipClass =
-  "mx-0.5 rounded-full border border-neutral-300 px-1.5 py-0 align-baseline text-xs hover:bg-neutral-200 dark:border-neutral-600 dark:hover:bg-neutral-700";
-
-function PassageCard({ source, onClose }: { source: Source; onClose: () => void }) {
-  const { document_id: docId, start_char: start, end_char: end } = source;
-  const q = useQuery({
-    queryKey: ["passage", docId, start, end],
-    queryFn: () => getPassage(docId as string, start as number, end as number),
-    enabled: docId !== null && start !== null && end !== null,
-  });
+function ThreadSkeleton() {
   return (
-    <div className="mt-2 rounded-md border border-neutral-300 bg-white p-2 text-xs dark:border-neutral-700 dark:bg-neutral-900">
-      <div className="mb-1 flex items-center justify-between gap-2">
-        <strong className="truncate">
-          [{source.marker}] {q.data?.filename ?? source.filename ?? "Source"}
-          {source.heading_path?.length ? ` > ${source.heading_path.join(" > ")}` : ""}
-        </strong>
-        <button type="button" className="underline" onClick={onClose}>
-          Close
-        </button>
-      </div>
-      {q.isPending && q.fetchStatus !== "idle" && <p className="text-neutral-500">Loading...</p>}
-      {q.isError && (
-        <p role="alert" className="text-red-600">
-          Could not load the passage.
-        </p>
-      )}
-      {q.data && (
-        <p className="whitespace-pre-wrap">
-          <span className="text-neutral-500">{q.data.before}</span>
-          <mark className="bg-yellow-200 text-inherit dark:bg-yellow-700/60">{q.data.text}</mark>
-          <span className="text-neutral-500">{q.data.after}</span>
-        </p>
-      )}
-    </div>
-  );
-}
-
-function CitedText({
-  message,
-  active,
-  onPick,
-}: {
-  message: ChatMessage;
-  active: string | null;
-  onPick: (marker: string | null) => void;
-}) {
-  return (
-    <>
-      {splitCitations(message.text).map((part, i) => {
-        if (part.kind === "text") return <Fragment key={i}>{part.text}</Fragment>;
-        return (
-          <Fragment key={i}>
-            {part.markers.map((marker) => {
-              const src = message.sources[marker];
-              const resolvable = !!src && src.document_id !== null && src.start_char !== null;
-              return (
-                <button
-                  key={marker}
-                  type="button"
-                  disabled={!resolvable}
-                  aria-pressed={active === marker}
-                  title={resolvable ? (src.filename ?? "Show source") : "Source not available"}
-                  className={cn(chipClass, !resolvable && "opacity-50", active === marker && "bg-neutral-200 dark:bg-neutral-700")}
-                  onClick={() => onPick(active === marker ? null : marker)}
-                >
-                  {marker}
-                </button>
-              );
-            })}
-          </Fragment>
-        );
-      })}
-    </>
-  );
-}
-
-function MessageBubble({ m }: { m: ChatMessage }) {
-  const [active, setActive] = useState<string | null>(null);
-  const activeSource = active ? m.sources[active] : undefined;
-  return (
-    <div
-      data-testid={`message-${m.role}`}
-      className={cn(
-        "max-w-[75%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap",
-        m.role === "user"
-          ? "self-end bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
-          : "self-start bg-neutral-100 dark:bg-neutral-800",
-      )}
-    >
-      {m.role === "user" ? (
-        m.text
-      ) : (
-        <>
-          {m.text ? (
-            <CitedText message={m} active={active} onPick={setActive} />
-          ) : m.status === "streaming" ? (
-            "..."
-          ) : null}
-          {m.status === "cancelled" && <em className="block text-xs opacity-70">Stopped</em>}
-          {m.status === "failed" && (
-            <span role="alert" className="mt-1 block text-xs text-red-600">
-              {m.error?.message ?? "Generation failed"}
-              {m.error?.retryable ? " You can try again." : ""}
-            </span>
-          )}
-          {activeSource && <PassageCard source={activeSource} onClose={() => setActive(null)} />}
-        </>
-      )}
+    <div role="status" aria-label="Loading conversation" className="flex flex-col gap-3">
+      <div className="h-8 w-1/3 animate-pulse self-end rounded-lg bg-neutral-200 dark:bg-neutral-800" />
+      <div className="h-16 w-2/3 animate-pulse rounded-lg bg-neutral-200 dark:bg-neutral-800" />
+      <div className="h-8 w-1/4 animate-pulse self-end rounded-lg bg-neutral-200 dark:bg-neutral-800" />
     </div>
   );
 }
@@ -127,39 +22,56 @@ export function ChatPanel({
   collectionId,
   conversationId,
   indexed,
+  active,
   onCreated,
+  onOpenSource,
+  onReload,
 }: {
   collectionId: string | null;
   conversationId: string | null;
   indexed: boolean;
+  active: ActiveSource | null;
   onCreated: (id: string) => void;
+  onOpenSource: (messageId: string, source: Source) => void;
+  /** Remounts the thread (used by the retry button after a failed load). */
+  onReload: () => void;
 }) {
   if (!collectionId) {
     return (
       <div className="flex flex-1 items-center justify-center text-sm text-neutral-500">
-        Select or create a collection to start.
+        Select a collection to start a chat.
       </div>
     );
   }
-  return <Conversation
+  return (
+    <Conversation
       collectionId={collectionId}
       conversationId={conversationId}
       indexed={indexed}
+      active={active}
       onCreated={onCreated}
-    />;
+      onOpenSource={onOpenSource}
+      onReload={onReload}
+    />
+  );
 }
 
 function Conversation({
   collectionId,
   conversationId,
   indexed,
+  active,
   onCreated,
+  onOpenSource,
+  onReload,
 }: {
   collectionId: string;
   conversationId: string | null;
   indexed: boolean;
-  // The panel is remounted on conversation switch; the id is only read at mount.
+  active: ActiveSource | null;
   onCreated: (id: string) => void;
+  onOpenSource: (messageId: string, source: Source) => void;
+  onReload: () => void;
 }) {
   const chat = useConversation({
     collectionId,
@@ -174,6 +86,13 @@ function Conversation({
     bottom.current?.scrollIntoView?.({ block: "end" });
   }, [scrollKey]);
 
+  const submit = () => {
+    const t = text;
+    void chat.send(t).then((ok) => {
+      if (ok) setText("");
+    });
+  };
+
   return (
     <section className="flex min-w-0 flex-1 flex-col">
       <div className="flex flex-1 flex-col gap-3 overflow-y-auto p-4" aria-live="polite">
@@ -182,30 +101,39 @@ function Conversation({
             Load earlier messages
           </Button>
         )}
-        {chat.loading && <p className="m-auto text-sm text-neutral-500">Loading conversation...</p>}
+        {chat.loading && <ThreadSkeleton />}
         {!chat.loading && chat.messages.length === 0 && (
-          <p className="m-auto text-sm text-neutral-500">Ask a question about this collection.</p>
+          <p className="m-auto text-sm text-neutral-500">
+            {indexed
+              ? "Ask a question about this collection."
+              : "This collection has no index yet. Upload documents and build the index on the Collections page."}
+          </p>
         )}
-        {chat.messages.map((m) => (
-          <MessageBubble key={m.id} m={m} />
-        ))}
+        <Thread messages={chat.messages} active={active} onOpenSource={onOpenSource} />
         <div ref={bottom} />
       </div>
 
       {chat.error && (
-        <p role="alert" className="mx-4 rounded-md bg-red-100 px-3 py-2 text-sm text-red-900">
-          {chat.error}
-        </p>
+        <div
+          role="alert"
+          className="mx-4 flex items-center justify-between gap-2 rounded-md bg-red-100 px-3 py-2 text-sm text-red-900"
+        >
+          <span>{chat.error}</span>
+          <button
+            type="button"
+            className="shrink-0 underline"
+            onClick={() => (chat.errorKind === "send" && text.trim() ? submit() : onReload())}
+          >
+            Retry
+          </button>
+        </div>
       )}
 
       <form
         className="flex gap-2 p-4"
         onSubmit={(e) => {
           e.preventDefault();
-          const t = text;
-          void chat.send(t).then((ok) => {
-            if (ok) setText("");
-          });
+          submit();
         }}
       >
         <Input

@@ -55,7 +55,7 @@ export function useConversation({
   const [loading, setLoading] = useState(initialConversationId !== null);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ message: string; kind: "send" | "load" } | null>(null);
   const [olderBefore, setOlderBefore] = useState<number | null>(null);
 
   const convId = useRef<string | null>(initialConversationId);
@@ -104,7 +104,7 @@ export function useConversation({
         if (ctrl.signal.aborted) return;
         // 404/409: the generation is gone or no longer live; REST has the final state.
         if (!(err instanceof ApiError && (err.status === 404 || err.status === 409))) {
-          setError(errText(err));
+          setFailure({ message: errText(err), kind: "load" });
         }
       }
       if (ctrl.signal.aborted || life.aborted) return;
@@ -133,7 +133,7 @@ export function useConversation({
           void streamGen(live.generationId as string, attempt, reconcileSelf, life);
         }
       } catch (err) {
-        if (!life.aborted) setError(errText(err));
+        if (!life.aborted) setFailure({ message: errText(err), kind: "load" });
       }
     },
     [streamGen],
@@ -158,7 +158,7 @@ export function useConversation({
         } catch (err) {
           if (life.signal.aborted) return;
           setLoading(false);
-          setError(err instanceof ApiError && err.notFound ? "Conversation not found." : errText(err));
+          setFailure({ message: err instanceof ApiError && err.notFound ? "Conversation not found." : errText(err), kind: "load" });
         }
       })();
     }
@@ -176,7 +176,7 @@ export function useConversation({
       const content = text.trim();
       if (!content || busy || inFlight.current) return false;
       inFlight.current = true;
-      setError(null);
+      setFailure(null);
       setSending(true);
       // One key per composed message: a retry after a lost response replays instead of duplicating.
       if (pendingKey.current?.content !== content) {
@@ -202,16 +202,18 @@ export function useConversation({
           sources: {},
           error: null,
           finishReason: null,
+          traceId: null,
+          unsupported: [],
         };
         setMessages((ms) => mergeMessages(ms, [user, assistant]));
         void streamGen(sent.generation_id, 0, reconcile, lifeRef.current.signal);
         return true;
       } catch (err) {
         if (err instanceof ApiError) {
-          setError(describeSendError(err.code, err.message));
+          setFailure({ message: describeSendError(err.code, err.message), kind: "send" });
           if (err.code === "generation_in_progress") void reconcile(0, lifeRef.current.signal);
         } else {
-          setError(errText(err));
+          setFailure({ message: errText(err), kind: "send" });
         }
         return false;
       } finally {
@@ -236,7 +238,7 @@ export function useConversation({
       }
     } catch (err) {
       setStopping(false);
-      setError(errText(err));
+      setFailure({ message: errText(err), kind: "load" });
     }
   }, [messages, reconcile]);
 
@@ -248,9 +250,9 @@ export function useConversation({
       setMessages((ms) => mergeMessages(ms, page.items.map(fromApiMessage)));
       setOlderBefore(page.next_before_seq);
     } catch (err) {
-      setError(errText(err));
+      setFailure({ message: errText(err), kind: "load" });
     }
   }, [olderBefore]);
 
-  return { messages, loading, busy, stopping, error, hasOlder: olderBefore != null, send, stop, loadOlder };
+  return { messages, loading, busy, stopping, error: failure?.message ?? null, errorKind: failure?.kind ?? null, hasOlder: olderBefore != null, send, stop, loadOlder };
 }

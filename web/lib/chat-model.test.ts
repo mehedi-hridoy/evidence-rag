@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEvent,
+  remarkCitations,
+  isAbstain,
   describeSendError,
   fromApiMessage,
   isTerminalEvent,
@@ -19,6 +21,8 @@ const blank = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   sources: {},
   error: null,
   finishReason: null,
+  traceId: null,
+  unsupported: [],
   ...over,
 });
 
@@ -127,5 +131,39 @@ describe("describeSendError", () => {
   it("maps known codes and falls back", () => {
     expect(describeSendError("collection_not_indexed", "x")).toMatch(/index/i);
     expect(describeSendError("nope", "raw")).toBe("raw");
+  });
+});
+
+describe("citations markdown and states", () => {
+  it("rewrites markers in text nodes only, not in code", () => {
+    const tree = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "text", value: "A [c1, c2] b" },
+            { type: "inlineCode", value: "[c3]" },
+          ],
+        },
+        { type: "code", value: "[c4]" },
+      ],
+    };
+    remarkCitations()(tree);
+    const kids = tree.children[0].children as Array<{ type: string; url?: string; value?: string }>;
+    expect(kids.filter((k) => k.type === "link").map((k) => k.url)).toEqual(["cite:c1", "cite:c2"]);
+    expect(kids.at(-1)).toEqual({ type: "inlineCode", value: "[c3]" });
+    expect(tree.children[1]).toEqual({ type: "code", value: "[c4]" });
+  });
+  it("keeps the old object when a refetched message is unchanged", () => {
+    const a = blank({ id: "x", seq: 1, status: "completed", text: "hi" });
+    const merged = mergeMessages([a], [{ ...a, sources: {} }]);
+    expect(merged[0]).toBe(a);
+  });
+  it("detects abstain answers", () => {
+    const base = { role: "assistant" as const, text: "x", finishReason: null };
+    expect(isAbstain({ ...base, finishReason: "no_context" })).toBe(true);
+    expect(isAbstain({ ...base, text: "I could not find this in your documents." })).toBe(true);
+    expect(isAbstain(base)).toBe(false);
   });
 });

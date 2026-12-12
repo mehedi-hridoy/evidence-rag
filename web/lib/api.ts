@@ -196,6 +196,7 @@ export interface Passage {
 
 export const createConversation = (collectionId: string) =>
   request<Conversation>("/conversations", json("POST", { collection_id: collectionId }));
+export const getConversation = (id: string) => request<Conversation>(`/conversations/${id}`);
 export const listConversations = (cursor?: string | null, limit = 30) => {
   const q = new URLSearchParams({ limit: String(limit) });
   if (cursor) q.set("cursor", cursor);

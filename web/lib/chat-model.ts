@@ -28,6 +28,10 @@ export interface ChatMessage {
   sources: Record<string, Source>;
   error: GenerationError | null;
   finishReason: string | null;
+  /** Link target for the trace viewer; null until the generation is persisted. */
+  traceId: string | null;
+  /** Character ranges (in `text`) of sentences the verifier marked unsupported. */
+  unsupported: Array<{ start: number; end: number }>;
 }
 
 export const TERMINAL_EVENTS = new Set([
@@ -140,6 +144,64 @@ export function citationsToSources(cs: ApiCitation[]): Record<string, Source> {
   return out;
 }
 
+/** Distinct sentence spans whose citation verdict is "unsupported" (verdict is null today). */
+export function unsupportedRanges(cs: ApiCitation[]): Array<{ start: number; end: number }> {
+  const seen = new Set<string>();
+  const out: Array<{ start: number; end: number }> = [];
+  for (const c of cs) {
+    if (c.verdict !== "unsupported") continue;
+    const k = `${c.sentence_start}:${c.sentence_end}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ start: c.sentence_start, end: c.sentence_end });
+  }
+  return out;
+}
+
+export const ABSTAIN_PHRASE = "I could not find this in your documents.";
+
+/** True when the engine declined to answer (no usable context), not a normal answer. */
+export function isAbstain(m: Pick<ChatMessage, "text" | "finishReason" | "role">): boolean {
+  if (m.role !== "assistant") return false;
+  return m.finishReason === "no_context" || m.text.trim() === ABSTAIN_PHRASE;
+}
+
+interface MdNode {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: MdNode[];
+}
+
+/**
+ * Remark plugin: turn `[c1, c2]` in plain text nodes into `cite:` link nodes. Code, inline code
+ * and existing links are untouched because only `text` nodes are rewritten.
+ */
+export function remarkCitations() {
+  const walk = (node: MdNode) => {
+    if (!node.children || node.type === "link" || node.type === "linkReference") return;
+    const next: MdNode[] = [];
+    for (const child of node.children) {
+      if (child.type !== "text" || child.value === undefined) {
+        walk(child);
+        next.push(child);
+        continue;
+      }
+      for (const part of splitCitations(child.value)) {
+        if (part.kind === "text") next.push({ type: "text", value: part.text });
+        else {
+          part.markers.forEach((mk, i) => {
+            if (i > 0) next.push({ type: "text", value: " " });
+            next.push({ type: "link", url: `cite:${mk}`, children: [{ type: "text", value: mk }] });
+          });
+        }
+      }
+    }
+    node.children = next;
+  };
+  return (tree: MdNode) => walk(tree);
+}
+
 const KNOWN: GenerationStatus[] = ["streaming", "completed", "cancelled", "failed"];
 
 export function fromApiMessage(m: ApiMessage): ChatMessage {
@@ -155,13 +217,21 @@ export function fromApiMessage(m: ApiMessage): ChatMessage {
     sources: g ? citationsToSources(g.citations ?? []) : {},
     error: g ? errorFromApi(g.error) : null,
     finishReason: g?.finish_reason ?? null,
+    traceId: g?.trace_id ?? null,
+    unsupported: g ? unsupportedRanges(g.citations ?? []) : [],
   };
 }
 
-/** Server rows override local ones by id; the result is ordered by seq. */
+/**
+ * Server rows override local ones by id; the result is ordered by seq. A fetched row equal to
+ * the local one keeps the local object, so memoized message components do not re-render.
+ */
 export function mergeMessages(existing: ChatMessage[], fetched: ChatMessage[]): ChatMessage[] {
   const byId = new Map(existing.map((m) => [m.id, m]));
-  for (const m of fetched) byId.set(m.id, m);
+  for (const m of fetched) {
+    const old = byId.get(m.id);
+    byId.set(m.id, old && JSON.stringify(old) === JSON.stringify(m) ? old : m);
+  }
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
 }
 

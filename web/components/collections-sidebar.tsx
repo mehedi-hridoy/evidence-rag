@@ -91,10 +91,19 @@ export function CollectionsSidebar({
           {msg(error)}
         </p>
       )}
-      {collections.isPending && <p className="text-xs text-neutral-500">Loading...</p>}
+      {collections.isPending && (
+        <div role="status" aria-label="Loading collections" className="flex flex-col gap-1">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-6 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
+          ))}
+        </div>
+      )}
       {collections.isError && (
         <p role="alert" className="text-xs text-red-600">
-          Could not load collections: {msg(collections.error)}
+          Could not load collections: {msg(collections.error)}{" "}
+          <button type="button" className="underline" onClick={() => void collections.refetch()}>
+            Retry
+          </button>
         </p>
       )}
       {collections.data?.items.length === 0 && (
