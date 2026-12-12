@@ -1,6 +1,6 @@
 # ADR-0033: Pipeline config identity and YAML loading
 
-- Status: proposed
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context
