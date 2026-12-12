@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
 import { getConversation, listCollections } from "@/lib/api";
 import type { Source } from "@/lib/chat-model";
@@ -32,6 +32,8 @@ function Workspace({
   indexed: boolean;
   onCreated: (id: string) => void;
 }) {
+  // Read at mount and on reload only: changing it mid-stream would restart the load effect.
+  const [mountId, setMountId] = useState(conversationId);
   const [active, setActive] = useState<ActiveSource | null>(null);
   const [reload, setReload] = useState(0);
   const open = useCallback(
@@ -41,13 +43,16 @@ function Workspace({
       ),
     [],
   );
-  const doReload = useCallback(() => setReload((n) => n + 1), []);
+  const doReload = useCallback(() => {
+    setMountId(conversationId);
+    setReload((n) => n + 1);
+  }, [conversationId]);
   return (
     <>
       <ChatPanel
         key={reload}
         collectionId={collectionId}
-        conversationId={conversationId}
+        conversationId={mountId}
         indexed={indexed}
         active={active}
         onCreated={onCreated}
@@ -61,7 +66,9 @@ function Workspace({
 
 export function ChatRoute() {
   const router = useRouter();
-  const param = String(useParams<{ conversationId: string }>().conversationId);
+  // The pathname (unlike useParams) follows history.replaceState after a conversation is created.
+  const pathname = usePathname() ?? "";
+  const param = decodeURIComponent(pathname.split("/").filter(Boolean)[1] ?? NEW_CHAT);
   const qCollection = useSearchParams().get("collection");
   const isNew = param === NEW_CHAT;
   const routeKey = isNew ? `${NEW_CHAT}:${qCollection ?? ""}` : param;
@@ -70,19 +77,21 @@ export function ChatRoute() {
   if (routeKey !== session.param) setSession(onParamChange(session, routeKey));
   const [createdCollection, setCreatedCollection] = useState<string | null>(null);
 
+  const justCreated = !isNew && param === session.created;
   const conv = useQuery({
     queryKey: ["conversation", param],
     queryFn: () => getConversation(param),
-    enabled: !isNew,
+    enabled: !isNew && !justCreated,
     retry: false,
   });
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
   const collectionId = isNew
     ? qCollection
-    : (conv.data?.collection_id ?? (param === session.created ? createdCollection : null));
+    : (justCreated ? createdCollection : (conv.data?.collection_id ?? null));
   const indexed =
     collections.data?.items.find((c) => c.id === collectionId)?.active_build_id != null;
-  const mountedId = session.key.startsWith(`${NEW_CHAT}:`) ? null : session.key;
+  const mountedId =
+    session.created ?? (session.key.startsWith(`${NEW_CHAT}:`) ? null : session.key);
 
   const handleCreated = useCallback(
     (id: string) => {
@@ -95,14 +104,14 @@ export function ChatRoute() {
   );
 
   let main;
-  if (!isNew && conv.isPending) {
+  if (!isNew && !justCreated && conv.isPending) {
     main = (
       <div role="status" aria-label="Loading conversation" className="flex-1 space-y-3 p-4">
         <div className="h-8 w-1/3 animate-pulse rounded-lg bg-neutral-200 dark:bg-neutral-800" />
         <div className="h-16 w-2/3 animate-pulse rounded-lg bg-neutral-200 dark:bg-neutral-800" />
       </div>
     );
-  } else if (!isNew && conv.isError && !collectionId) {
+  } else if (!isNew && !justCreated && conv.isError && !collectionId) {
     main = (
       <div role="alert" className="m-auto flex flex-col items-center gap-2 text-sm text-red-900">
         <p>{conv.error instanceof Error ? conv.error.message : "Could not load the conversation."}</p>

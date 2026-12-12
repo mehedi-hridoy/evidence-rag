@@ -122,7 +122,7 @@ function Conversation({
           <button
             type="button"
             className="shrink-0 underline"
-            onClick={() => (text.trim() ? submit() : onReload())}
+            onClick={() => (chat.errorKind === "send" && text.trim() ? submit() : onReload())}
           >
             Retry
           </button>

@@ -3,16 +3,18 @@
 import { memo } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { citationsToMarkdown, type Source } from "@/lib/chat-model";
+import { remarkCitations, type Source } from "@/lib/chat-model";
 import { cn } from "@/lib/utils";
 
 const chipClass =
   "mx-0.5 rounded-full border border-neutral-300 px-1.5 py-0 align-baseline text-xs hover:bg-neutral-200 dark:border-neutral-600 dark:hover:bg-neutral-700";
 
-const REMARK = [remarkGfm];
+const REMARK = [remarkGfm, remarkCitations];
+// Images would let injected output exfiltrate data via a URL; render nothing instead.
+const DISALLOWED = ["img"];
 // Keep our `cite:` links; everything else goes through a conservative allow-list.
 const urlTransform = (url: string) =>
-  url.startsWith("cite:") || /^(https?:|mailto:|#|\/)/i.test(url) ? url : "";
+  url.startsWith("cite:") || /^(https?:|mailto:|#|\/(?!\/))/i.test(url) ? url : "";
 
 /** Markdown with `[c1]` markers rendered as chips. No raw HTML is ever interpreted. */
 export const MarkdownText = memo(function MarkdownText({
@@ -75,8 +77,13 @@ export const MarkdownText = memo(function MarkdownText({
     ),
   };
   return (
-    <Markdown remarkPlugins={REMARK} urlTransform={urlTransform} components={components}>
-      {citationsToMarkdown(text)}
+    <Markdown
+      remarkPlugins={REMARK}
+      urlTransform={urlTransform}
+      components={components}
+      disallowedElements={DISALLOWED}
+    >
+      {text}
     </Markdown>
   );
 });

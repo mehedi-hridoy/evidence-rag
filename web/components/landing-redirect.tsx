@@ -11,8 +11,8 @@ export function LandingRedirect() {
   const router = useRouter();
   const q = useQuery({ queryKey: ["landing"], queryFn: () => listConversations(null, 1), retry: false });
   useEffect(() => {
-    if (q.isSuccess) router.replace(landingPath(q.data.items[0]));
-  }, [q.isSuccess, q.data, router]);
+    if (q.isSuccess && q.isFetchedAfterMount) router.replace(landingPath(q.data.items[0]));
+  }, [q.isSuccess, q.isFetchedAfterMount, q.data, router]);
   if (q.isError) {
     return (
       <div role="alert" className="m-auto flex flex-col items-center gap-2 p-8 text-sm text-red-900">

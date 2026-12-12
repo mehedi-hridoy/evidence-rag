@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEvent,
-  citationsToMarkdown,
+  remarkCitations,
   isAbstain,
   describeSendError,
   fromApiMessage,
@@ -135,8 +135,30 @@ describe("describeSendError", () => {
 });
 
 describe("citations markdown and states", () => {
-  it("rewrites marker groups as cite links", () => {
-    expect(citationsToMarkdown("A [c1, c2] b")).toBe("A [c1](cite:c1) [c2](cite:c2) b");
+  it("rewrites markers in text nodes only, not in code", () => {
+    const tree = {
+      type: "root",
+      children: [
+        {
+          type: "paragraph",
+          children: [
+            { type: "text", value: "A [c1, c2] b" },
+            { type: "inlineCode", value: "[c3]" },
+          ],
+        },
+        { type: "code", value: "[c4]" },
+      ],
+    };
+    remarkCitations()(tree);
+    const kids = tree.children[0].children as Array<{ type: string; url?: string; value?: string }>;
+    expect(kids.filter((k) => k.type === "link").map((k) => k.url)).toEqual(["cite:c1", "cite:c2"]);
+    expect(kids.at(-1)).toEqual({ type: "inlineCode", value: "[c3]" });
+    expect(tree.children[1]).toEqual({ type: "code", value: "[c4]" });
+  });
+  it("keeps the old object when a refetched message is unchanged", () => {
+    const a = blank({ id: "x", seq: 1, status: "completed", text: "hi" });
+    const merged = mergeMessages([a], [{ ...a, sources: {} }]);
+    expect(merged[0]).toBe(a);
   });
   it("detects abstain answers", () => {
     const base = { role: "assistant" as const, text: "x", finishReason: null };

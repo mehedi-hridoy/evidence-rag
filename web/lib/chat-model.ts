@@ -166,13 +166,40 @@ export function isAbstain(m: Pick<ChatMessage, "text" | "finishReason" | "role">
   return m.finishReason === "no_context" || m.text.trim() === ABSTAIN_PHRASE;
 }
 
-/** Rewrite `[c1, c2]` as Markdown links `[c1](cite:c1) [c2](cite:c2)` so chips render in-flow. */
-export function citationsToMarkdown(text: string): string {
-  return splitCitations(text)
-    .map((p) =>
-      p.kind === "text" ? p.text : p.markers.map((mk) => `[${mk}](cite:${mk})`).join(" "),
-    )
-    .join("");
+interface MdNode {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: MdNode[];
+}
+
+/**
+ * Remark plugin: turn `[c1, c2]` in plain text nodes into `cite:` link nodes. Code, inline code
+ * and existing links are untouched because only `text` nodes are rewritten.
+ */
+export function remarkCitations() {
+  const walk = (node: MdNode) => {
+    if (!node.children || node.type === "link" || node.type === "linkReference") return;
+    const next: MdNode[] = [];
+    for (const child of node.children) {
+      if (child.type !== "text" || child.value === undefined) {
+        walk(child);
+        next.push(child);
+        continue;
+      }
+      for (const part of splitCitations(child.value)) {
+        if (part.kind === "text") next.push({ type: "text", value: part.text });
+        else {
+          part.markers.forEach((mk, i) => {
+            if (i > 0) next.push({ type: "text", value: " " });
+            next.push({ type: "link", url: `cite:${mk}`, children: [{ type: "text", value: mk }] });
+          });
+        }
+      }
+    }
+    node.children = next;
+  };
+  return (tree: MdNode) => walk(tree);
 }
 
 const KNOWN: GenerationStatus[] = ["streaming", "completed", "cancelled", "failed"];
@@ -195,10 +222,16 @@ export function fromApiMessage(m: ApiMessage): ChatMessage {
   };
 }
 
-/** Server rows override local ones by id; the result is ordered by seq. */
+/**
+ * Server rows override local ones by id; the result is ordered by seq. A fetched row equal to
+ * the local one keeps the local object, so memoized message components do not re-render.
+ */
 export function mergeMessages(existing: ChatMessage[], fetched: ChatMessage[]): ChatMessage[] {
   const byId = new Map(existing.map((m) => [m.id, m]));
-  for (const m of fetched) byId.set(m.id, m);
+  for (const m of fetched) {
+    const old = byId.get(m.id);
+    byId.set(m.id, old && JSON.stringify(old) === JSON.stringify(m) ? old : m);
+  }
   return [...byId.values()].sort((a, b) => a.seq - b.seq);
 }
 
