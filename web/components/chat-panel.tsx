@@ -109,7 +109,13 @@ function Conversation({
               : "This collection has no index yet. Upload documents and build the index on the Collections page."}
           </p>
         )}
-        <Thread messages={chat.messages} active={active} onOpenSource={onOpenSource} />
+        <Thread
+          messages={chat.messages}
+          active={active}
+          onOpenSource={onOpenSource}
+          onRegenerate={(id) => void chat.regenerate(id)}
+          regenerateDisabled={chat.busy}
+        />
         <div ref={bottom} />
       </div>
 

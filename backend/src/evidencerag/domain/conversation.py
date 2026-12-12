@@ -89,3 +89,4 @@ class Message:
     created_at: datetime
     generation: Generation | None = None
     citations: tuple[Citation, ...] = ()
+    generation_count: int = 0

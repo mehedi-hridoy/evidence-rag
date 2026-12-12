@@ -137,3 +137,13 @@ class Busy(ServiceError):
     """The process is at its concurrent-generation cap; retry shortly (503, Retry-After)."""
 
     code = "busy"
+
+
+class MessageNotFound(ServiceError):
+    code = "message_not_found"
+
+
+class Conflict(ServiceError):
+    """The request is valid but not allowed in the current state (e.g. not the last answer)."""
+
+    code = "conflict"
