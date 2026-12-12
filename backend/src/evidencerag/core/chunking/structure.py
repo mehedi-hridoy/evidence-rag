@@ -9,7 +9,7 @@ Algorithm:
 2. Group consecutive sections by top-level heading (``heading_path[0]``; ``()`` is its own
    group). A chunk never crosses a group boundary.
 3. Inside a group, greedily merge adjacent sections that share the same parent
-   (``heading_path[:-1]``) while the merged token count stays <= ``chunk_tokens``.
+   (``heading_path[:-1]``) or descend from the chunk's first section (A, A > B, A > B > C) while the merged token count stays <= ``chunk_tokens``.
 4. A section larger than ``chunk_tokens`` is split into fixed windows (stride
    ``chunk_tokens - overlap_tokens``); overlap exists only inside such a split section.
 5. A chunk's ``heading_path`` is that of its first section.
@@ -126,7 +126,7 @@ def chunk_structure(
         if (
             cur is not None
             and top == cur_top
-            and unit.parent == cur.parent
+            and (unit.parent == cur.parent or unit.path[: len(cur.path)] == cur.path)
             and cur.b - cur.a <= config.chunk_tokens
             and unit.b - cur.a <= config.chunk_tokens
         ):
