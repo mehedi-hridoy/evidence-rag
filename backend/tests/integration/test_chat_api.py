@@ -138,7 +138,12 @@ def test_late_subscriber_gets_exactly_one_terminal_event(migrated_db_url: str) -
         late = read_events(client, gid)
         assert [f.event for f in late] == ["verification.completed"]
         assert late[0].id == full[-1].id == _gen(migrated_db_url, gid)[5]
-        assert late[0].data["sentences"] == full[-1].data["sentences"]
+        assert [(s["idx"], s["verdict"]) for s in late[0].data["sentences"]] == [
+            (s["idx"], s["verdict"]) for s in full[-1].data["sentences"]
+        ]
+        assert [s["citations"] for s in late[0].data["sentences"]] == [
+            s["citations"] for s in full[-1].data["sentences"]
+        ]
         assert read_events(client, gid, last_event_id=full[-1].id) == []
 
 

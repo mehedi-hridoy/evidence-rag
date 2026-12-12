@@ -66,9 +66,13 @@ class VerificationCompleted:
     type: ClassVar[str] = "verification.completed"
     sentences: tuple[dict[str, Any], ...]
     verifier: str = "none"
+    error: str | None = None  # "verifier_unavailable": verdicts stay null (ADR-0038 §7)
 
     def payload(self) -> dict[str, Any]:
-        return {"verifier": self.verifier, "sentences": list(self.sentences)}
+        out: dict[str, Any] = {"verifier": self.verifier, "sentences": list(self.sentences)}
+        if self.error is not None:
+            out["error"] = self.error
+        return out
 
 
 @dataclass(frozen=True, slots=True)

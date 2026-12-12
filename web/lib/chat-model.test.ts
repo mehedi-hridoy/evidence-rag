@@ -167,3 +167,40 @@ describe("citations markdown and states", () => {
     expect(isAbstain(base)).toBe(false);
   });
 });
+
+describe("verifier flags", () => {
+  const sentences = [
+    { idx: 0, start: 0, end: 10, verdict: "supported", citations: [] },
+    { idx: 1, start: 11, end: 20, verdict: "misattributed", citations: [] },
+    { idx: 2, start: 21, end: 30, verdict: "uncited", citations: [] },
+    { idx: 3, start: 31, end: 40, verdict: "unsupported", citations: [] },
+    { idx: 4, start: 41, end: 50, verdict: null, citations: [] },
+  ];
+
+  it("flags every verdict but supported (and null) from verification.completed", () => {
+    const m = applyEvent(blank({ text: "x" }), "verification.completed", { sentences });
+    expect(m.unsupported).toEqual([
+      { start: 11, end: 20, verdict: "misattributed" },
+      { start: 21, end: 30, verdict: "uncited" },
+      { start: 31, end: 40, verdict: "unsupported" },
+    ]);
+    expect(m.status).toBe("completed");
+  });
+
+  it("restores flags from persisted citation verdicts, ignoring sentinel rows as sources", () => {
+    const cite = (idx: number, start: number, end: number, marker: string, verdict: string) => ({
+      sentence_idx: idx, sentence_start: start, sentence_end: end, marker, chunk_id: null,
+      document_id: null, filename: null, start_char: null, end_char: null, verdict,
+    });
+    const m = fromApiMessage({
+      id: "m", seq: 2, role: "assistant", content: null, created_at: "t",
+      generation: {
+        id: "g", status: "completed", text: "A [c1]. B.", finish_reason: "stop", error: null,
+        trace_id: null, started_at: "t", finished_at: "t",
+        citations: [cite(0, 0, 7, "c1", "supported"), cite(1, 8, 10, "", "uncited")],
+      },
+    });
+    expect(m.unsupported).toEqual([{ start: 8, end: 10, verdict: "uncited" }]);
+    expect(Object.keys(m.sources)).toEqual(["c1"]);
+  });
+});

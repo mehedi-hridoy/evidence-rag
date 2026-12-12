@@ -29,7 +29,9 @@ from evidencerag.domain.trace import (
     Origin,
     RankingStage,
     Trace,
+    VerifyStage,
 )
+from evidencerag.domain.verification import Verifier
 from evidencerag.services.errors import EngineError
 from evidencerag.services.lexical_index import LexicalIndexCache
 from evidencerag.services.retrieval import retrieve
@@ -42,6 +44,8 @@ class EngineDeps:
     llm: LLMClient
     llm_provider: str = "fake"
     lexical: LexicalIndexCache = field(default_factory=LexicalIndexCache)
+    verifier: Verifier | None = None  # ANS-4: None skips verification
+    verify_timeout_s: float = 30.0
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -238,6 +242,7 @@ def build_trace(
     question: str,
     prepared: Prepared | None,
     generate: GenerateStage | None,
+    verify: VerifyStage | None = None,
 ) -> Trace:
     """Pure trace assembly used on every path: complete, cancel and fail."""
     return Trace(
@@ -250,4 +255,5 @@ def build_trace(
         fused=None if prepared is None else prepared.fused,
         context=None if prepared is None else prepared.context,
         generate=generate,
+        verify=verify,
     )

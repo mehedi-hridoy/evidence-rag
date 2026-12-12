@@ -74,12 +74,15 @@ describe("message states", () => {
   it("marks unsupported sentences and links the trace", () => {
     render(
       <Thread
-        messages={[msg("a", 1, "Good. Bad claim.", { unsupported: [{ start: 6, end: 16 }], traceId: "t9" })]}
+        messages={[msg("a", 1, "Good. Bad claim.", { unsupported: [{ start: 6, end: 16, verdict: "misattributed" }], traceId: "t9" })]}
         active={null}
         onOpenSource={vi.fn()}
       />,
     );
     expect(screen.getByTestId("unsupported").textContent).toContain("Bad claim.");
+    const flagged = screen.getByTestId("flagged");
+    expect(flagged.getAttribute("title")).toBe("misattributed");
+    expect(flagged.className).toContain("underline");
     expect(screen.getByText("Trace").getAttribute("href")).toBe("/workbench/traces/t9");
   });
   it("shows no regenerate button", () => {
