@@ -20,6 +20,7 @@ from evidencerag.adapters.storage.migrate import run_migrations
 from evidencerag.core.chunking.fixed import FixedChunkerConfig
 from evidencerag.domain.collection import Collection
 from evidencerag.interfaces import parsers as parser_registry
+from evidencerag.interfaces.cli_runs import register as register_run_commands
 from evidencerag.services import collections as collections_service
 from evidencerag.services.chunkers import fixed_chunker_spec
 from evidencerag.services.errors import CollectionNotFound, ServiceError
@@ -28,6 +29,7 @@ from evidencerag.services.ingest import IncomingFile, ingest_documents
 from evidencerag.settings import Settings
 
 app = typer.Typer(no_args_is_help=True)
+register_run_commands(app)
 
 
 @app.callback()

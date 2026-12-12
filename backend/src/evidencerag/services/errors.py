@@ -91,3 +91,25 @@ class InvalidInput(ServiceError):
 
 class EngineError(Exception):
     """An unexpected failure inside answer_question (not an LLM error)."""
+
+
+class RunNotFound(ServiceError):
+    code = "run_not_found"
+
+
+class RunMismatch(ServiceError):
+    """A resume on different code, config, build or dataset is refused (ADR-0028 §6)."""
+
+    code = "run_mismatch"
+
+
+class RunBusy(ServiceError):
+    code = "run_busy"
+
+
+class InvalidPipelineConfig(ServiceError):
+    code = "invalid_pipeline_config"
+
+
+class GoldenEvidenceError(ServiceError):
+    code = "golden_evidence_error"
