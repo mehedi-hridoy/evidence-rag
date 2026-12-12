@@ -131,3 +131,9 @@ class NothingToCompare(ServiceError):
 
 class TraceNotPromotable(ServiceError):
     code = "trace_not_promotable"
+
+
+class Busy(ServiceError):
+    """The process is at its concurrent-generation cap; retry shortly (503, Retry-After)."""
+
+    code = "busy"
