@@ -36,6 +36,10 @@ def _question(line_no: int, raw: dict[str, Any]) -> Question:
         for key in ("paraphrased", "answerable"):
             if not isinstance(raw[key], bool):
                 raise TypeError(f"{key} must be true or false")
+        drafted_by = raw.get("drafted_by", "user")
+        edited = raw.get("edited", False)
+        if not isinstance(drafted_by, str) or not isinstance(edited, bool):
+            raise TypeError("drafted_by must be a string and edited true or false")
         reference = raw.get("reference_answer", "")
         evidence = raw.get("evidence", [])
         if not isinstance(reference, str) or not isinstance(evidence, list):
@@ -53,6 +57,8 @@ def _question(line_no: int, raw: dict[str, Any]) -> Question:
             answerable=raw["answerable"],
             reference_answer=reference,
             evidence=tuple(EvidenceQuote(doc=e["doc"], text=e["text"]) for e in evidence),
+            drafted_by=drafted_by,
+            edited=edited,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise GoldenFormatError(f"line {line_no}: invalid question: {exc!r}") from exc

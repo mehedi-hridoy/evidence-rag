@@ -23,6 +23,8 @@ class Question:
     answerable: bool
     reference_answer: str
     evidence: tuple[EvidenceQuote, ...]
+    drafted_by: str = "user"  # ADR-0023: "agent" for agent-drafted candidates
+    edited: bool = False  # true once the user has rewritten or verified the record
 
     def __post_init__(self) -> None:
         if not self.id.strip():
