@@ -25,7 +25,7 @@ def _decode_text(cursor: str) -> str:
         raw = base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)).decode("utf-8")
     except (binascii.Error, ValueError) as exc:
         raise ValidationFailed("Invalid request: query.cursor (invalid_cursor)") from exc
-    if _encode_text(raw) != cursor:
+    if "\x00" in raw or _encode_text(raw) != cursor:
         raise ValidationFailed("Invalid request: query.cursor (invalid_cursor)")
     return raw
 
