@@ -17,6 +17,7 @@ services:
     environment:
       EVIDENCERAG_DATABASE_URL: postgresql://evidencerag:${POSTGRES_PASSWORD}@db:5432/evidencerag
       EVIDENCERAG_TRUSTED_PROXIES: '["172.28.0.0/16"]'  # fixed prod network below; only Caddy sits in front (ADR-0037)
+      EVIDENCERAG_EXPOSE_DOCS: "false"  # no public /docs, /redoc, /openapi.json (security audit, #120)
       EVIDENCERAG_ACCESS_KEYS: ${EVIDENCERAG_ACCESS_KEYS:?set EVIDENCERAG_ACCESS_KEYS in .env.prod}
       EVIDENCERAG_CORS_ORIGINS: '["https://${DOMAIN:?set DOMAIN in .env.prod}"]'
       EVIDENCERAG_EMBEDDER: ${EVIDENCERAG_EMBEDDER:-fake}
