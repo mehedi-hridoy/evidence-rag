@@ -207,3 +207,32 @@ def test_concurrent_upload_and_delete_never_500(client: TestClient) -> None:
         else:
             assert up_status == 200
             assert cid in _ids(client)
+
+
+def test_list_has_document_count_and_active_build_id(client: TestClient) -> None:
+    empty = _create(client, "empty")["id"]
+    full = _create(client, "full")["id"]
+    for name, text in [("a.md", "one"), ("b.md", "two")]:
+        r = client.post(
+            f"/api/v1/collections/{full}/documents", files=[("files", (name, text.encode()))]
+        )
+        assert r.status_code == 200, r.text
+    items = {c["id"]: c for c in client.get("/api/v1/collections").json()["items"]}
+    assert items[empty]["document_count"] == 0
+    assert items[full]["document_count"] == 2
+    assert items[full]["active_build_id"] is None
+
+
+def test_list_documents_and_404(client: TestClient) -> None:
+    cid = _create(client, "docs")["id"]
+    assert client.get(f"/api/v1/collections/{cid}/documents").json() == {"items": []}
+    for name, text in [("a.md", "hello"), ("b.md", "hi")]:
+        client.post(
+            f"/api/v1/collections/{cid}/documents", files=[("files", (name, text.encode()))]
+        )
+    items = client.get(f"/api/v1/collections/{cid}/documents").json()["items"]
+    assert [d["filename"] for d in items] == ["a.md", "b.md"]
+    assert {"id", "content_hash", "created_at", "char_count"} <= items[0].keys()
+    missing = client.get("/api/v1/collections/00000000-0000-7000-8000-000000000000/documents")
+    assert missing.status_code == 404
+    assert missing.json()["error"]["code"] == "collection_not_found"

@@ -4,6 +4,7 @@ from uuid import UUID
 import psycopg.errors
 
 from evidencerag.adapters.storage import collections as repo
+from evidencerag.adapters.storage.collections import CollectionSummary
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.domain.collection import Collection
 from evidencerag.services.errors import CollectionNotEmpty, CollectionNotFound
@@ -11,7 +12,7 @@ from evidencerag.services.errors import CollectionNotEmpty, CollectionNotFound
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class CollectionPage:
-    items: list[Collection]
+    items: list[CollectionSummary]
     next_after: UUID | None  # pass back as `after` for the next page; None on the last page
 
 

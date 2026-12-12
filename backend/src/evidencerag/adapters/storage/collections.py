@@ -1,5 +1,7 @@
 """SQL for the collections table. Callers own the connection and transaction."""
 
+from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID
 
 from psycopg import AsyncConnection
@@ -45,18 +47,41 @@ async def exists(conn: Conn, collection_id: UUID) -> bool:
     return await cur.fetchone() is not None
 
 
-async def list_page(conn: Conn, *, after: UUID | None, limit: int) -> list[Collection]:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CollectionSummary:
+    id: CollectionId
+    name: str
+    created_at: datetime
+    document_count: int
+    active_build_id: UUID | None
+
+
+_SUMMARY_SQL = (
+    "SELECT c.id, c.name, c.created_at, c.active_build_id,"
+    " (SELECT count(*) FROM documents d WHERE d.collection_id = c.id)"
+    " FROM collections c"
+)
+
+
+def _to_summary(row: TupleRow) -> CollectionSummary:
+    return CollectionSummary(
+        id=CollectionId(row[0]),
+        name=row[1],
+        created_at=row[2],
+        active_build_id=row[3],
+        document_count=row[4],
+    )
+
+
+async def list_page(conn: Conn, *, after: UUID | None, limit: int) -> list[CollectionSummary]:
     """Newest first (UUIDv7 ids sort by creation time); `after` is an exclusive keyset bound."""
     if after is None:
-        cur = await conn.execute(
-            "SELECT id, name, created_at FROM collections ORDER BY id DESC LIMIT %s", (limit,)
-        )
+        cur = await conn.execute(_SUMMARY_SQL + " ORDER BY c.id DESC LIMIT %s", (limit,))
     else:
         cur = await conn.execute(
-            "SELECT id, name, created_at FROM collections WHERE id < %s ORDER BY id DESC LIMIT %s",
-            (after, limit),
+            _SUMMARY_SQL + " WHERE c.id < %s ORDER BY c.id DESC LIMIT %s", (after, limit)
         )
-    return [_to_collection(row) for row in await cur.fetchall()]
+    return [_to_summary(row) for row in await cur.fetchall()]
 
 
 async def get_by_name(conn: Conn, name: str) -> Collection | None:

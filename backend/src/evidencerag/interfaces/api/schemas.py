@@ -37,8 +37,13 @@ class CollectionOut(BaseModel):
     created_at: datetime
 
 
+class CollectionSummaryOut(CollectionOut):
+    document_count: int
+    active_build_id: UUID | None
+
+
 class CollectionListOut(BaseModel):
-    items: list[CollectionOut]
+    items: list[CollectionSummaryOut]
     next_cursor: str | None
 
 
@@ -77,3 +82,15 @@ class IndexBuildOut(BaseModel):
 
 class IndexBuildListOut(BaseModel):
     items: list[IndexBuildOut]
+
+
+class DocumentOut(BaseModel):
+    id: UUID
+    filename: str
+    content_hash: str
+    created_at: datetime
+    char_count: int
+
+
+class DocumentListOut(BaseModel):
+    items: list[DocumentOut]

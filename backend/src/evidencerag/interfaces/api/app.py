@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from starlette.middleware.cors import CORSMiddleware
 
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.llm.cache import CachedLLMClient
@@ -87,6 +88,13 @@ def create_app(
     # Last added is outermost: request IDs and logs cover the size-limit rejections too.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID"],
+        expose_headers=["X-Request-ID"],
+    )
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(collections.router, prefix="/api/v1")
     app.include_router(index_builds.router, prefix="/api/v1")
