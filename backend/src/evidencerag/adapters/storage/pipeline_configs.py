@@ -72,3 +72,14 @@ async def get(conn: Conn, config_id: UUID) -> PipelineConfig | None:
     )
     row = await cur.fetchone()
     return None if row is None else _to_config(row, created=False)
+
+
+async def get_by_hash(conn: Conn, config_hash: str) -> PipelineConfig | None:
+    """The stored config with this hash (the earliest if several names share it)."""
+    cur = await conn.execute(
+        "SELECT id, name, body, config_hash, created_at FROM pipeline_configs"
+        " WHERE config_hash = %s ORDER BY id LIMIT 1",
+        (config_hash,),
+    )
+    row = await cur.fetchone()
+    return None if row is None else _to_config(row, created=False)

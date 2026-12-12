@@ -1,6 +1,8 @@
 """SQL for traces, runs, run items and metric values. Callers own the connection/transaction."""
 
+import math
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
@@ -105,7 +107,7 @@ async def pending_question_ids(conn: Conn, run_id: RunId, *, include_failed: boo
     statuses = ["pending", "failed"] if include_failed else ["pending"]
     cur = await conn.execute(
         "SELECT question_id FROM run_items WHERE run_id = %s AND status = ANY(%s)"
-        " ORDER BY question_id",
+        ' ORDER BY question_id COLLATE "C"',
         (run_id, statuses),
     )
     return [r[0] for r in await cur.fetchall()]
@@ -151,6 +153,8 @@ async def put_metric_value(
     value: float | None,
 ) -> bool:
     """Insert once; returns False if the key already existed (values are pure, ADR-0028 §7)."""
+    if value is not None and not math.isfinite(value):
+        raise ValueError("metric value must be finite or None")
     params_hash = sha256_hex(canonical_json(params))
     cur = await conn.execute(
         "INSERT INTO metric_values (trace_id, metric, metric_version, params_hash, params, value)"
@@ -167,3 +171,81 @@ async def get_metric_values(conn: Conn, trace_id: UUID) -> list[tuple[str, int, 
         (trace_id,),
     )
     return [(r[0], r[1], r[2], r[3]) for r in await cur.fetchall()]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StoredRun:
+    id: RunId
+    build_id: IndexBuildId
+    config_hash: str
+    dataset: str
+    dataset_version: str
+    split: str
+    git_commit: str
+    status: str
+    environment: dict[str, Any]
+
+
+async def get_run(conn: Conn, run_id: UUID) -> StoredRun | None:
+    cur = await conn.execute(
+        "SELECT id, build_id, config_hash, dataset, dataset_version, split, git_commit, status,"
+        " environment FROM runs WHERE id = %s",
+        (run_id,),
+    )
+    r = await cur.fetchone()
+    if r is None:
+        return None
+    return StoredRun(
+        id=RunId(r[0]),
+        build_id=IndexBuildId(r[1]),
+        config_hash=r[2],
+        dataset=r[3],
+        dataset_version=r[4],
+        split=r[5],
+        git_commit=r[6],
+        status=r[7],
+        environment=r[8],
+    )
+
+
+async def set_run_running(conn: Conn, run_id: RunId) -> None:
+    await conn.execute(
+        "UPDATE runs SET status = 'running', finished_at = NULL WHERE id = %s", (run_id,)
+    )
+
+
+async def try_lock_run(conn: Conn, run_id: UUID) -> bool:
+    """Session-level advisory lock: one runner per run; dies with the connection."""
+    cur = await conn.execute(
+        "SELECT pg_try_advisory_lock(hashtextextended(%s, 1))", ("run:" + str(run_id),)
+    )
+    row = await cur.fetchone()
+    return bool(row and row[0])
+
+
+async def unlock_all(conn: Conn) -> None:
+    await conn.execute("SELECT pg_advisory_unlock_all()")
+
+
+async def count_unfinished(conn: Conn, run_id: UUID) -> int:
+    """Items that are not ``done`` (pending or failed)."""
+    cur = await conn.execute(
+        "SELECT count(*) FROM run_items WHERE run_id = %s AND status <> 'done'", (run_id,)
+    )
+    row = await cur.fetchone()
+    return int(row[0]) if row else 0
+
+
+async def done_items(conn: Conn, run_id: UUID) -> list[tuple[str, TraceId]]:
+    """(question_id, trace_id) of finished items in question_id order."""
+    cur = await conn.execute(
+        "SELECT question_id, trace_id FROM run_items"
+        " WHERE run_id = %s AND status = 'done' ORDER BY question_id COLLATE \"C\"",
+        (run_id,),
+    )
+    return [(r[0], TraceId(r[1])) for r in await cur.fetchall()]
+
+
+async def list_run_ids(conn: Conn) -> list[RunId]:
+    cur = await conn.execute("SELECT id FROM runs ORDER BY id")
+    return [RunId(r[0]) for r in await cur.fetchall()]
