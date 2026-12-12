@@ -42,7 +42,11 @@ _RETRIEVER_DEFAULTS: dict[str, dict[str, Any]] = {
     },
 }
 _RETRIEVER_KEYS = frozenset(k for d in _RETRIEVER_DEFAULTS.values() for k in d)
-_KEYS = frozenset({*DEFAULTS, "model", "retriever", *_RETRIEVER_KEYS})
+CHUNKERS = ("fixed", "structure")
+_CHUNKER_KEYS = frozenset({"name", "chunk_tokens", "overlap_tokens"})
+_CHUNKER_DEFAULTS = {"chunk_tokens": 256, "overlap_tokens": 32}
+_MAX_CHUNK_TOKENS = 500  # embedder input limit (services.chunkers.MAX_CHUNK_TOKENS)
+_KEYS = frozenset({*DEFAULTS, "model", "retriever", "chunker", *_RETRIEVER_KEYS})
 
 
 def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
@@ -86,7 +90,30 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("bm25_stopwords must be 'none' or 'english'")
     if "model" in merged and (not isinstance(merged["model"], str) or not merged["model"].strip()):
         raise ValueError("model must be a non-empty string")
+    if "chunker" in merged:
+        merged["chunker"] = _normalize_chunker(merged["chunker"])
     return merged
+
+
+def _normalize_chunker(value: Any) -> dict[str, Any]:
+    """``chunker: {name, chunk_tokens, overlap_tokens}``; token sizes default, nothing else."""
+    if not isinstance(value, dict):
+        raise ValueError("chunker must be a mapping")
+    unknown = sorted(set(value) - _CHUNKER_KEYS)
+    if unknown:
+        raise ValueError(f"unknown chunker keys: {', '.join(unknown)}")
+    if value.get("name") not in CHUNKERS:
+        raise ValueError(f"chunker.name must be one of {', '.join(CHUNKERS)}")
+    out = {**_CHUNKER_DEFAULTS, **value}
+    for key in ("chunk_tokens", "overlap_tokens"):
+        v = out[key]
+        if isinstance(v, bool) or not isinstance(v, int):
+            raise ValueError(f"chunker.{key} must be an integer")
+    if not 1 <= out["chunk_tokens"] <= _MAX_CHUNK_TOKENS:
+        raise ValueError(f"chunker.chunk_tokens must be between 1 and {_MAX_CHUNK_TOKENS}")
+    if not 0 <= out["overlap_tokens"] < out["chunk_tokens"]:
+        raise ValueError("chunker.overlap_tokens must satisfy 0 <= overlap_tokens < chunk_tokens")
+    return out
 
 
 def _finite(v: int | float) -> bool:

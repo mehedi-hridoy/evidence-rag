@@ -4,6 +4,7 @@ from uuid import UUID
 from fastapi import APIRouter, Query, Request
 
 from evidencerag.core.chunking.fixed import FixedChunkerConfig
+from evidencerag.core.chunking.structure import StructureChunkerConfig
 from evidencerag.domain.index_build import IndexBuild
 from evidencerag.interfaces.api.errors import ValidationFailed
 from evidencerag.interfaces.api.schemas import (
@@ -11,7 +12,7 @@ from evidencerag.interfaces.api.schemas import (
     IndexBuildOut,
     StartIndexBuildRequest,
 )
-from evidencerag.services.chunkers import fixed_chunker_spec
+from evidencerag.services.chunkers import chunker_spec
 from evidencerag.services.index_build_jobs import BuildView, IndexBuildJobs
 
 router = APIRouter()
@@ -47,7 +48,8 @@ async def start_index_build(
     settings = request.app.state.settings
     body = body or StartIndexBuildRequest()
     try:
-        config = FixedChunkerConfig(
+        config_cls = StructureChunkerConfig if body.chunker == "structure" else FixedChunkerConfig
+        config = config_cls(
             chunk_tokens=body.chunk_tokens or settings.chunk_tokens,
             overlap_tokens=(
                 body.overlap_tokens
@@ -55,7 +57,7 @@ async def start_index_build(
                 else settings.chunk_overlap_tokens
             ),
         )
-        fixed_chunker_spec(config)  # validates the config
+        chunker_spec(config)  # validates the config
     except ValueError as exc:  # invalid chunker config
         raise ValidationFailed(f"Invalid request: {exc}") from exc
     view = await _jobs(request).start(collection_id, config)

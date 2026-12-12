@@ -166,3 +166,45 @@ def test_invalid_chunk_config_is_422(api: TestClient, body: dict[str, int]) -> N
 
     assert r.status_code == 422
     assert r.json()["error"]["code"] == "validation_error"
+
+
+def _heading_parser(data: bytes) -> Any:
+    from evidencerag.domain.document import ParsedDocument, Section
+
+    text = data.decode("utf-8")
+    cut = text.index("# B")
+    return ParsedDocument(
+        text=text,
+        sections=(
+            Section(heading_path=("A",), start=0, end=cut),
+            Section(heading_path=("B",), start=cut, end=len(text)),
+        ),
+        parser_version="fake-h1",
+    )
+
+
+def test_structure_chunker_build(migrated_db_url: str) -> None:
+    settings = Settings(database_url=migrated_db_url, embedder="fake")
+    with TestClient(create_app(settings, parsers={".md": _heading_parser})) as c:
+        cid = _collection(c)
+        _upload(c, cid, text="# A\none two\n# B\nthree four five")
+        fixed = c.post(f"/api/v1/collections/{cid}/index-builds", json={}).json()
+        _wait(c, fixed["id"])
+        r = c.post(
+            f"/api/v1/collections/{cid}/index-builds",
+            json={"chunker": "structure", "chunk_tokens": 50, "overlap_tokens": 0},
+        )
+        assert r.status_code == 202, r.text
+        body = r.json()
+        assert body["chunker_config"]["name"] == "structure"
+        assert body["chunker_config"]["version"] == "structure-1"
+        assert body["chunker_config"] != fixed["chunker_config"]  # identity differs
+        _wait(c, body["id"])
+        with psycopg.connect(migrated_db_url) as conn:
+            rows = conn.execute(
+                "SELECT heading_path FROM chunks WHERE build_id = %s ORDER BY ord",
+                (body["id"],),
+            ).fetchall()
+        assert [tuple(r[0]) for r in rows] == [("A",), ("B",)]
+        bad = c.post(f"/api/v1/collections/{cid}/index-builds", json={"chunker": "nope"})
+        assert bad.status_code == 422
