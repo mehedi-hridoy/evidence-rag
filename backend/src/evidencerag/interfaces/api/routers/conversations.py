@@ -1,9 +1,10 @@
+from collections.abc import Sequence
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
 
-from evidencerag.domain.conversation import Conversation, Message
+from evidencerag.domain.conversation import Citation, Conversation, Generation, Message
 from evidencerag.interfaces.api.cursor import InvalidCursor, decode_keyset, encode_keyset
 from evidencerag.interfaces.api.errors import ValidationFailed
 from evidencerag.interfaces.api.schemas import (
@@ -11,6 +12,7 @@ from evidencerag.interfaces.api.schemas import (
     ConversationListOut,
     ConversationOut,
     CreateConversationRequest,
+    GenerationListOut,
     GenerationOut,
     MessageListOut,
     MessageOut,
@@ -25,6 +27,13 @@ router = APIRouter()
 MAX_IDEMPOTENCY_KEY_CHARS = 200
 
 
+def _check_key(key: str | None) -> None:
+    if key is not None and (
+        not 1 <= len(key) <= MAX_IDEMPOTENCY_KEY_CHARS or has_control_chars(key)
+    ):
+        raise ValidationFailed("Invalid request: header.Idempotency-Key (invalid_key)")
+
+
 def conversation_out(c: Conversation) -> ConversationOut:
     return ConversationOut(
         id=c.id,
@@ -36,35 +45,36 @@ def conversation_out(c: Conversation) -> ConversationOut:
     )
 
 
+def generation_out(g: Generation, citations: Sequence[Citation]) -> GenerationOut:
+    return GenerationOut(
+        id=g.id,
+        status=g.status.value,
+        text=g.text,
+        finish_reason=g.finish_reason,
+        error=g.error,
+        trace_id=g.trace_id,
+        started_at=g.started_at,
+        finished_at=g.finished_at,
+        citations=[
+            CitationOut(
+                sentence_idx=c.sentence_idx,
+                sentence_start=c.sentence_start,
+                sentence_end=c.sentence_end,
+                marker=c.marker,
+                chunk_id=c.chunk_id,
+                document_id=c.document_id,
+                filename=c.filename,
+                start_char=c.start_char,
+                end_char=c.end_char,
+                verdict=c.verdict,
+            )
+            for c in citations
+        ],
+    )
+
+
 def message_out(m: Message) -> MessageOut:
-    generation = None
-    if m.generation is not None:
-        g = m.generation
-        generation = GenerationOut(
-            id=g.id,
-            status=g.status.value,
-            text=g.text,
-            finish_reason=g.finish_reason,
-            error=g.error,
-            trace_id=g.trace_id,
-            started_at=g.started_at,
-            finished_at=g.finished_at,
-            citations=[
-                CitationOut(
-                    sentence_idx=c.sentence_idx,
-                    sentence_start=c.sentence_start,
-                    sentence_end=c.sentence_end,
-                    marker=c.marker,
-                    chunk_id=c.chunk_id,
-                    document_id=c.document_id,
-                    filename=c.filename,
-                    start_char=c.start_char,
-                    end_char=c.end_char,
-                    verdict=c.verdict,
-                )
-                for c in m.citations
-            ],
-        )
+    generation = None if m.generation is None else generation_out(m.generation, m.citations)
     return MessageOut(
         id=m.id,
         seq=m.seq,
@@ -72,6 +82,7 @@ def message_out(m: Message) -> MessageOut:
         content=m.content,
         created_at=m.created_at,
         generation=generation,
+        generation_count=m.generation_count,
     )
 
 
@@ -135,11 +146,7 @@ async def send_message(
     request: Request,
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> SendMessageOut:
-    if idempotency_key is not None and (
-        not 1 <= len(idempotency_key) <= MAX_IDEMPOTENCY_KEY_CHARS
-        or has_control_chars(idempotency_key)
-    ):
-        raise ValidationFailed("Invalid request: header.Idempotency-Key (invalid_key)")
+    _check_key(idempotency_key)
     state = request.app.state
     result = await service.send_message(
         state.pool,
@@ -157,3 +164,34 @@ async def send_message(
         generation_id=result.generation_id,
         events_url=f"/api/v1/generations/{result.generation_id}/events",
     )
+
+
+@router.post("/messages/{assistant_message_id}/regenerate", status_code=202)
+async def regenerate_message(
+    assistant_message_id: UUID,
+    request: Request,
+    idempotency_key: Annotated[str | None, Header()] = None,
+) -> SendMessageOut:
+    _check_key(idempotency_key)
+    state = request.app.state
+    result = await service.regenerate_message(
+        state.pool,
+        state.registry,
+        state.engine_deps,
+        state.settings,
+        state.chat_setup,
+        assistant_message_id,
+        idempotency_key,
+    )
+    return SendMessageOut(
+        user_message=message_out(result.user_message),
+        assistant_message_id=result.assistant_message_id,
+        generation_id=result.generation_id,
+        events_url=f"/api/v1/generations/{result.generation_id}/events",
+    )
+
+
+@router.get("/messages/{message_id}/generations")
+async def list_generations(message_id: UUID, request: Request) -> GenerationListOut:
+    items = await service.list_generations(request.app.state.pool, message_id)
+    return GenerationListOut(items=[generation_out(g, c) for g, c in items])

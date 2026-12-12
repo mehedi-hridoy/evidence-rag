@@ -159,6 +159,11 @@ class MessageOut(BaseModel):
     content: str | None
     created_at: datetime
     generation: GenerationOut | None
+    generation_count: int = 0
+
+
+class GenerationListOut(BaseModel):
+    items: list[GenerationOut]
 
 
 class MessageListOut(BaseModel):

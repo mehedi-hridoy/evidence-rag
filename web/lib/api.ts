@@ -173,6 +173,7 @@ export interface ApiMessage {
   content: string | null;
   created_at: string;
   generation: ApiGeneration | null;
+  generation_count?: number;
 }
 export interface MessagePage {
   items: ApiMessage[];
@@ -215,6 +216,14 @@ export const sendMessage = (conversationId: string, content: string, idempotency
       "Idempotency-Key": idempotencyKey,
     },
   });
+export const regenerateMessage = (assistantMessageId: string, idempotencyKey: string) =>
+  request<SentMessage>(`/messages/${assistantMessageId}/regenerate`, {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+  });
+/** Every generation of an assistant message, newest first. */
+export const listGenerations = async (messageId: string): Promise<ApiGeneration[]> =>
+  (await request<{ items: ApiGeneration[] }>(`/messages/${messageId}/generations`)).items;
 export const cancelGeneration = (generationId: string) =>
   request<{ generation_id: string; status: string }>(`/generations/${generationId}/cancel`, {
     method: "POST",
