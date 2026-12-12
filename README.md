@@ -135,11 +135,11 @@ The full requirements are in [docs/PRD.md](docs/PRD.md).
 CLI (from `backend/`, see `uv run evidencerag --help`):
 
 ```bash
-uv run evidencerag ingest ...                    # load a folder into a collection
+uv run evidencerag ingest <folder> --collection <name>      # load a folder of .md files
 uv run evidencerag build --collection <name>     # immutable index build
 uv run evidencerag config show <config.yml>      # validate a pipeline config and print its hash
 uv run evidencerag run --golden golden/<corpus>/v1.jsonl --config <config.yml> --build <id>
-uv run evidencerag metrics ...                   # metrics for a run
+uv run evidencerag metrics <run-id> --golden golden/<corpus>/v1.jsonl
 ```
 
 Runs default to the dev split; the test split needs `--allow-test` and is for milestone gates.
