@@ -37,7 +37,7 @@ services:
 
   caddy:
     profiles: ["prod"]
-    image: caddy:2
+    image: caddy:2.10-alpine
     restart: unless-stopped
     depends_on:
       - api

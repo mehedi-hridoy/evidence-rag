@@ -4,8 +4,6 @@
 }
 
 {$DOMAIN} {
-	encode zstd gzip
-
 	header {
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
@@ -28,6 +26,8 @@
 	}
 
 	handle {
+		# Compression only for the web app; never on /api (it would buffer SSE, ADR-0037).
+		encode zstd gzip
 		reverse_proxy web:3000
 	}
 }
