@@ -81,6 +81,21 @@ def test_preamble_not_merged_with_first_heading() -> None:
     assert len(run(text, secs, 10)) == 2
 
 
+def test_parent_intro_merges_with_descendants() -> None:
+    # A (1), A>B (1), A>B>C (1), budget 5 -> one chunk under A; budget 2 -> [A, A>B] [A>B>C]
+    text, secs = build([(("A",), 1), (("A", "B"), 1), (("A", "B", "C"), 1)])
+    chunks = run(text, secs, 5)
+    assert [(c.heading_path, c.token_count) for c in chunks] == [(("A",), 3)]
+    chunks = run(text, secs, 2)
+    assert [c.token_count for c in chunks] == [2, 1]
+    assert chunks[1].heading_path == ("A", "B", "C")
+
+
+def test_descendants_do_not_cross_top_level() -> None:
+    text, secs = build([(("A",), 1), (("A", "B"), 1), (("B",), 1), (("B", "x"), 1)])
+    assert [c.heading_path for c in run(text, secs, 10)] == [("A",), ("B",)]
+
+
 def test_different_parents_do_not_merge() -> None:
     text, secs = build([(("A", "x"), 1), (("A", "y", "z"), 1)])
     assert len(run(text, secs, 10)) == 2

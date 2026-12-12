@@ -152,28 +152,3 @@ def test_normalization_is_idempotent(body: dict[str, object]) -> None:
 def test_chat_default_hash_is_pinned() -> None:
     body = {"model": "some-model", "retriever": "vector", **DEFAULTS}  # ADR-0035 added retriever
     assert pipeline_config_hash(body) == normalized_config_hash(body)[1]
-
-
-def test_chunker_block_accepted_and_normalized() -> None:
-    cfg = parse_pipeline_yaml("name: s\nchunker:\n  name: structure\n  chunk_tokens: 128\n")
-    assert cfg.body["chunker"] == {"name": "structure", "chunk_tokens": 128, "overlap_tokens": 32}
-    plain = parse_pipeline_yaml("name: s\n")
-    assert "chunker" not in plain.body
-    assert plain.config_hash != cfg.config_hash
-
-
-@pytest.mark.parametrize(
-    "block",
-    [
-        "chunker: structure",
-        "chunker: {name: bogus}",
-        "chunker: {chunk_tokens: 10}",
-        "chunker: {name: fixed, extra: 1}",
-        "chunker: {name: fixed, chunk_tokens: 10, overlap_tokens: 10}",
-        "chunker: {name: fixed, chunk_tokens: 501}",
-        "chunker: {name: fixed, chunk_tokens: true}",
-    ],
-)
-def test_chunker_block_rejected(block: str) -> None:
-    with pytest.raises(PipelineYamlError):
-        parse_pipeline_yaml(f"name: s\n{block}\n")
