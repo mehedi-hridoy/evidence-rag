@@ -80,11 +80,11 @@ def test_body_overrides_chunk_config(api: TestClient) -> None:
     _upload(api, cid)
 
     r = api.post(
-        f"/api/v1/collections/{cid}/index-builds", json={"chunk_tokens": 4, "overlap_tokens": 0}
+        f"/api/v1/collections/{cid}/index-builds", json={"chunk_tokens": 32, "overlap_tokens": 0}
     )
 
     assert r.status_code == 202
-    assert r.json()["chunker_config"]["chunk_tokens"] == 4
+    assert r.json()["chunker_config"]["chunk_tokens"] == 32
     assert r.json()["chunker_config"]["overlap_tokens"] == 0
     _wait(api, r.json()["id"])
 
@@ -156,7 +156,14 @@ def test_unknown_collection_and_build_are_404(api: TestClient) -> None:
 
 
 @pytest.mark.parametrize(
-    "body", [{"chunk_tokens": 501}, {"chunk_tokens": 0}, {"chunk_tokens": 4, "overlap_tokens": 4}]
+    "body",
+    [
+        {"chunk_tokens": 501},
+        {"chunk_tokens": 0},
+        {"chunk_tokens": 1},
+        {"chunk_tokens": 31},
+        {"chunk_tokens": 40, "overlap_tokens": 40},
+    ],
 )
 def test_invalid_chunk_config_is_422(api: TestClient, body: dict[str, int]) -> None:
     cid = _collection(api)

@@ -5,7 +5,8 @@ Single process only (ADR-0031 §9). Only a generation's own task appends to its 
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from typing import Literal
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from evidencerag.core.events import (
     VerificationCompleted,
 )
 from evidencerag.domain.conversation import Citation, Generation, GenerationStatus
+from evidencerag.services.errors import Busy
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +99,25 @@ class GenerationRegistry:
     def __init__(self, *, cancel_wait_s: float = 5.0) -> None:
         self._live: dict[UUID, LiveGeneration] = {}
         self._cancel_wait_s = cancel_wait_s
+        self._slots = 0  # reserved + running generations (the global cap)
+
+    @property
+    def slots_in_use(self) -> int:
+        return self._slots
+
+    def reserve(self, limit: int) -> bool:
+        """Take a slot synchronously (no await: race-free on the loop). False: at the cap.
+
+        A reservation is consumed by ``start`` (released when the task ends, on any path) or
+        given back with ``release``.
+        """
+        if self._slots >= limit:
+            return False
+        self._slots += 1
+        return True
+
+    def release(self) -> None:
+        self._slots = max(0, self._slots - 1)
 
     def is_live(self, generation_id: UUID) -> bool:
         return generation_id in self._live
@@ -115,6 +136,7 @@ class GenerationRegistry:
     def _finished(self, live: LiveGeneration) -> None:
         live.close()
         self._live.pop(live.id, None)
+        self.release()  # completed, failed, cancelled, crashed or cancelled-before-start
 
     async def _run(
         self, live: LiveGeneration, coro_factory: Callable[[LiveGeneration], Awaitable[None]]
@@ -163,6 +185,31 @@ class GenerationRegistry:
             tasks.append(live.task)
         if tasks:
             await asyncio.wait(tasks, timeout=grace_s)
+
+
+class Slot:
+    def __init__(self) -> None:
+        self.handed_over = False
+
+    def started(self) -> None:
+        self.handed_over = True
+
+
+@contextmanager
+def generation_slot(registry: GenerationRegistry, limit: int) -> Iterator[Slot]:
+    """Reserve a global generation slot for starting a generation (send and regenerate).
+
+    Raises ``Busy`` at the cap. Call ``slot.started()`` right after ``registry.start`` (the
+    registry then owns the slot until the task ends); any other exit gives the slot back.
+    """
+    if not registry.reserve(limit):
+        raise Busy("The server is generating too many answers right now; retry shortly")
+    slot = Slot()
+    try:
+        yield slot
+    finally:
+        if not slot.handed_over:
+            registry.release()
 
 
 def terminal_event(generation: Generation, citations: list[Citation]) -> Event | None:

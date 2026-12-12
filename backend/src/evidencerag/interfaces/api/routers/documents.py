@@ -9,13 +9,15 @@ from evidencerag.services import documents as documents_service
 
 router = APIRouter()
 
+MAX_OFFSET = 2**31 - 1
+
 
 @router.get("/documents/{document_id}/passages")
 async def get_passage(
     document_id: UUID,
     request: Request,
-    start: Annotated[int, Query(ge=0)],
-    end: Annotated[int, Query(ge=0)],
+    start: Annotated[int, Query(ge=0, le=MAX_OFFSET)],
+    end: Annotated[int, Query(ge=0, le=MAX_OFFSET)],
     context: Annotated[int, Query(ge=0, le=2000)] = 200,
 ) -> PassageOut:
     if end < start:

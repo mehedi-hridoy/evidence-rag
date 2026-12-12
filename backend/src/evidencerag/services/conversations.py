@@ -66,6 +66,7 @@ from evidencerag.services.generations import (
     GenerationRegistry,
     LiveGeneration,
     failure_info,
+    generation_slot,
 )
 from evidencerag.settings import Settings
 
@@ -179,6 +180,26 @@ def validate_content(content: str, max_chars: int) -> None:
 
 
 async def send_message(
+    pool: Pool,
+    registry: GenerationRegistry,
+    deps: EngineDeps,
+    settings: Settings,
+    setup: ChatSetup,
+    conversation_id: UUID,
+    content: str,
+    idempotency_key: str | None,
+) -> SendResult:
+    """Cap-checked send: 503 ``busy`` over ``max_concurrent_generations``."""
+    with generation_slot(registry, settings.max_concurrent_generations) as slot:
+        result = await _send_message(
+            pool, registry, deps, settings, setup, conversation_id, content, idempotency_key
+        )
+        if not result.replayed:
+            slot.started()  # registry.start ran; the registry frees the slot when the task ends
+        return result
+
+
+async def _send_message(
     pool: Pool,
     registry: GenerationRegistry,
     deps: EngineDeps,
