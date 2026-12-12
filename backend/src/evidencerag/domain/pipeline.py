@@ -42,8 +42,8 @@ _RETRIEVER_DEFAULTS: dict[str, dict[str, Any]] = {
     },
 }
 _RETRIEVER_KEYS = frozenset(k for d in _RETRIEVER_DEFAULTS.values() for k in d)
-RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"  # ADR-0038
-_RERANK_DEFAULTS: dict[str, Any] = {"enabled": False, "top_n": 20, "model": RERANKER_MODEL}
+RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"  # ADR-0038: pinned, not configurable
+_RERANK_DEFAULTS: dict[str, Any] = {"enabled": False, "top_n": 20}
 _KEYS = frozenset({*DEFAULTS, "model", "retriever", "rerank", *_RETRIEVER_KEYS})
 
 
@@ -106,8 +106,6 @@ def _normalize_rerank(value: Any) -> dict[str, Any]:
     top_n = out["top_n"]
     if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n < 1:
         raise ValueError("rerank.top_n must be an integer >= 1")
-    if not isinstance(out["model"], str) or not out["model"].strip():
-        raise ValueError("rerank.model must be a non-empty string")
     return out
 
 
@@ -128,7 +126,6 @@ def normalized_config_hash(body: dict[str, Any]) -> tuple[dict[str, Any], str]:
 class RerankConfig:
     enabled: bool
     top_n: int
-    model: str
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -177,7 +174,6 @@ class RetrievalConfig:
             out["rerank"] = {
                 "enabled": self.rerank.enabled,
                 "top_n": self.rerank.top_n,
-                "model": self.rerank.model,
             }
         return out
 

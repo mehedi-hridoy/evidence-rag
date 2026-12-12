@@ -10,7 +10,6 @@ from evidencerag.adapters.rerankers.factory import make_reranker
 from evidencerag.adapters.rerankers.fake import FakeReranker
 from evidencerag.domain.ids import ChunkId, DocumentId, IndexBuildId
 from evidencerag.domain.pipeline import (
-    RERANKER_MODEL,
     RerankConfig,
     RetrievalConfig,
     normalize_pipeline_config,
@@ -39,7 +38,7 @@ def chunk(i: int, text: str) -> ContextChunk:
 
 
 CHUNKS = [chunk(i, t) for i, t in enumerate(TEXTS, start=1)]
-CFG = RerankConfig(enabled=True, top_n=2, model=RERANKER_MODEL)
+CFG = RerankConfig(enabled=True, top_n=2)
 
 
 def test_fake_reorders_and_respects_top_n() -> None:
@@ -80,7 +79,7 @@ def test_trace_stage_round_trips_and_is_the_final_ranking() -> None:
         origin="chat", build_id=IndexBuildId(UUID(int=9)), config_hash="h", query="q", rerank=stage
     )
     doc = t.to_json()
-    assert set(doc["stages"]["rerank"]) == {"model", "inputs", "hits", "ms"}
+    assert set(doc["stages"]["reranked"]) == {"model", "inputs", "hits", "ms"}
     assert Trace.from_json(doc) == t
     assert t.ranked_hits() == stage.hits
     other = Trace(
@@ -100,9 +99,9 @@ def _run() -> tuple[list[ContextChunk], RerankStage]:
 def test_config_defaults_round_trip_and_absent_by_default() -> None:
     assert "rerank" not in normalize_pipeline_config({})
     body = normalize_pipeline_config({"rerank": {"enabled": True}})
-    assert body["rerank"] == {"enabled": True, "top_n": 20, "model": RERANKER_MODEL}
+    assert body["rerank"] == {"enabled": True, "top_n": 20}
     cfg = RetrievalConfig.from_normalized(body)
-    assert cfg.rerank == RerankConfig(enabled=True, top_n=20, model=RERANKER_MODEL)
+    assert cfg.rerank == RerankConfig(enabled=True, top_n=20)
     assert cfg.to_body()["rerank"] == body["rerank"]
 
 
@@ -113,8 +112,8 @@ def test_config_defaults_round_trip_and_absent_by_default() -> None:
         {"enabled": "true"},
         {"top_n": 0},
         {"top_n": True},
-        {"model": " "},
         {"nope": 1},
+        {"model": "x"},
     ],
 )
 def test_config_rejected(rerank: object) -> None:

@@ -1,6 +1,6 @@
 """Trace: what the engine did for one question (PRD §6, ADR-0028).
 
-Stages: ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``rerank`` (RET-4), ``context``, and
+Stages: ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``reranked`` (RET-4), ``context``, and
 for chat ``generate``.
 An absent stage means it did not run.
 Unknown optional keys inside a known stage are ignored on read (ADR-0028 §2).
@@ -170,7 +170,7 @@ class Trace:
         if self.fused is not None:
             stages["fused"] = _ranking_json(self.fused)
         if self.rerank is not None:
-            stages["rerank"] = {
+            stages["reranked"] = {
                 **_ranking_json(self.rerank),
                 "model": self.rerank.model,
                 "inputs": _hits_json(self.rerank.inputs),
@@ -252,8 +252,8 @@ class Trace:
                 hits=b.hits, ms=b.ms, tokenizer_version=int(stages["bm25"]["tokenizer_version"])
             )
         rerank = None
-        if "rerank" in stages:
-            r = stages["rerank"]
+        if "reranked" in stages:
+            r = stages["reranked"]
             rerank = RerankStage(
                 model=r["model"],
                 inputs=_hits_from_json(r["inputs"]),
