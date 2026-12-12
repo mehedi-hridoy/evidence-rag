@@ -32,3 +32,40 @@ rebuild web after changing it).
   The model downloads on first use.
 - LLM: in `backend/.env` set `EVIDENCERAG_LLM_PROVIDER=openai`, `EVIDENCERAG_LLM_API_KEY=...`,
   and optionally `EVIDENCERAG_LLM_BASE_URL` / `EVIDENCERAG_LLM_MODEL`.
+
+## Production (public instance)
+
+Requires Docker Compose v2.24.4 or newer (the prod override uses `!reset`/`!override`); check with `docker compose version`.
+
+Caddy terminates TLS (automatic Let's Encrypt) and is the only service publishing ports
+(80/443). `/api/*` goes to api:8000 (response buffering off for SSE), everything else to
+web:3000, on one origin. api, web and db publish no host ports. The `app` profile is
+unchanged. See ADR-0037.
+
+1. VPS with Docker and the compose plugin; clone the repo.
+2. DNS: an A record (and AAAA if IPv6) for `$DOMAIN` pointing at the VPS. It must resolve
+   before first start or the certificate request fails.
+3. Firewall: allow inbound 22 (ssh), 80 and 443 (tcp, and 443/udp for HTTP/3) only.
+   Note Docker-published ports bypass ufw; only Caddy publishes any, which keeps this safe.
+4. `cp .env.prod.example .env.prod` and set `DOMAIN`, `ACME_EMAIL`, `POSTGRES_PASSWORD`,
+   `EVIDENCERAG_ACCESS_KEYS` and the LLM variables.
+5. Start (`NEXT_PUBLIC_API_BASE` is set to `https://$DOMAIN` by the override and baked in at
+   build time):
+
+       alias dcp='docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml --profile prod'
+       dcp up -d --build
+
+   Check: `curl https://$DOMAIN/api/v1/health`.
+
+Real embedder (e5): set `WITH_MODEL=true` and `EVIDENCERAG_EMBEDDER=e5` in `.env.prod`, then
+`dcp build api && dcp up -d`. The image is large; the model downloads on first use into the
+`hfcache` volume.
+
+Backups (host cron, daily 03:15, keep 14 days):
+
+    15 3 * * * cd /opt/evidence-rag && docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml exec -T db pg_dump -U evidencerag evidencerag | gzip > /var/backups/evidencerag-$(date +\%F).sql.gz && find /var/backups -name 'evidencerag-*.sql.gz' -mtime +14 -delete
+
+Updating: `git pull && dcp up -d --build` (migrations run on api start; Caddy keeps its
+certificates in the `caddy_data` volume).
+
+Logs: `dcp logs -f --tail=100 api` (also `web`, `caddy`, `db`).

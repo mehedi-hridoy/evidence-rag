@@ -1,0 +1,33 @@
+# Production reverse proxy (ADR-0037). Single origin: /api/* -> api, rest -> web.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		# Next.js needs inline scripts/styles; everything else is same-origin only.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+		-Server
+	}
+
+	# Upload cap = api max_request_bytes (16 MiB) plus multipart overhead headroom.
+	request_body {
+		max_size 17MB
+	}
+
+	handle /api/* {
+		# No buffering: SSE tokens must reach the browser immediately.
+		reverse_proxy api:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		# Compression only for the web app; never on /api (it would buffer SSE, ADR-0037).
+		encode zstd gzip
+		reverse_proxy web:3000
+	}
+}
