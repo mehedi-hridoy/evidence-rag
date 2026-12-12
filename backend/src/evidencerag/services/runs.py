@@ -20,6 +20,7 @@ from psycopg.rows import TupleRow
 
 from evidencerag.adapters.golden import GoldenSet
 from evidencerag.adapters.storage import build_content, pipeline_configs
+from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage import index_builds as builds_repo
 from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
@@ -31,7 +32,8 @@ from evidencerag.domain.ids import IndexBuildId, QuestionId, RunId
 from evidencerag.domain.index_build import BuildStatus, IndexBuild
 from evidencerag.domain.pipeline import RetrievalConfig, normalized_config_hash
 from evidencerag.domain.question import Question
-from evidencerag.domain.trace import ContextStage, Trace
+from evidencerag.domain.retrieval import Reranker
+from evidencerag.domain.trace import ContextStage, RerankStage, Trace
 from evidencerag.services.errors import (
     BuildNotFound,
     BuildNotReady,
@@ -41,6 +43,7 @@ from evidencerag.services.errors import (
     RunNotFound,
 )
 from evidencerag.services.lexical_index import LexicalIndexCache
+from evidencerag.services.rerank import rerank_chunks
 from evidencerag.services.retrieval import retrieve
 
 logger = logging.getLogger(__name__)
@@ -147,6 +150,7 @@ async def execute_run(
     build_id: UUID | None = None,
     split: Split | None = None,
     lexical: LexicalIndexCache | None = None,
+    reranker: Reranker | None = None,
 ) -> RunOutcome:
     """Process the pending (and with ``retry_failed`` the failed) items of a run.
 
@@ -157,6 +161,8 @@ async def execute_run(
     """
     parsed = parse_retrieval_config(config_body)
     config, config_hash = parsed.retrieval, parsed.config_hash
+    if config.rerank is not None and config.rerank.enabled and reranker is None:
+        raise ValueError("config enables rerank but no reranker was given")
     # One dedicated connection: the advisory lock is per session, so it dies with it.
     async with pool.connection() as conn:
         await conn.set_autocommit(True)
@@ -173,6 +179,7 @@ async def execute_run(
                 build_id,
                 split,
                 lexical or LexicalIndexCache(),
+                reranker,
             )
         finally:
             try:
@@ -194,6 +201,7 @@ async def _execute(
     build_id: UUID | None,
     split: Split | None,
     lexical: LexicalIndexCache,
+    reranker: Reranker | None,
 ) -> RunOutcome:
     run = await repo.get_run(conn, run_id)
     if run is None:
@@ -246,6 +254,7 @@ async def _execute(
                 by_id[QuestionId(question_id)],
                 embedder,
                 lexical,
+                reranker,
             )
             await repo.complete_item(conn, run.id, question_id, trace)
             done += 1
@@ -274,12 +283,21 @@ async def _answer(
     question: Question,
     embedder: Embedder,
     lexical: LexicalIndexCache,
+    reranker: Reranker | None,
 ) -> Trace:
     retrieved = await retrieve(
         conn, build=build, query=question.text, config=config, embedder=embedder, lexical=lexical
     )
     spans = await build_content.chunk_spans(conn, [h.chunk_id for h in retrieved.hits])
     ranked = [spans[h.chunk_id] for h in retrieved.hits]
+    rerank_stage: RerankStage | None = None
+    rr = config.rerank
+    if rr is not None and rr.enabled:
+        assert reranker is not None  # checked in execute_run
+        # Same text source as the chat engine (chunks_repo.load_context), so runs measure it.
+        texts = await chunks_repo.load_context(conn, retrieved.hits)
+        reranked, rerank_stage = await rerank_chunks(reranker, question.text, texts, rr)
+        ranked = [spans[c.chunk_id] for c in reranked]
     selected = select_within_budget(ranked, config.budget_tokens)
     return Trace(
         origin="eval",
@@ -289,6 +307,7 @@ async def _answer(
         vector=retrieved.vector,
         bm25=retrieved.bm25,
         fused=retrieved.fused,
+        rerank=rerank_stage,
         context=ContextStage(
             chunks=tuple(c.id for c in selected),
             history_turns=0,

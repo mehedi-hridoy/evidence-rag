@@ -24,18 +24,20 @@ from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.conversation import Turn
 from evidencerag.domain.index_build import IndexBuild
 from evidencerag.domain.pipeline import ChatConfig
-from evidencerag.domain.retrieval import ContextChunk
+from evidencerag.domain.retrieval import ContextChunk, Reranker
 from evidencerag.domain.trace import (
     Bm25Stage,
     ContextStage,
     GenerateStage,
     Origin,
     RankingStage,
+    RerankStage,
     RewriteStage,
     Trace,
 )
 from evidencerag.services.errors import EngineError
 from evidencerag.services.lexical_index import LexicalIndexCache
+from evidencerag.services.rerank import rerank_chunks
 from evidencerag.services.retrieval import retrieve
 
 logger = logging.getLogger(__name__)
@@ -49,6 +51,7 @@ class EngineDeps:
     llm_provider: str = "fake"
     rewrite_timeout_s: float = 10.0
     lexical: LexicalIndexCache = field(default_factory=LexicalIndexCache)
+    reranker: Reranker | None = None  # required only by configs with rerank.enabled
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -69,6 +72,7 @@ class Prepared:
     fused: RankingStage | None
     rewrite: RewriteStage | None  # None: rewrite disabled
     rewrite_call: RewriteCall | None  # the LLM call to record in llm_calls (ADR-015)
+    rerank: RerankStage | None
     retrieval_ms: float  # retrieval plus loading the chunk texts
     context: ContextStage
     chunks: tuple[ContextChunk, ...]
@@ -183,6 +187,13 @@ async def answer_question(
             ranked = await chunks_repo.load_context(conn, retrieved.hits)
         except LookupError as exc:
             raise EngineError(str(exc)) from exc
+    rerank_stage: RerankStage | None = None
+    rr = config.retrieval.rerank
+    if rr is not None and rr.enabled:
+        if deps.reranker is None:
+            raise EngineError("rerank is enabled but no reranker is configured")
+        # Rerank with the query retrieval used (the rewritten one on follow-ups, CHAT-2).
+        ranked, rerank_stage = await rerank_chunks(deps.reranker, query, ranked, rr)
     retrieval_ms = _ms(t0)
 
     selected = tuple(select_within_budget(ranked, config.budget_tokens))
@@ -193,6 +204,7 @@ async def answer_question(
         fused=retrieved.fused,
         rewrite=rewrite,
         rewrite_call=rewrite_call,
+        rerank=rerank_stage,
         retrieval_ms=retrieval_ms,
         context=ContextStage(
             chunks=tuple(c.chunk_id for c in selected),
@@ -316,6 +328,7 @@ def build_trace(
         vector=None if prepared is None else prepared.vector,
         bm25=None if prepared is None else prepared.bm25,
         fused=None if prepared is None else prepared.fused,
+        rerank=None if prepared is None else prepared.rerank,
         context=None if prepared is None else prepared.context,
         generate=generate,
     )

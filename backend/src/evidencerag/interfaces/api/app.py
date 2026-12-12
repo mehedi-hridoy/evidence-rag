@@ -11,12 +11,14 @@ from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.llm.cache import CachedLLMClient
 from evidencerag.adapters.llm.fake import FakeLLMClient
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
+from evidencerag.adapters.rerankers.factory import make_reranker
 from evidencerag.adapters.storage.db import create_pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.llm import LLMClient
 from evidencerag.core.rate_limit import Rate
 from evidencerag.domain.document import Parser
+from evidencerag.domain.retrieval import Reranker
 from evidencerag.interfaces import parsers as parser_registry
 from evidencerag.interfaces.api.access import MIN_KEY_LEN, AccessControlMiddleware, parse_keys
 from evidencerag.interfaces.api.errors import register_error_handlers
@@ -68,6 +70,11 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         embedder, tokenizer = make_embedder_pair(settings.embedder)  # may raise: before the pool
         embedder = query_embedder or embedder  # ONE instance: no second model load
+        reranker: Reranker | None = None
+        try:
+            reranker = make_reranker(settings.reranker)  # model loads lazily on first use
+        except RuntimeError:  # no `model` extra: only configs with rerank.enabled fail (clearly)
+            logger.warning("reranker unavailable; rerank.enabled configs will fail")
         pool = create_pool(settings.database_url, settings.db_pool_max)
         await pool.open(wait=False)
         app.state.pool = pool
@@ -115,6 +122,7 @@ def create_app(
                 llm_provider=settings.llm_provider,
                 rewrite_timeout_s=settings.rewrite_timeout_s,
                 lexical=LexicalIndexCache(),
+                reranker=reranker,
             )
             chat_setup = ChatSetup(pool, settings)
             app.state.chat_setup = chat_setup
