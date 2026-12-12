@@ -10,8 +10,7 @@ from evidencerag.domain.pipeline import RERANKER_MODEL
 from evidencerag.domain.retrieval import ContextChunk, Hit
 
 MODEL_ID = RERANKER_MODEL
-# TODO(ADR-0038): pin the HF commit hash of MODEL_ID; None loads the latest (not reproducible).
-REVISION: str | None = None
+REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"  # ADR-0038; scores are raw logits
 
 
 class CrossEncoderReranker:

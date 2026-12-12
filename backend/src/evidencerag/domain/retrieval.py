@@ -37,7 +37,8 @@ class Reranker(Protocol):
     """Re-scores retrieved chunks against the query (RET-4).
 
     Takes ``ContextChunk``s because a cross-encoder needs the text, which ``Hit`` lacks. Returns
-    at most ``top_n`` hits, best first, ranks 1..n, scores from the reranker. Every returned
+    at most ``top_n`` hits, best first, ranks 1..n, scores from the reranker (raw
+    logits for the cross-encoder: any real number, not 0..1). Every returned
     chunk comes from the input. Ties keep input order (determinism).
     """
 

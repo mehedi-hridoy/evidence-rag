@@ -42,7 +42,7 @@ _RETRIEVER_DEFAULTS: dict[str, dict[str, Any]] = {
     },
 }
 _RETRIEVER_KEYS = frozenset(k for d in _RETRIEVER_DEFAULTS.values() for k in d)
-RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"  # ADR-0038
+RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"  # ADR-0038
 _RERANK_DEFAULTS: dict[str, Any] = {"enabled": False, "top_n": 20, "model": RERANKER_MODEL}
 _KEYS = frozenset({*DEFAULTS, "model", "retriever", "rerank", *_RETRIEVER_KEYS})
 
