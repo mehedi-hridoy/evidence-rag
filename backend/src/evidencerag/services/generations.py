@@ -188,27 +188,42 @@ class GenerationRegistry:
 
 
 class Slot:
-    def __init__(self) -> None:
+    """A lazily taken global generation slot (see ``generation_slot``)."""
+
+    def __init__(self, registry: GenerationRegistry, limit: int) -> None:
+        self._registry = registry
+        self._limit = limit
+        self.reserved = False
         self.handed_over = False
 
+    def reserve(self) -> None:
+        """Take the slot. Call it only once this request will really start a generation:
+        after the per-conversation lock and the idempotent-replay check, so requests that end
+        in 409 or a replay never hold a slot. Synchronous, so race-free on the event loop.
+        Raises ``Busy`` at the cap."""
+        if self.reserved:
+            return
+        if not self._registry.reserve(self._limit):
+            raise Busy("The server is generating too many answers right now; retry shortly")
+        self.reserved = True
+
     def started(self) -> None:
+        """``registry.start`` ran: the registry now owns the slot until the task ends."""
         self.handed_over = True
 
 
 @contextmanager
 def generation_slot(registry: GenerationRegistry, limit: int) -> Iterator[Slot]:
-    """Reserve a global generation slot for starting a generation (send and regenerate).
+    """Scope for starting a generation (send and regenerate) under the global cap.
 
-    Raises ``Busy`` at the cap. Call ``slot.started()`` right after ``registry.start`` (the
-    registry then owns the slot until the task ends); any other exit gives the slot back.
+    Call ``slot.reserve()`` at the point the request commits to starting a generation and
+    ``slot.started()`` right after ``registry.start``. Any other exit gives a taken slot back.
     """
-    if not registry.reserve(limit):
-        raise Busy("The server is generating too many answers right now; retry shortly")
-    slot = Slot()
+    slot = Slot(registry, limit)
     try:
         yield slot
     finally:
-        if not slot.handed_over:
+        if slot.reserved and not slot.handed_over:
             registry.release()
 
 

@@ -65,6 +65,7 @@ from evidencerag.services.generations import (
     FAILURE_MESSAGES,
     GenerationRegistry,
     LiveGeneration,
+    Slot,
     failure_info,
     generation_slot,
 )
@@ -191,12 +192,9 @@ async def send_message(
 ) -> SendResult:
     """Cap-checked send: 503 ``busy`` over ``max_concurrent_generations``."""
     with generation_slot(registry, settings.max_concurrent_generations) as slot:
-        result = await _send_message(
-            pool, registry, deps, settings, setup, conversation_id, content, idempotency_key
+        return await _send_message(
+            pool, registry, deps, settings, setup, conversation_id, content, idempotency_key, slot
         )
-        if not result.replayed:
-            slot.started()  # registry.start ran; the registry frees the slot when the task ends
-        return result
 
 
 async def _send_message(
@@ -208,6 +206,7 @@ async def _send_message(
     conversation_id: UUID,
     content: str,
     idempotency_key: str | None,
+    slot: Slot,
 ) -> SendResult:
     """T1: one transaction; the task starts only after it commits."""
     await setup.ensure()  # the startup sweep must have run before any generation starts
@@ -235,6 +234,9 @@ async def _send_message(
             build = await builds_repo.get_active(conn, conversation.collection_id)
             if build is None:
                 raise CollectionNotIndexed("The collection has no active index build")
+            # Holding the conversation lock, past the replay check: only now take a global slot,
+            # so concurrent sends that end in 409 or a replay never count against the cap.
+            slot.reserve()
             embedder = deps.query_embedder
             if (build.embed_model, build.embed_revision) != (embedder.model_id, embedder.revision):
                 raise IndexIncompatible("The active index was built with a different embedder")
@@ -278,6 +280,7 @@ async def _send_message(
             question=content,
         ),
     )
+    slot.started()
     return SendResult(
         user_message=user,
         assistant_message_id=assistant_id,
