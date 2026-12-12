@@ -43,12 +43,17 @@ def to_generation(row: TupleRow) -> Generation:
 
 
 async def insert_streaming(
-    conn: Conn, *, message_id: UUID, conversation_id: UUID, build_id: UUID
+    conn: Conn,
+    *,
+    message_id: UUID,
+    conversation_id: UUID,
+    build_id: UUID,
+    idempotency_key: str | None = None,
 ) -> GenerationId:
     cur = await conn.execute(
-        "INSERT INTO generations (message_id, conversation_id, build_id) VALUES (%s, %s, %s)"
-        " RETURNING id",
-        (message_id, conversation_id, build_id),
+        "INSERT INTO generations (message_id, conversation_id, build_id, idempotency_key)"
+        " VALUES (%s, %s, %s, %s) RETURNING id",
+        (message_id, conversation_id, build_id, idempotency_key),
     )
     row = await cur.fetchone()
     if row is None:
@@ -60,6 +65,24 @@ async def get(conn: Conn, generation_id: UUID) -> Generation | None:
     cur = await conn.execute("SELECT " + COLS + " FROM generations WHERE id = %s", (generation_id,))
     row = await cur.fetchone()
     return None if row is None else to_generation(row)
+
+
+async def by_idempotency_key(conn: Conn, message_id: UUID, key: str) -> GenerationId | None:
+    cur = await conn.execute(
+        "SELECT id FROM generations WHERE message_id = %s AND idempotency_key = %s",
+        (message_id, key),
+    )
+    row = await cur.fetchone()
+    return None if row is None else GenerationId(row[0])
+
+
+async def list_for_message(conn: Conn, message_id: UUID) -> list[Generation]:
+    """All generations of a message, newest first."""
+    cur = await conn.execute(
+        "SELECT " + COLS + " FROM generations WHERE message_id = %s ORDER BY id DESC",
+        (message_id,),
+    )
+    return [to_generation(r) for r in await cur.fetchall()]
 
 
 async def finish(

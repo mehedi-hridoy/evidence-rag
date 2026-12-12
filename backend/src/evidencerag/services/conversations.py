@@ -36,6 +36,7 @@ from evidencerag.core.llm import LLMError
 from evidencerag.domain.conversation import (
     Citation,
     Conversation,
+    Generation,
     GenerationStatus,
     Message,
 )
@@ -55,11 +56,13 @@ from evidencerag.services.engine import (
 from evidencerag.services.errors import (
     CollectionNotFound,
     CollectionNotIndexed,
+    Conflict,
     ConversationNotFound,
     GenerationInProgress,
     IdempotencyKeyReused,
     IndexIncompatible,
     InvalidInput,
+    MessageNotFound,
 )
 from evidencerag.services.generations import (
     FAILURE_MESSAGES,
@@ -260,6 +263,113 @@ async def send_message(
     return SendResult(
         user_message=user,
         assistant_message_id=assistant_id,
+        generation_id=generation_id,
+        replayed=False,
+    )
+
+
+# --- regenerate (CHAT-6) -------------------------------------------------------------------
+
+
+async def list_generations(pool: Pool, message_id: UUID) -> list[tuple[Generation, list[Citation]]]:
+    """Every generation of an assistant message, newest first, each with its citations."""
+    async with pool.connection() as conn:
+        if await messages_repo.assistant_turn(conn, message_id) is None:
+            raise MessageNotFound(f"Message {message_id} not found")
+        gens = await gen_repo.list_for_message(conn, message_id)
+        return [
+            (g, await gen_repo.list_citations(conn, g.id))
+            if g.status is GenerationStatus.COMPLETED
+            else (g, [])
+            for g in gens
+        ]
+
+
+async def regenerate_message(
+    pool: Pool,
+    registry: GenerationRegistry,
+    deps: EngineDeps,
+    settings: Settings,
+    setup: ChatSetup,
+    assistant_message_id: UUID,
+    idempotency_key: str | None,
+) -> SendResult:
+    """T1 for a regenerate: a new generation on the same assistant message.
+
+    The shown generation (``active_generation_id``) switches only when the new one completes.
+    """
+    await setup.ensure()
+    if idempotency_key is not None:
+        _check_text("Idempotency-Key", idempotency_key)
+    try:
+        async with pool.connection() as conn, conn.transaction():
+            conversation_id = await messages_repo.conversation_of(conn, assistant_message_id)
+            if conversation_id is None:
+                raise MessageNotFound(f"Message {assistant_message_id} not found")
+            conversation = await repo.lock(conn, conversation_id)
+            if conversation is None:
+                raise ConversationNotFound(f"Conversation {conversation_id} not found")
+            turn = await messages_repo.assistant_turn(conn, assistant_message_id)
+            if turn is None:
+                raise MessageNotFound(f"Message {assistant_message_id} not found")
+            user = await messages_repo.user_message_before(conn, conversation_id, turn.seq)
+            if user is None or user.content is None:
+                raise MessageNotFound(f"Message {assistant_message_id} has no question")
+            if idempotency_key is not None:
+                prior = await gen_repo.by_idempotency_key(
+                    conn, assistant_message_id, idempotency_key
+                )
+                if prior is not None:
+                    return SendResult(
+                        user_message=user,
+                        assistant_message_id=turn.id,
+                        generation_id=prior,
+                        replayed=True,
+                    )
+            if not turn.is_last:
+                raise Conflict("Only the last answer can be regenerated")
+            build = await builds_repo.get_active(conn, conversation.collection_id)
+            if build is None:
+                raise CollectionNotIndexed("The collection has no active index build")
+            embedder = deps.query_embedder
+            if (build.embed_model, build.embed_revision) != (embedder.model_id, embedder.revision):
+                raise IndexIncompatible("The active index was built with a different embedder")
+            config = await load_chat_config(conn, conversation.pipeline_config_id)
+            generation_id = await gen_repo.insert_streaming(
+                conn,
+                message_id=turn.id,
+                conversation_id=conversation_id,
+                build_id=build.id,
+                idempotency_key=idempotency_key,
+            )
+            await repo.touch(conn, conversation_id)
+    except psycopg.errors.UniqueViolation as exc:
+        if exc.diag.constraint_name == ONE_STREAMING:
+            raise GenerationInProgress(
+                "This conversation already has a generation running"
+            ) from exc
+        raise
+
+    question = user.content
+    registry.start(
+        generation_id,
+        lambda live: run_generation(
+            live,
+            pool=pool,
+            deps=deps,
+            settings=settings,
+            generation_id=generation_id,
+            message_id=turn.id,
+            conversation_id=conversation_id,
+            user_seq=user.seq,
+            build=build,
+            config=config,
+            question=question,
+        ),
+    )
+    return SendResult(
+        user_message=user,
+        assistant_message_id=turn.id,
         generation_id=generation_id,
         replayed=False,
     )
@@ -567,6 +677,8 @@ async def _terminal_transaction(
         if not done:
             raise _Superseded
         await gen_repo.insert_citations(conn, generation_id, citations)
+        if outcome.status is GenerationStatus.COMPLETED:
+            await messages_repo.activate_generation(conn, generation_id)
         await repo.touch(conn, conversation_id)
     return _Final(outcome=outcome, text=text, citations=citations)
 

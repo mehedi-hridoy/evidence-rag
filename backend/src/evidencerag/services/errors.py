@@ -131,3 +131,13 @@ class NothingToCompare(ServiceError):
 
 class TraceNotPromotable(ServiceError):
     code = "trace_not_promotable"
+
+
+class MessageNotFound(ServiceError):
+    code = "message_not_found"
+
+
+class Conflict(ServiceError):
+    """The request is valid but not allowed in the current state (e.g. not the last answer)."""
+
+    code = "conflict"
