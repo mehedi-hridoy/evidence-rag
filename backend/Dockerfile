@@ -18,6 +18,7 @@ ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HF_HOME=/home/app/.cache/hugg
 RUN if [ "$WITH_MODEL" = "true" ]; then echo e5 > /etc/embedder; else echo fake > /etc/embedder; fi
 USER app
 WORKDIR /home/app
+RUN mkdir -p /home/app/.cache/huggingface
 EXPOSE 8000
 # ONE worker: the in-memory SSE event log needs a single process (ADR-0031).
 CMD ["sh", "-c", "export EVIDENCERAG_EMBEDDER=${EVIDENCERAG_EMBEDDER:-$(cat /etc/embedder)}; evidencerag migrate && exec uvicorn evidencerag.interfaces.api.app:create_app --factory --host 0.0.0.0 --port 8000 --workers 1"]

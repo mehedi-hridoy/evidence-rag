@@ -1,7 +1,0 @@
-.git
-.claude
-.env
-**/.env
-**/node_modules
-**/.venv
-**/.next
