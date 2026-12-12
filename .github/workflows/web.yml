@@ -24,3 +24,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # Generated API types must match the backend schema (needs uv to export the OpenAPI).
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+        working-directory: backend
+      - run: npm run check:api

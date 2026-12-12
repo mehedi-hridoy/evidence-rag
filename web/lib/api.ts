@@ -1,10 +1,12 @@
 /** Thin typed client for the FastAPI backend (ADR-017: the browser calls it directly). */
+import type { components } from "./api-schema";
 import { SseHttpError, streamSse, type SseEvent } from "./sse";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000").replace(
   /\/$/,
   "",
 );
+type Schema = components["schemas"];
 const V1 = `${API_BASE}/api/v1`;
 
 export class ApiError extends Error {
@@ -58,24 +60,9 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 // ---- collections and documents (implemented in the backend) ----
 
-export interface Collection {
-  id: string;
-  name: string;
-  created_at: string;
-  document_count: number;
-  active_build_id: string | null;
-}
-export interface DocumentSummary {
-  id: string;
-  filename: string;
-  content_hash: string;
-  created_at: string;
-  char_count: number;
-}
-export interface CollectionList {
-  items: Collection[];
-  next_cursor: string | null;
-}
+export type Collection = Schema["CollectionSummaryOut"];
+export type DocumentSummary = Schema["DocumentOut"];
+export type CollectionList = Schema["CollectionListOut"];
 export interface UploadedDocument {
   id: string;
   filename: string;
@@ -113,17 +100,12 @@ export function uploadDocuments(collectionId: string, files: File[]) {
 
 // ---- index builds (POST -> 202, GET -> {items} newest first) ----
 
-export type IndexBuildStatus = "building" | "ready" | "failed";
-export interface IndexBuild {
-  id: string;
-  status: IndexBuildStatus;
-  active: boolean;
-  created_at: string;
-  finished_at: string | null;
-}
+export type IndexBuildStatus = Schema["IndexBuildOut"]["status"];
+export type IndexBuild = Schema["IndexBuildOut"];
 
 export const startIndexBuild = (collectionId: string) =>
   request<IndexBuild>(`/collections/${collectionId}/index-builds`, { method: "POST" });
+export const getIndexBuild = (id: string) => request<IndexBuild>(`/index-builds/${id}`);
 export const listIndexBuilds = async (collectionId: string): Promise<IndexBuild[]> =>
   (await request<{ items: IndexBuild[] }>(`/collections/${collectionId}/index-builds`)).items;
 
@@ -131,18 +113,8 @@ export const listIndexBuilds = async (collectionId: string): Promise<IndexBuild[
 
 export type GenerationStatus = "streaming" | "completed" | "cancelled" | "failed";
 
-export interface Conversation {
-  id: string;
-  collection_id: string;
-  pipeline_config_id: string | null;
-  title: string | null;
-  created_at: string;
-  last_activity_at: string;
-}
-export interface ConversationPage {
-  items: Conversation[];
-  next_cursor: string | null;
-}
+export type Conversation = Schema["ConversationOut"];
+export type ConversationPage = Schema["ConversationListOut"];
 export interface ApiCitation {
   sentence_idx: number;
   sentence_start: number;
@@ -184,15 +156,7 @@ export interface SentMessage {
   generation_id: string;
   events_url: string;
 }
-export interface Passage {
-  document_id: string;
-  filename: string;
-  start: number;
-  end: number;
-  text: string;
-  before: string;
-  after: string;
-}
+export type Passage = Schema["PassageOut"];
 
 export const createConversation = (collectionId: string) =>
   request<Conversation>("/conversations", json("POST", { collection_id: collectionId }));

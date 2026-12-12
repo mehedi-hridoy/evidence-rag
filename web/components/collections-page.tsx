@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { listCollections } from "@/lib/api";
 import { newChatHref } from "@/lib/routes";
+import { Button } from "@/components/ui/button";
 import { AppHeader } from "@/components/app-header";
 import { CollectionsSidebar } from "@/components/collections-sidebar";
 
@@ -27,10 +28,15 @@ export function CollectionsPage() {
               </p>
               {current.active_build_id ? (
                 <Link href={newChatHref(current.id)} className="underline">
-                  Start a chat
+                  Ask
                 </Link>
               ) : (
-                <p>Upload documents, then build the index to chat.</p>
+                <>
+                  <Button size="sm" disabled aria-disabled>
+                    Ask
+                  </Button>
+                  <p>Ask is available once an index build is ready. Upload documents, then build the index.</p>
+                </>
               )}
             </>
           ) : (

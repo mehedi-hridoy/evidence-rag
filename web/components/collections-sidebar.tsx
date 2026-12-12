@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import { useRef, useState } from "react";
 import {
+  ApiError,
   createCollection,
   deleteCollection,
   deleteDocument,
@@ -15,9 +16,49 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IndexBuildControl } from "@/components/index-build-control";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
+const isNotFound = (e: unknown) => e instanceof ApiError && e.notFound;
+
+type Pending =
+  | { kind: "collection"; id: string; name: string }
+  | { kind: "document"; cid: string; id: string; name: string };
+
+function RenameForm({
+  initial,
+  busy,
+  onSubmit,
+  onCancel,
+}: {
+  initial: string;
+  busy: boolean;
+  onSubmit: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <form
+      className="flex flex-1 gap-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const n = value.trim();
+        if (!n || n === initial) onCancel();
+        else onSubmit(n);
+      }}
+    >
+      <Input
+        autoFocus
+        aria-label="Collection name"
+        value={value}
+        disabled={busy}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && onCancel()}
+      />
+    </form>
+  );
+}
 
 export function CollectionsSidebar({
   selectedId,
@@ -28,6 +69,9 @@ export function CollectionsSidebar({
 }) {
   const qc = useQueryClient();
   const [name, setName] = useState("");
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
@@ -48,15 +92,35 @@ export function CollectionsSidebar({
       return refresh();
     },
   });
+  // A 404 means it is already gone (deleted elsewhere): resync the lists instead of failing.
+  const gone = (what: string) => {
+    setNotice(`${what} no longer exists. The list was refreshed.`);
+    return refreshDocs();
+  };
   const rename = useMutation({
     mutationFn: (v: { id: string; name: string }) => renameCollection(v.id, v.name),
-    onSuccess: refresh,
+    onSuccess: () => {
+      setRenamingId(null);
+      return refresh();
+    },
+    onError: (e, v) => {
+      if (!isNotFound(e)) return;
+      setRenamingId(null);
+      if (v.id === selectedId) onSelect(null);
+      return gone("Collection");
+    },
   });
   const remove = useMutation({
     mutationFn: deleteCollection,
+    onSettled: () => setPending(null),
     onSuccess: (_d, id) => {
       if (id === selectedId) onSelect(null);
       return refresh();
+    },
+    onError: (e, id) => {
+      if (!isNotFound(e)) return;
+      if (id === selectedId) onSelect(null);
+      return gone("Collection");
     },
   });
   const upload = useMutation({
@@ -65,10 +129,14 @@ export function CollectionsSidebar({
   });
   const removeDoc = useMutation({
     mutationFn: (v: { cid: string; did: string }) => deleteDocument(v.cid, v.did),
+    onSettled: () => setPending(null),
     onSuccess: refreshDocs,
+    onError: (e) => (isNotFound(e) ? gone("Document") : undefined),
   });
 
-  const error = [create, rename, remove, upload, removeDoc].find((m) => m.error)?.error;
+  const error = [create, rename, remove, upload, removeDoc]
+    .map((m) => m.error)
+    .find((e) => e && !isNotFound(e));
 
   return (
     <aside className="flex w-72 shrink-0 flex-col gap-3 overflow-y-auto border-r border-neutral-200 p-3 dark:border-neutral-800">
@@ -86,6 +154,14 @@ export function CollectionsSidebar({
         </Button>
       </form>
 
+      {notice && (
+        <p role="status" className="text-xs text-amber-600">
+          {notice}{" "}
+          <button type="button" className="underline" onClick={() => setNotice(null)}>
+            Dismiss
+          </button>
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-xs text-red-600">
           {msg(error)}
@@ -119,17 +195,26 @@ export function CollectionsSidebar({
                 c.id === selectedId ? "bg-neutral-100 dark:bg-neutral-800" : "hover:bg-neutral-50 dark:hover:bg-neutral-900",
               )}
             >
-              <button className="flex-1 truncate text-left" onClick={() => onSelect(c.id)}>
-                {c.name}
-                <span className="ml-1 text-xs text-neutral-500">({c.document_count})</span>
-              </button>
+              {renamingId === c.id ? (
+                <RenameForm
+                  initial={c.name}
+                  busy={rename.isPending}
+                  onSubmit={(n) => rename.mutate({ id: c.id, name: n })}
+                  onCancel={() => setRenamingId(null)}
+                />
+              ) : (
+                <button className="flex-1 truncate text-left" onClick={() => onSelect(c.id)}>
+                  {c.name}
+                  <span className="ml-1 text-xs text-neutral-500">({c.document_count})</span>
+                </button>
+              )}
               <Button
                 variant="ghost"
                 size="icon"
                 aria-label={`Rename ${c.name}`}
                 onClick={() => {
-                  const n = window.prompt("Rename collection", c.name);
-                  if (n && n.trim() && n !== c.name) rename.mutate({ id: c.id, name: n.trim() });
+                  rename.reset();
+                  setRenamingId(c.id);
                 }}
               >
                 <Pencil className="h-3.5 w-3.5" />
@@ -138,9 +223,7 @@ export function CollectionsSidebar({
                 variant="ghost"
                 size="icon"
                 aria-label={`Delete ${c.name}`}
-                onClick={() => {
-                  if (window.confirm(`Delete "${c.name}"? It must be empty.`)) remove.mutate(c.id);
-                }}
+                onClick={() => setPending({ kind: "collection", id: c.id, name: c.name })}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </Button>
@@ -188,7 +271,9 @@ export function CollectionsSidebar({
                       variant="ghost"
                       size="icon"
                       aria-label={`Delete ${d.filename}`}
-                      onClick={() => removeDoc.mutate({ cid: c.id, did: d.id })}
+                      onClick={() =>
+                        setPending({ kind: "document", cid: c.id, id: d.id, name: d.filename })
+                      }
                     >
                       <Trash2 className="h-3 w-3" />
                     </Button>
@@ -199,6 +284,23 @@ export function CollectionsSidebar({
           </li>
         ))}
       </ul>
+      {pending && (
+        <ConfirmDialog
+          title={`Delete ${pending.kind} "${pending.name}"?`}
+          description={
+            pending.kind === "collection"
+              ? "The collection must be empty. This cannot be undone."
+              : "The document is removed from the collection. Rebuild the index afterwards."
+          }
+          busy={remove.isPending || removeDoc.isPending}
+          onCancel={() => setPending(null)}
+          onConfirm={() =>
+            pending.kind === "collection"
+              ? remove.mutate(pending.id)
+              : removeDoc.mutate({ cid: pending.cid, did: pending.id })
+          }
+        />
+      )}
     </aside>
   );
 }
