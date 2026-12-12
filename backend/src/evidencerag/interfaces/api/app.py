@@ -15,8 +15,10 @@ from evidencerag.adapters.storage.db import create_pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.llm import LLMClient
+from evidencerag.core.ratelimit import Rate
 from evidencerag.domain.document import Parser
 from evidencerag.interfaces import parsers as parser_registry
+from evidencerag.interfaces.api.access import AccessControlMiddleware, parse_keys
 from evidencerag.interfaces.api.errors import register_error_handlers
 from evidencerag.interfaces.api.middleware import BodySizeLimitMiddleware, RequestIdMiddleware
 from evidencerag.interfaces.api.routers import (
@@ -137,13 +139,24 @@ def create_app(
     register_error_handlers(app)
     # Last added is outermost: request IDs and logs cover the size-limit rejections too.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
+    app.add_middleware(
+        AccessControlMiddleware,
+        access_keys=parse_keys(settings.access_keys.get_secret_value()),
+        rates={
+            "messages": Rate(settings.rate_limit_messages_per_min),
+            "uploads": Rate(settings.rate_limit_uploads_per_min),
+            "index_builds": Rate(settings.rate_limit_index_builds_per_min),
+            "default": Rate(settings.rate_limit_default_per_min),
+        },
+        trust_proxy=settings.trust_proxy,
+    )
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID"],
-        expose_headers=["X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(collections.router, prefix="/api/v1")
