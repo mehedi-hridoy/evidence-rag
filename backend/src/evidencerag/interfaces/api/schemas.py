@@ -10,6 +10,20 @@ def has_control_chars(value: str) -> bool:
     return any(unicodedata.category(ch) == "Cc" for ch in value)
 
 
+_BIDI = {chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A))}
+
+
+def sanitize_filename(raw: str) -> str:
+    """Basename only (split on / and \\), bidi controls stripped, NFC. Empty when nothing is left.
+
+    Callers reject control characters and over-long names before this.
+    """
+    name = unicodedata.normalize("NFC", "".join(ch for ch in raw if ch not in _BIDI))
+    parts = [p for p in name.replace("\\", "/").split("/") if p.strip()]
+    base = parts[-1].strip() if parts else ""
+    return "" if base in (".", "..") else base
+
+
 def no_control_chars(value: str) -> str:
     if has_control_chars(value):
         raise ValueError("must not contain control characters")

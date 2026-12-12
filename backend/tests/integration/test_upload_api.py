@@ -47,7 +47,7 @@ def test_round_trip_stores_document_with_sections(client: TestClient, migrated_d
 
     assert response.status_code == 200
     (doc,) = response.json()["documents"]
-    assert doc["filename"] == "docs/a.md"
+    assert doc["filename"] == "a.md"  # basename only (security audit)
     assert doc["content_hash"] == hashlib.sha256(b"hello").hexdigest()
     assert doc["parser_version"] == "fake-1"
     assert doc["status"] == "created"
