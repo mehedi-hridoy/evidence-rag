@@ -1,0 +1,67 @@
+"""verification.completed carries per-sentence verdicts; citations persist them (ANS-4/5)."""
+
+import pytest
+from chat_helpers import (
+    new_conversation,
+    read_events,
+    rows,
+    running,
+    scalar,
+    seed_index,
+    send,
+    wait_status,
+)
+
+from evidencerag.adapters.llm.fake import FakeLLMClient
+
+pytestmark = pytest.mark.integration
+
+
+def test_event_has_verdicts_and_reload_returns_them(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    with running(migrated_db_url, verifier="fake") as srv:
+        client = srv.client()
+        conv = new_conversation(client, coll)
+        gid = str(send(client, conv, "How do path parameters work?").json()["generation_id"])
+        frames = read_events(client, gid)
+        final = frames[-1]
+        assert final.event == "verification.completed"
+        assert final.data["verifier"] == "fake" and "error" not in final.data
+        sentences = final.data["sentences"]
+        assert sentences and all(s["verdict"] == "supported" for s in sentences)
+        assert all(s["chunk_id"] for s in sentences)  # the fake LLM quotes its cited chunk
+        wait_status(migrated_db_url, gid, {"completed"})
+
+        gen = client.get(f"/conversations/{conv}/messages").json()["items"][1]["generation"]
+        assert gen["citations"] and {c["verdict"] for c in gen["citations"]} == {"supported"}
+
+        # A late subscriber is replayed the verdicts from the citation rows.
+        again = read_events(client, gid, last_event_id=frames[-2].id)
+        assert [s["verdict"] for s in again[-1].data["sentences"]] == ["supported"] * len(sentences)
+
+        stages = scalar(
+            migrated_db_url,
+            "SELECT t.stages FROM traces t JOIN generations g ON g.trace_id = t.id WHERE g.id = %s",
+            gid,
+        )
+        assert "verify" not in stages  # chat traces stay immutable (ADR-0038 7)
+
+
+def test_uncited_sentence_gets_sentinel_row_and_flag(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    llm = FakeLLMClient(answer="Plain claim with no citation.")
+    with running(migrated_db_url, verifier="fake", llm=llm) as srv:  # type: ignore[arg-type]
+        client = srv.client()
+        conv = new_conversation(client, coll)
+        gid = str(send(client, conv, "How do path parameters work?").json()["generation_id"])
+        final = read_events(client, gid)[-1]
+        assert [s["verdict"] for s in final.data["sentences"]] == ["uncited"]
+        wait_status(migrated_db_url, gid, {"completed"})
+        got = rows(
+            migrated_db_url,
+            "SELECT marker, chunk_id, verdict FROM citations WHERE generation_id = %s",
+            gid,
+        )
+        assert got == [("", None, "uncited")]
+        gen = client.get(f"/conversations/{conv}/messages").json()["items"][1]["generation"]
+        assert gen["citations"][0]["verdict"] == "uncited"

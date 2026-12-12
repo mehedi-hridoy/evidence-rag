@@ -34,7 +34,9 @@ from evidencerag.domain.trace import (
     RerankStage,
     RewriteStage,
     Trace,
+    VerifyStage,
 )
+from evidencerag.domain.verification import Verifier
 from evidencerag.services.errors import EngineError
 from evidencerag.services.lexical_index import LexicalIndexCache
 from evidencerag.services.rerank import rerank_chunks
@@ -52,6 +54,8 @@ class EngineDeps:
     rewrite_timeout_s: float = 10.0
     lexical: LexicalIndexCache = field(default_factory=LexicalIndexCache)
     reranker: Reranker | None = None  # required only by configs with rerank.enabled
+    verifier: Verifier | None = None  # ANS-4: None skips verification
+    verify_timeout_s: float = 10.0
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -312,6 +316,7 @@ def build_trace(
     question: str,
     prepared: Prepared | None,
     generate: GenerateStage | None,
+    verify: VerifyStage | None = None,
 ) -> Trace:
     """Pure trace assembly used on every path: complete, cancel and fail."""
     rewrite = None if prepared is None else prepared.rewrite
@@ -331,4 +336,5 @@ def build_trace(
         rerank=None if prepared is None else prepared.rerank,
         context=None if prepared is None else prepared.context,
         generate=generate,
+        verify=verify,
     )

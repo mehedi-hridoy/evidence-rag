@@ -200,3 +200,17 @@ def test_select_within_budget_prefix_stops_at_first_misfit() -> None:
     assert select_within_budget(chunks, 100) == chunks
     with pytest.raises(ValueError):
         select_within_budget(chunks, -1)
+
+
+def test_verification_sentences_carry_verdicts() -> None:
+    chunks = [_chunk(1)]
+    cites = resolve(parse_citations("Cats purr [c1]. Plain."), chunks)
+    rows = [
+        {"sentence_idx": 0, "verdict": "supported", "chunk_id": str(UUID(int=1))},
+        {"sentence_idx": 1, "verdict": "uncited", "chunk_id": None},
+    ]
+    s = verification_sentences("Cats purr [c1]. Plain.", cites, rows)
+    assert [(x["sentence_idx"], x["verdict"], x["chunk_id"]) for x in s] == [
+        (0, "supported", str(UUID(int=1))),
+        (1, "uncited", None),
+    ]

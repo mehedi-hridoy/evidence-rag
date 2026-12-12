@@ -1,0 +1,104 @@
+"""LLM parser, the fake scorer and the verifier wiring."""
+
+import asyncio
+from uuid import UUID
+
+import anyio.to_thread
+import pytest
+
+from evidencerag.adapters.llm.fake import FakeLLMClient
+from evidencerag.adapters.verifiers.entailment import (
+    FakeEntailment,
+    LlmEntailment,
+    NliEntailment,
+    parse_yes_no,
+)
+from evidencerag.adapters.verifiers.factory import make_verifier, resolve_kind
+from evidencerag.adapters.verifiers.verifier import EntailmentVerifier
+from evidencerag.core.verification import Thresholds
+from evidencerag.domain.ids import ChunkId
+from evidencerag.domain.verification import Claim
+
+
+@pytest.mark.parametrize(
+    ("reply", "expected"),
+    [
+        ("yes", True),
+        ("Yes.", True),
+        ("  NO \n", False),
+        ("no.", False),
+        ("yes, because", None),
+        ("", None),
+        ("maybe", None),
+        ("yes no", None),
+    ],
+)
+def test_parse_yes_no_is_strict(reply: str, expected: bool | None) -> None:
+    assert parse_yes_no(reply) is expected
+
+
+def test_llm_entailment_maps_reply_to_score_and_uses_rubric() -> None:
+    seen: list[list[object]] = []
+
+    class Llm(FakeLLMClient):
+        async def complete(self, messages, model, **kw):  # type: ignore[no-untyped-def]
+            seen.append(list(messages))
+            return await super().complete(messages, model, **kw)
+
+    yes = LlmEntailment(Llm(answer="Yes."), "m")
+    no = LlmEntailment(Llm(answer="garbled"), "m")
+    assert asyncio.run(yes.ask("p", "h")) == 1.0
+    assert asyncio.run(no.ask("p", "h")) == 0.0  # unparseable counts as not entailed
+    assert "Passage:\np" in seen[0][1].content and "Claim:\nh" in seen[0][1].content  # type: ignore[attr-defined]
+
+
+def test_llm_entailment_callable_from_worker_thread() -> None:
+    entail = LlmEntailment(FakeLLMClient(answer="yes"), "m")
+
+    async def main() -> float:
+        return await anyio.to_thread.run_sync(entail, "p", "h")
+
+    assert asyncio.run(main()) == 1.0
+
+
+def test_fake_entailment_token_overlap() -> None:
+    f = FakeEntailment()
+    # claim content tokens {cats, purr}; passage has both -> 1.0; one of two -> 0.5
+    assert f("Cats purr loudly", "The cats purr") == 1.0
+    assert f("cats sleep", "cats purr") == 0.5
+    assert f("anything", "the of") == 0.0
+
+
+def test_nli_entailment_uses_injected_model_entailment_column() -> None:
+    class Model:
+        def predict(self, pairs, apply_softmax):  # type: ignore[no-untyped-def]
+            assert apply_softmax and pairs == [("p", "h")]
+            return [[0.1, 0.7, 0.2]]  # contradiction, entailment, neutral
+
+    assert NliEntailment(Model())("p", "h") == pytest.approx(0.7)
+
+
+def test_resolve_kind_default_follows_embedder() -> None:
+    assert resolve_kind("llm", "e5") == "llm"
+    assert resolve_kind(None, "fake") == "fake"
+
+
+def test_entailment_verifier_runs_core_in_thread() -> None:
+    a = ChunkId(UUID(int=1))
+    v = EntailmentVerifier(FakeEntailment(), name="fake")
+    claims = [
+        Claim(sentence_idx=0, text="cats purr", cited=(a,), marker_count=1),
+        Claim(sentence_idx=1, text="dogs bark", cited=(a,), marker_count=1),
+        Claim(sentence_idx=2, text="no cite", cited=(), marker_count=0),
+    ]
+    out = asyncio.run(v.verify(claims, {a: "cats purr softly"}))
+    assert [x.verdict for x in out] == ["supported", "unsupported", "uncited"]
+
+
+def test_make_verifier_names() -> None:
+    llm = FakeLLMClient()
+    t = Thresholds()
+    for kind in ("fake", "llm"):
+        assert (
+            make_verifier(kind, embedder="fake", llm=llm, llm_model="m", thresholds=t).name == kind
+        )  # type: ignore[arg-type]
