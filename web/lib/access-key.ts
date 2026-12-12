@@ -30,13 +30,6 @@ export function withAuth(init?: RequestInit): RequestInit | undefined {
   };
 }
 
-/** EventSource cannot send headers, so the events URL carries the key as a query parameter. */
-export function withAccessKeyParam(url: string): string {
-  const key = getAccessKey();
-  if (!key) return url;
-  return `${url}${url.includes("?") ? "&" : "?"}access_key=${encodeURIComponent(key)}`;
-}
-
 /** Tell the UI a request was rejected so it can ask for the key. */
 export function notifyUnauthorized(): void {
   if (typeof window !== "undefined")

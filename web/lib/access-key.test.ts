@@ -43,13 +43,14 @@ describe("access key", () => {
     expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe("Bearer envkey");
   });
 
-  it("appends access_key to the events URL", async () => {
-    setAccessKey("k&1");
+  it("sends the Bearer header on the SSE stream and never a query parameter", async () => {
+    setAccessKey("k1");
     const calls = stub(200, "");
     await streamGeneration("g1", () => true, new AbortController().signal, null, fetch).catch(
       () => undefined,
     );
-    expect(calls[0].url).toContain("/generations/g1/events?access_key=k%261");
+    expect(calls[0].url).not.toContain("access_key");
+    expect((calls[0].init?.headers as Record<string, string>).Authorization).toBe("Bearer k1");
   });
 
   it("announces a 401 so the prompt can open", async () => {

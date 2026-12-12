@@ -1,10 +1,11 @@
 """In-memory token-bucket rate limiter. Pure: time comes from an injected clock."""
 
 import math
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 
-_PRUNE_ABOVE = 10_000  # buckets kept before idle (full) ones are dropped
+_PRUNE_ABOVE = 10_000  # buckets kept before idle ones are dropped
+_IDLE_S = 600.0  # an idle bucket is full anyway
 
 
 @dataclass(frozen=True)
@@ -29,15 +30,13 @@ class Rate:
 class TokenBucketLimiter:
     """One bucket per (client, category). Not thread-safe: call from the event loop only."""
 
-    def __init__(self, rates: Mapping[str, Rate], clock: Callable[[], float]) -> None:
+    def __init__(self, rates: Mapping[str, Rate]) -> None:
         self._rates = dict(rates)
-        self._clock = clock
         self._buckets: dict[tuple[str, str], tuple[float, float]] = {}  # -> (tokens, updated_at)
 
-    def acquire(self, client: str, category: str) -> float:
+    def acquire(self, client: str, category: str, now: float) -> float:
         """Take one token. Returns 0.0 when allowed, else seconds until a token is available."""
         rate = self._rates[category]
-        now = self._clock()
         tokens, updated = self._buckets.get((client, category), (rate.capacity, now))
         tokens = min(rate.capacity, tokens + max(0.0, now - updated) * rate.refill_per_s)
         if tokens >= 1.0:
@@ -49,10 +48,9 @@ class TokenBucketLimiter:
         return (1.0 - tokens) / rate.refill_per_s
 
     def _prune(self, now: float) -> None:
-        for (client, category), (tokens, updated) in list(self._buckets.items()):
-            rate = self._rates[category]
-            if tokens + (now - updated) * rate.refill_per_s >= rate.capacity:
-                del self._buckets[(client, category)]
+        for key, (_, updated) in list(self._buckets.items()):
+            if now - updated > _IDLE_S:
+                del self._buckets[key]
 
 
 def retry_after_seconds(wait_s: float) -> int:

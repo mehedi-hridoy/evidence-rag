@@ -1,5 +1,5 @@
 /** Thin typed client for the FastAPI backend (ADR-017: the browser calls it directly). */
-import { notifyUnauthorized, withAccessKeyParam, withAuth } from "./access-key";
+import { getAccessKey, notifyUnauthorized, withAuth } from "./access-key";
 import { SseHttpError, streamSse, type SseEvent } from "./sse";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000").replace(
@@ -236,7 +236,9 @@ export async function streamGeneration(
   fetchImpl?: typeof fetch,
 ): Promise<void> {
   try {
-    await streamSse(withAccessKeyParam(`${V1}/generations/${generationId}/events`), {
+    const key = getAccessKey();
+    await streamSse(`${V1}/generations/${generationId}/events`, {
+      headers: key ? { Authorization: `Bearer ${key}` } : undefined,
       onEvent,
       signal,
       lastEventId,

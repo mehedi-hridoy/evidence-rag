@@ -15,10 +15,10 @@ from evidencerag.adapters.storage.db import create_pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.llm import LLMClient
-from evidencerag.core.ratelimit import Rate
+from evidencerag.core.rate_limit import Rate
 from evidencerag.domain.document import Parser
 from evidencerag.interfaces import parsers as parser_registry
-from evidencerag.interfaces.api.access import AccessControlMiddleware, parse_keys
+from evidencerag.interfaces.api.access import MIN_KEY_LEN, AccessControlMiddleware, parse_keys
 from evidencerag.interfaces.api.errors import register_error_handlers
 from evidencerag.interfaces.api.middleware import BodySizeLimitMiddleware, RequestIdMiddleware
 from evidencerag.interfaces.api.routers import (
@@ -59,6 +59,9 @@ def create_app(
     settings = settings or Settings()
     if settings.llm_provider == "openai" and not settings.llm_api_key.get_secret_value():
         raise RuntimeError("EVIDENCERAG_LLM_PROVIDER=openai requires EVIDENCERAG_LLM_API_KEY")
+    access_keys = parse_keys(settings.access_keys.get_secret_value())
+    if any(len(k) < MIN_KEY_LEN for k in access_keys):
+        raise RuntimeError(f"EVIDENCERAG_ACCESS_KEYS entries must be at least {MIN_KEY_LEN} chars")
     configure_logging()
 
     @asynccontextmanager
@@ -141,14 +144,16 @@ def create_app(
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(
         AccessControlMiddleware,
-        access_keys=parse_keys(settings.access_keys.get_secret_value()),
+        access_keys=access_keys,
         rates={
             "messages": Rate(settings.rate_limit_messages_per_min),
+            "messages_global": Rate(settings.rate_limit_messages_global_per_min),
             "uploads": Rate(settings.rate_limit_uploads_per_min),
-            "index_builds": Rate(settings.rate_limit_index_builds_per_min),
-            "default": Rate(settings.rate_limit_default_per_min),
+            "builds": Rate(settings.rate_limit_builds_per_min),
+            "other": Rate(settings.rate_limit_other_per_min),
         },
-        trust_proxy=settings.trust_proxy,
+        trusted_proxies=settings.trusted_proxies,
+        rate_limit_enabled=settings.rate_limit_enabled,
     )
     app.add_middleware(RequestIdMiddleware)
     app.add_middleware(

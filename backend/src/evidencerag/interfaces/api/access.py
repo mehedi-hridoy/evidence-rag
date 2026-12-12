@@ -1,50 +1,50 @@
-"""Launch access control: optional bearer access keys and per-client rate limits (ADR-0037).
+"""Launch access control: per-IP rate limits, then optional bearer access keys (ADR-0037).
 
 Pure ASGI (like RequestIdMiddleware) so SSE bodies are not buffered. The key is never logged.
+The limiter runs BEFORE the key check so wrong-key guessing is rate limited too.
 """
 
 import hashlib
 import hmac
+import ipaddress
 import re
 import time
 from collections.abc import Callable, Sequence
-from urllib.parse import parse_qs
 
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from evidencerag.core.ratelimit import Rate, TokenBucketLimiter, retry_after_seconds
+from evidencerag.core.rate_limit import Rate, TokenBucketLimiter, retry_after_seconds
 from evidencerag.interfaces.api.errors import envelope
 
+MIN_KEY_LEN = 16
 _PREFIX = "/api/v1/"
 _HEALTH = "/api/v1/health"
-_EVENTS = re.compile(r"/api/v1/generations/[^/]+/events")
-_MESSAGES = re.compile(r"/api/v1/conversations/[^/]+/messages")
+_MESSAGES = re.compile(r"/api/v1/(conversations|messages)/[^/]+/(messages|regenerate)")
 _UPLOADS = re.compile(r"/api/v1/collections/[^/]+/documents")
-_BUILDS = re.compile(r"/api/v1/collections/[^/]+/index-builds")
+_BUILDS = re.compile(r"/api/v1/(collections/[^/]+/index-builds|runs)")
+
+_IPNet = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 
 def category_for(method: str, path: str) -> str:
+    path = path.rstrip("/")
     if method == "POST":
         if _MESSAGES.fullmatch(path):
             return "messages"
         if _UPLOADS.fullmatch(path):
             return "uploads"
         if _BUILDS.fullmatch(path):
-            return "index_builds"
-    return "default"
+            return "builds"
+    return "other"
 
 
-def parse_keys(raw: str) -> list[bytes]:
-    return [k.strip().encode() for k in raw.split(",") if k.strip()]
+def parse_keys(raw: str) -> list[str]:
+    return [k.strip() for k in raw.split(",") if k.strip()]
 
 
-def _matches(token: str, keys: Sequence[bytes]) -> bool:
-    candidate = token.encode()
-    ok = False
-    for key in keys:  # no early exit: timing does not reveal which key matched
-        ok |= hmac.compare_digest(candidate, key)
-    return ok
+def _digest(value: str) -> bytes:
+    return hashlib.sha256(value.encode()).digest()
 
 
 class AccessControlMiddleware:
@@ -52,15 +52,17 @@ class AccessControlMiddleware:
         self,
         app: ASGIApp,
         *,
-        access_keys: Sequence[bytes],
+        access_keys: Sequence[str],
         rates: dict[str, Rate],
-        trust_proxy: bool,
+        trusted_proxies: Sequence[str] = (),
+        rate_limit_enabled: bool = True,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.app = app
-        self.keys = list(access_keys)
-        self.trust_proxy = trust_proxy
-        self.limiter = TokenBucketLimiter(rates, clock)
+        self.key_digests = [_digest(k) for k in access_keys]
+        self.trusted = [ipaddress.ip_network(c, strict=False) for c in trusted_proxies]
+        self.limiter = TokenBucketLimiter(rates) if rate_limit_enabled else None
+        self.clock = clock
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         path = scope.get("path", "")
@@ -74,53 +76,75 @@ class AccessControlMiddleware:
             await self.app(scope, receive, send)
             return
 
-        client: str
-        if self.keys:
-            token = self._token(scope, method, path)
-            if token is None or not _matches(token, self.keys):
+        if self.limiter is not None:
+            category = category_for(method, path)
+            now = self.clock()
+            client = self._client_id(scope)
+            wait = self.limiter.acquire(client, category, now)
+            if wait == 0.0 and category == "messages":
+                wait = self.limiter.acquire("*", "messages_global", now)
+            if wait > 0:
                 response = JSONResponse(
-                    status_code=401,
-                    content=envelope("unauthorized", "Missing or invalid access key"),
-                    headers={"WWW-Authenticate": "Bearer"},
+                    status_code=429,
+                    content=envelope("rate_limited", "Too many requests; retry shortly", True),
+                    headers={"Retry-After": str(retry_after_seconds(wait))},
                 )
                 await response(scope, receive, send)
                 return
-            client = "k:" + hashlib.sha256(token.encode()).hexdigest()[:16]
-        else:
-            client = "ip:" + self._ip(scope)
 
-        wait = self.limiter.acquire(client, category_for(method, path))
-        if wait > 0:
+        if self.key_digests and not self._authorized(scope):
             response = JSONResponse(
-                status_code=429,
-                content=envelope("rate_limited", "Too many requests; retry shortly", True),
-                headers={"Retry-After": str(retry_after_seconds(wait))},
+                status_code=401,
+                content=envelope("unauthorized", "Missing or invalid access key"),
+                headers={"WWW-Authenticate": "Bearer"},
             )
             await response(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
-    @staticmethod
-    def _token(scope: Scope, method: str, path: str) -> str | None:
+    def _authorized(self, scope: Scope) -> bool:
+        token = None
         for name, value in scope["headers"]:
             if name == b"authorization":
                 scheme, _, rest = value.decode("latin-1").partition(" ")
                 if scheme.lower() == "bearer" and rest.strip():
-                    return str(rest.strip())
-                return None
-        if method == "GET" and _EVENTS.fullmatch(path):  # EventSource cannot set headers
-            values = parse_qs(scope.get("query_string", b"").decode("latin-1")).get("access_key")
-            if values and values[0]:
-                return str(values[0])
-        return None
+                    token = rest.strip()
+                break
+        if token is None:
+            return False
+        candidate = _digest(token)
+        ok = False
+        for digest in self.key_digests:  # no early exit; equal-length digests hide key length
+            ok |= hmac.compare_digest(candidate, digest)
+        return ok
 
-    def _ip(self, scope: Scope) -> str:
-        if self.trust_proxy:
+    def _is_trusted(self, ip: str) -> bool:
+        try:
+            addr = ipaddress.ip_address(ip)
+        except ValueError:
+            return False
+        return any(addr in net for net in self.trusted if net.version == addr.version)
+
+    def _client_id(self, scope: Scope) -> str:
+        peer = scope.get("client")
+        ip = str(peer[0]) if peer else "unknown"
+        if self.trusted and self._is_trusted(ip):
             for name, value in scope["headers"]:
                 if name == b"x-forwarded-for":
-                    # Rightmost entry is the one our own proxy appended; the rest is spoofable.
-                    last = value.decode("latin-1").split(",")[-1].strip()
-                    if last:
-                        return str(last)
-        client = scope.get("client")
-        return str(client[0]) if client else "unknown"
+                    hops = [h.strip() for h in value.decode("latin-1").split(",") if h.strip()]
+                    for hop in reversed(hops):
+                        if not self._is_trusted(hop):
+                            ip = hop
+                            break
+                    break
+        return _group_ipv6(ip)
+
+
+def _group_ipv6(ip: str) -> str:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return "invalid"  # untrusted garbage shares one bucket
+    if addr.version == 6:
+        return str(ipaddress.ip_network(f"{addr}/64", strict=False))
+    return str(addr)
