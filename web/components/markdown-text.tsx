@@ -1,6 +1,6 @@
 "use client";
 
-import { memo } from "react";
+import { Component, memo, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { remarkCitations, type Source } from "@/lib/chat-model";
@@ -9,7 +9,57 @@ import { cn } from "@/lib/utils";
 const chipClass =
   "mx-0.5 rounded-full border border-neutral-300 px-1.5 py-0 align-baseline text-xs hover:bg-neutral-200 dark:border-neutral-600 dark:hover:bg-neutral-700";
 
-const REMARK = [remarkGfm, remarkCitations];
+type MdNode = { type: string; url?: string; value?: string; children?: MdNode[] };
+const MAX_DEPTH = 40;
+
+/**
+ * Runs BEFORE remarkCitations. Model output can write `[x](cite:c1)` itself; only markers the app
+ * generates from `[cN]` text may become chips, so author-written `cite:` links are unwrapped to
+ * their text. Also caps nesting depth so hostile output cannot overflow the recursive render.
+ */
+export function remarkSanitizeModelOutput() {
+  const isCite = (n: MdNode) => /^cite:/i.test((n.url ?? "").trim());
+  const walk = (node: MdNode, depth: number) => {
+    if (!node.children) return;
+    const next: MdNode[] = [];
+    for (const child of node.children) {
+      if (child.type === "definition" && isCite(child)) continue;
+      if (depth >= MAX_DEPTH && child.children) {
+        next.push({ type: "text", value: "[nested content omitted]" });
+        continue;
+      }
+      walk(child, depth + 1);
+      if (child.type === "link" && isCite(child)) next.push(...(child.children ?? []));
+      else next.push(child);
+    }
+    node.children = next;
+  };
+  return (tree: MdNode) => walk(tree, 0);
+}
+
+const REMARK = [remarkGfm, remarkSanitizeModelOutput, remarkCitations];
+const MARKER = /^c\d+$/;
+
+/** Falls back to plain text if rendering throws (e.g. stack overflow on hostile input). */
+class RenderGuard extends Component<
+  { fallback: string; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidUpdate(prev: { fallback: string }) {
+    if (this.state.failed && prev.fallback !== this.props.fallback) this.setState({ failed: false });
+  }
+  render() {
+    return this.state.failed ? (
+      <p className="my-1 whitespace-pre-wrap break-words">{this.props.fallback}</p>
+    ) : (
+      this.props.children
+    );
+  }
+}
 // Images would let injected output exfiltrate data via a URL; render nothing instead.
 const DISALLOWED = ["img"];
 // Keep our `cite:` links; everything else goes through a conservative allow-list.
@@ -32,7 +82,8 @@ export const MarkdownText = memo(function MarkdownText({
     a({ href, children }) {
       if (href?.startsWith("cite:")) {
         const marker = href.slice(5);
-        const src = sources[marker];
+        const src =
+          MARKER.test(marker) && Object.hasOwn(sources, marker) ? sources[marker] : undefined;
         const resolvable = !!src && src.document_id !== null && src.start_char !== null;
         return (
           <button
@@ -77,13 +128,15 @@ export const MarkdownText = memo(function MarkdownText({
     ),
   };
   return (
-    <Markdown
-      remarkPlugins={REMARK}
-      urlTransform={urlTransform}
-      components={components}
-      disallowedElements={DISALLOWED}
-    >
-      {text}
-    </Markdown>
+    <RenderGuard fallback={text}>
+      <Markdown
+        remarkPlugins={REMARK}
+        urlTransform={urlTransform}
+        components={components}
+        disallowedElements={DISALLOWED}
+      >
+        {text}
+      </Markdown>
+    </RenderGuard>
   );
 });
