@@ -1,0 +1,59 @@
+# Production override (ADR-0037). Use together with docker-compose.yml:
+#   docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml --profile prod up -d --build
+# Caddy is the only service publishing ports; api and web are reachable only on the
+# compose network. The `app` profile in docker-compose.yml is unchanged.
+services:
+  db:
+    # Prod must not publish Postgres, even on loopback.
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env.prod}
+
+  api:
+    profiles: !override ["prod"]
+    ports: !reset []
+    restart: unless-stopped
+    environment:
+      EVIDENCERAG_DATABASE_URL: postgresql://evidencerag:${POSTGRES_PASSWORD}@db:5432/evidencerag
+      EVIDENCERAG_TRUST_PROXY: "true"
+      EVIDENCERAG_ACCESS_KEYS: ${EVIDENCERAG_ACCESS_KEYS:?set EVIDENCERAG_ACCESS_KEYS in .env.prod}
+      EVIDENCERAG_CORS_ORIGINS: '["https://${DOMAIN:?set DOMAIN in .env.prod}"]'
+      EVIDENCERAG_EMBEDDER: ${EVIDENCERAG_EMBEDDER:-fake}
+      EVIDENCERAG_LLM_PROVIDER: ${EVIDENCERAG_LLM_PROVIDER:-fake}
+      EVIDENCERAG_LLM_API_KEY: ${EVIDENCERAG_LLM_API_KEY:-}
+      EVIDENCERAG_LLM_BASE_URL: ${EVIDENCERAG_LLM_BASE_URL:-https://api.openai.com/v1}
+      EVIDENCERAG_LLM_MODEL: ${EVIDENCERAG_LLM_MODEL:-gpt-4o-mini}
+
+  web:
+    profiles: !override ["prod"]
+    ports: !reset []
+    restart: unless-stopped
+    build:
+      context: web
+      args:
+        # Same origin: web/lib/api.ts appends /api/v1 to this.
+        NEXT_PUBLIC_API_BASE: https://${DOMAIN:?set DOMAIN in .env.prod}
+
+  caddy:
+    profiles: ["prod"]
+    image: caddy:2
+    restart: unless-stopped
+    depends_on:
+      - api
+      - web
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in .env.prod}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env.prod}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:
