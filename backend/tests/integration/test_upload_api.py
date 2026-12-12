@@ -285,7 +285,7 @@ def test_outcomes_follow_request_order_despite_hash_ordered_inserts(
 
 
 def test_upload_txt_and_text_pdf_with_real_parsers(migrated_db_url: str) -> None:
-    from test_text_pdf_parsers import _pdf
+    from fakes import make_pdf
 
     from evidencerag.interfaces.parsers import PARSERS
 
@@ -293,7 +293,7 @@ def test_upload_txt_and_text_pdf_with_real_parsers(migrated_db_url: str) -> None
         cid = _collection(c)
         files: Files = [
             ("files", ("a.txt", b"hello\r\nworld")),
-            ("files", ("b.pdf", _pdf(["Some text"]))),
+            ("files", ("b.pdf", make_pdf(["Some text"]))),
         ]
         response = _upload(c, cid, files)
         assert response.status_code == 200
@@ -302,13 +302,13 @@ def test_upload_txt_and_text_pdf_with_real_parsers(migrated_db_url: str) -> None
 
 
 def test_scanned_pdf_is_422_not_500(migrated_db_url: str) -> None:
-    from test_text_pdf_parsers import _pdf
+    from fakes import make_pdf
 
     from evidencerag.interfaces.parsers import PARSERS
 
     with TestClient(create_app(Settings(database_url=migrated_db_url), parsers=PARSERS)) as c:
         cid = _collection(c)
-        response = _upload(c, cid, [("files", ("s.pdf", _pdf([None])))])
+        response = _upload(c, cid, [("files", ("s.pdf", make_pdf([None])))])
         assert response.status_code == 422
         assert "scanned PDFs are not supported" in response.json()["error"]["message"]
         assert _count(migrated_db_url) == 0
