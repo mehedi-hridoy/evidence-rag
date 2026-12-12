@@ -1,0 +1,1 @@
+{"items":[{"id":"p1","name":"baseline","config_hash":"aaaa1111bbbb","body":{"retriever":"vector","vector_k":20},"created_at":"2026-12-01T00:00:00Z"},{"id":"p2","name":"hybrid-60","config_hash":"cccc2222dddd","body":{"retriever":"hybrid","rrf_k":60},"created_at":"2026-12-02T00:00:00Z"}]}
