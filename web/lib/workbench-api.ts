@@ -1,6 +1,8 @@
 /** Typed client for the workbench endpoints (brief #93, WP-B). Same envelope errors as api.ts. */
+import type { components } from "./api-schema";
 import { API_BASE, ApiError, envelopeError } from "./api";
 
+type Schema = components["schemas"];
 const V1 = `${API_BASE}/api/v1`;
 
 export { ApiError };
@@ -172,22 +174,8 @@ export interface TraceView {
   };
   draft_id: string | null;
 }
-export interface GoldenDraft {
-  id: string;
-  source_trace_id: string;
-  question: string;
-  original_query: string;
-  answer: string | null;
-  status: string;
-  created_at: string;
-}
-export interface PipelineConfig {
-  id: string;
-  name: string;
-  config_hash: string;
-  body: Record<string, unknown>;
-  created_at: string;
-}
+export type GoldenDraft = Schema["GoldenDraftOut"];
+export type PipelineConfig = Schema["PipelineConfigOut"];
 
 // ---- fetchers ----
 

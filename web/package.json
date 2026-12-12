@@ -7,7 +7,9 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "vitest run"
+    "test": "vitest run",
+    "gen:api": "uv run --project ../backend python ../backend/scripts/export_openapi.py > .openapi.tmp.json && openapi-typescript .openapi.tmp.json -o lib/api-schema.d.ts; rc=$?; rm -f .openapi.tmp.json; exit $rc",
+    "check:api": "npm run gen:api && git diff --exit-code -- lib/api-schema.d.ts"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.3",
@@ -33,6 +35,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.1",
     "jsdom": "^31.2.0",
+    "openapi-typescript": "^7.13.0",
     "tailwindcss": "4.3.3",
     "typescript": "^5",
     "vitest": "^5.1.2"
