@@ -1,6 +1,7 @@
 """SQL for pipeline_configs: named, immutable configs.
 
-`config_hash` is `pipeline_config_hash(body)`, computed here. It is unrelated to
+`insert_or_get` normalizes the body (ADR-0033), stores the normalized form and hashes it.
+`config_hash` is `pipeline_config_hash(normalized body)`, computed here. It is unrelated to
 index_builds.config_hash (ADR-0027 §3).
 """
 
@@ -13,7 +14,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
-from evidencerag.domain.canonical import pipeline_config_hash
+from evidencerag.domain.pipeline import normalized_config_hash
 
 Conn = AsyncConnection[TupleRow]
 
@@ -35,7 +36,8 @@ def _to_config(row: TupleRow, *, created: bool) -> PipelineConfig:
 
 
 async def insert_or_get(conn: Conn, *, name: str, body: dict[str, Any]) -> PipelineConfig:
-    config_hash = pipeline_config_hash(body)
+    """Raises ValueError for an invalid config body (the single write point, ADR-0033)."""
+    body, config_hash = normalized_config_hash(body)
     cur = await conn.execute(
         "INSERT INTO pipeline_configs (name, body, config_hash) VALUES (%s, %s, %s)"
         " ON CONFLICT (name, config_hash) DO NOTHING"

@@ -28,9 +28,9 @@ from evidencerag.adapters.storage.vector_search import search_build
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.evaluation.split import Split
-from evidencerag.domain.canonical import pipeline_config_hash
 from evidencerag.domain.ids import IndexBuildId, QuestionId, RunId
 from evidencerag.domain.index_build import BuildStatus, IndexBuild
+from evidencerag.domain.pipeline import normalized_config_hash
 from evidencerag.domain.question import Question
 from evidencerag.domain.trace import ContextStage, Hit, Trace, VectorStage
 from evidencerag.services.errors import (
@@ -56,37 +56,26 @@ class RetrievalConfig:
     budget_tokens: int
 
 
-_INT_KEYS = (
-    "retrieval_k",
-    "budget_tokens",
-    "history_max_turns",
-    "history_max_tokens",
-    "max_output_tokens",
-)
-_KNOWN_KEYS = frozenset({*_INT_KEYS, "temperature", "model"})
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ParsedConfig:
+    retrieval: RetrievalConfig
+    body: dict[str, Any]  # normalized
+    config_hash: str
 
 
-def parse_retrieval_config(body: dict[str, Any]) -> RetrievalConfig:
-    """Strict, flat keys; accepts the full ChatConfig key set and ignores generation keys.
-
-    TODO: replace with ``ChatConfig.from_body`` once chat (ADR-0032, PR #79) is merged. The
-    defaults below (retrieval_k=20, budget_tokens=2000) are chat's.
-    """
-    unknown = sorted(set(body) - _KNOWN_KEYS)
-    if unknown:
-        raise InvalidPipelineConfig(f"unknown config keys: {', '.join(unknown)}")
-    merged = {"retrieval_k": 20, "budget_tokens": 2000, **body}
-    for key in _INT_KEYS:
-        value = merged.get(key, 1)
-        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
-            raise InvalidPipelineConfig(f"config.{key} must be an integer >= 1")
-    temp = merged.get("temperature", 0.0)
-    if isinstance(temp, bool) or not isinstance(temp, int | float) or not 0 <= temp <= 2:
-        raise InvalidPipelineConfig("config.temperature must be a number between 0 and 2")
-    model = merged.get("model", "x")
-    if not isinstance(model, str) or not model.strip():
-        raise InvalidPipelineConfig("config.model must be a non-empty string")
-    return RetrievalConfig(k=merged["retrieval_k"], budget_tokens=merged["budget_tokens"])
+def parse_retrieval_config(body: dict[str, Any]) -> ParsedConfig:
+    """Validate with the shared strict parser; returns the config, normalized body and its hash."""
+    try:
+        normalized, config_hash = normalized_config_hash(body)
+    except ValueError as exc:
+        raise InvalidPipelineConfig(f"config: {exc}") from exc
+    return ParsedConfig(
+        retrieval=RetrievalConfig(
+            k=normalized["retrieval_k"], budget_tokens=normalized["budget_tokens"]
+        ),
+        body=normalized,
+        config_hash=config_hash,
+    )
 
 
 def _environment(golden: GoldenSet) -> dict[str, Any]:
@@ -132,7 +121,8 @@ async def start_run(
     The config body is stored in ``pipeline_configs`` (idempotent), so ``runs.config_hash``
     always names a stored config (ADR-0028 §1).
     """
-    parse_retrieval_config(config_body)
+    parsed = parse_retrieval_config(config_body)
+    config_body, config_hash = parsed.body, parsed.config_hash
     questions = golden.split(split)
     if not questions:
         raise InvalidPipelineConfig(f"golden split {split.value!r} has no questions")
@@ -143,7 +133,7 @@ async def start_run(
         return await repo.create_run(
             conn,
             build_id=build.id,
-            config_hash=pipeline_config_hash(config_body),
+            config_hash=config_hash,
             dataset=golden.dataset,
             dataset_version=golden.version,
             split=split.value,
@@ -172,7 +162,8 @@ async def execute_run(
     here, when ``build_id`` or ``split`` are given and differ, or when the embedder is not the
     one the build was made with.
     """
-    config = parse_retrieval_config(config_body)
+    parsed = parse_retrieval_config(config_body)
+    config, config_hash = parsed.retrieval, parsed.config_hash
     # One dedicated connection: the advisory lock is per session, so it dies with it.
     async with pool.connection() as conn:
         await conn.set_autocommit(True)
@@ -181,7 +172,7 @@ async def execute_run(
                 conn,
                 run_id,
                 config,
-                config_body,
+                config_hash,
                 golden,
                 embedder,
                 git_commit,
@@ -201,7 +192,7 @@ async def _execute(
     conn: Conn,
     run_id: UUID,
     config: RetrievalConfig,
-    config_body: dict[str, Any],
+    config_hash: str,
     golden: GoldenSet,
     embedder: Embedder,
     git_commit: str,
@@ -215,7 +206,7 @@ async def _execute(
     mismatches = [
         name
         for name, ours, theirs in (
-            ("config_hash", pipeline_config_hash(config_body), run.config_hash),
+            ("config_hash", config_hash, run.config_hash),
             ("git_commit", git_commit, run.git_commit),
             ("dataset", golden.dataset, run.dataset),
             ("dataset_version", golden.version, run.dataset_version),

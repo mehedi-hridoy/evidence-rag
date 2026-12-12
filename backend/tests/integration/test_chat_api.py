@@ -423,7 +423,9 @@ def test_validation_and_state_errors(migrated_db_url: str) -> None:
             "/conversations", json={"collection_id": str(coll), "pipeline_config_id": missing}
         )
         assert r.json()["error"]["code"] == "pipeline_config_not_found"
-        bad_cfg = insert_config(migrated_db_url, "bad", {"nope": 1})
+        bad_cfg = insert_config(
+            migrated_db_url, "bad", {}
+        )  # valid, but no model: not a chat config
         r = client.post(
             "/conversations", json={"collection_id": str(coll), "pipeline_config_id": str(bad_cfg)}
         )

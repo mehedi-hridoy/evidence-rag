@@ -251,8 +251,8 @@ def test_build_upsert_cannot_modify_finished_build(world: dict[str, Any]) -> Non
 
 def test_pipeline_config_immutable(migrated_db_url: str) -> None:
     async def go(conn: AsyncConnection[Any]) -> UUID:
-        cfg = await pipeline_configs.insert_or_get(conn, name="n", body={"a": 1})
-        again = await pipeline_configs.insert_or_get(conn, name="n", body={"a": 1})
+        cfg = await pipeline_configs.insert_or_get(conn, name="n", body={"retrieval_k": 5})
+        again = await pipeline_configs.insert_or_get(conn, name="n", body={"retrieval_k": 5})
         assert not again.created and again.id == cfg.id
         await conn.commit()
         return cfg.id

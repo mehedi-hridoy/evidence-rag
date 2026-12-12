@@ -1,6 +1,7 @@
 """CLI commands for evaluation runs and metrics (WB-1, WB-2). Registered from ``cli.py``."""
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Annotated
@@ -9,9 +10,10 @@ from uuid import UUID
 import typer
 
 from evidencerag.adapters.embedders.cache import CachedEmbedder
-from evidencerag.adapters.embedders.e5 import E5Embedder
+from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.git import GitError, current_commit
-from evidencerag.adapters.golden import load_golden
+from evidencerag.adapters.golden import GoldenFormatError, GoldenSet, load_golden
+from evidencerag.adapters.pipeline_yaml import PipelineYamlError, load_pipeline_yaml
 from evidencerag.adapters.storage import pipeline_configs
 from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
@@ -39,12 +41,25 @@ def _with_pool[T](fn: Callable[[Pool], Awaitable[T]]) -> T:
         raise typer.Exit(1) from exc
 
 
+def _load_golden(path: Path) -> GoldenSet:
+    try:
+        return load_golden(path)
+    except (GoldenFormatError, OSError) as exc:
+        typer.echo(f"error: golden file {path}: {exc}", err=True)
+        raise typer.Exit(1) from exc
+
+
+def _is_config_file(value: str) -> bool:
+    return "/" in value or "\\" in value or value.lower().endswith((".yaml", ".yml"))
+
+
 def register(app: typer.Typer) -> None:
     @app.command("run")
     def run_cmd(
         golden: Annotated[Path, typer.Option("--golden", help="golden/<corpus>/v<N>.jsonl")],
         config: Annotated[
-            str | None, typer.Option("--config", help="Pipeline config name (new runs).")
+            str | None,
+            typer.Option("--config", help="Pipeline config YAML file, or a stored config name."),
         ] = None,
         build: Annotated[
             UUID | None, typer.Option("--build", help="Ready index build (new runs).")
@@ -62,15 +77,27 @@ def register(app: typer.Typer) -> None:
     ) -> None:
         """Run a pipeline config over a golden split, or resume a run (resumable).
 
-        Pipeline configs cannot be created from the CLI yet (YAML configs: #50); a config
-        named here must already exist in pipeline_configs. With --resume, --build and --split
+        --config is a YAML file (a path or *.yaml; stored on first use, same content = same
+        hash) or the name of an already stored config. With --resume, --build and --split
         are optional; when given they must match the run or the resume is refused.
         """
         if resume is None and (config is None or build is None):
             raise typer.BadParameter("--config and --build are required for a new run")
         if split == Split.TEST and not allow_test:
             raise typer.BadParameter("the test split needs --allow-test (milestone gates only)")
-        golden_set = load_golden(golden)
+        golden_set = _load_golden(golden)
+        file_config = None
+        if config is not None and _is_config_file(config):
+            try:
+                file_config = load_pipeline_yaml(Path(config))
+            except PipelineYamlError as exc:
+                typer.echo(f"error: {exc}", err=True)
+                raise typer.Exit(1) from exc
+        try:
+            embedder_base = make_embedder_pair(Settings().embedder)[0]
+        except RuntimeError as exc:  # e.g. the e5 extra is not installed
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(1) from exc
         try:
             commit = current_commit()
         except GitError as exc:
@@ -86,13 +113,26 @@ def register(app: typer.Typer) -> None:
                     stored = await pipeline_configs.get_by_hash(conn, run.config_hash)
                     if stored is None:
                         raise InvalidPipelineConfig(f"config {run.config_hash} is not stored")
+                    if file_config is not None and file_config.config_hash != run.config_hash:
+                        raise InvalidPipelineConfig(
+                            f"--config hashes to {file_config.config_hash}, but run {resume}"
+                            f" used config {run.config_hash}"
+                        )
                     name, body = stored.name, stored.body
+                elif file_config is not None:
+                    name, body = file_config.name, file_config.body
                 else:
                     assert config is not None
                     found = await pipeline_configs.list_by_name(conn, config)
                     if not found:
                         raise InvalidPipelineConfig(f"no pipeline config named {config!r}")
-                    name, body = config, found[-1].body
+                    if len({c.config_hash for c in found}) > 1:
+                        hashes = ", ".join(sorted({c.config_hash for c in found}))
+                        raise InvalidPipelineConfig(
+                            f"config name {config!r} has several versions ({hashes});"
+                            " pass the YAML file instead"
+                        )
+                    name, body = config, found[0].body
             if resume is None:
                 assert build is not None
                 run_id = await runs.start_run(
@@ -111,7 +151,7 @@ def register(app: typer.Typer) -> None:
                 run_id=run_id,
                 config_body=body,
                 golden=golden_set,
-                embedder=CachedEmbedder(E5Embedder(), PgEmbeddingCache(pool)),
+                embedder=CachedEmbedder(embedder_base, PgEmbeddingCache(pool)),
                 git_commit=commit,
                 retry_failed=retry_failed,
                 build_id=build,
@@ -124,13 +164,30 @@ def register(app: typer.Typer) -> None:
             f" unfinished={out.unfinished}"
         )
 
+    config_app = typer.Typer(help="Pipeline config files.", no_args_is_help=True)
+    app.add_typer(config_app, name="config")
+
+    @config_app.command("show")
+    def config_show(
+        path: Annotated[Path, typer.Argument(help="Pipeline config YAML file.")],
+    ) -> None:
+        """Validate a config file and print its name, normalized body and hash."""
+        try:
+            cfg = load_pipeline_yaml(path)
+        except PipelineYamlError as exc:
+            typer.echo(f"error: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        typer.echo(f"name: {cfg.name}")
+        typer.echo(f"hash: {cfg.config_hash}")
+        typer.echo(json.dumps(cfg.body, indent=2, sort_keys=True))
+
     @app.command("metrics")
     def metrics_cmd(
         run_id: Annotated[UUID, typer.Argument(help="Run id.")],
         golden: Annotated[Path, typer.Option("--golden", help="Golden file the run used.")],
     ) -> None:
         """Compute (or complete) the retrieval metrics of a run from its stored traces."""
-        golden_set = load_golden(golden)
+        golden_set = _load_golden(golden)
         out = _with_pool(
             lambda pool: metrics.compute_run_metrics(pool, run_id=run_id, golden=golden_set)
         )
@@ -143,7 +200,7 @@ def register(app: typer.Typer) -> None:
         golden: Annotated[list[Path], typer.Option("--golden", help="Golden file(s).")],
     ) -> None:
         """Recompute missing metric values for every run (after a metric or golden bump)."""
-        sets = [load_golden(p) for p in golden]
+        sets = [_load_golden(p) for p in golden]
         outcomes, unmatched = _with_pool(
             lambda pool: metrics.backfill_metrics(pool, golden_sets=sets)
         )

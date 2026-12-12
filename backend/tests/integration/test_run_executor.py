@@ -14,7 +14,7 @@ from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.embedding import EmbedKind, Vector
 from evidencerag.core.evaluation.split import Split
-from evidencerag.domain.canonical import pipeline_config_hash
+from evidencerag.domain.pipeline import normalized_config_hash
 from evidencerag.services import runs
 from evidencerag.services.errors import InvalidPipelineConfig, RunBusy, RunMismatch
 
@@ -110,7 +110,7 @@ def test_run_gives_one_trace_per_question_and_records_provenance(
             assert run is not None
             assert (run.dataset, run.dataset_version, run.split) == ("fa", "v1", "dev")
             assert run.git_commit == COMMIT and run.status == "completed"
-            assert run.config_hash == pipeline_config_hash(CONFIG)
+            assert run.config_hash == normalized_config_hash(CONFIG)[1]
             items = await repo.done_items(conn, rid)
             assert [q for q, _ in items] == expected
             for _q, tid in items:
