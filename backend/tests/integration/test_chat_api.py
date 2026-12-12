@@ -90,7 +90,7 @@ def test_happy_path_streams_cites_persists_and_reloads(migrated_db_url: str) -> 
         status, text, finish, error, trace_id, last_seq = _gen(migrated_db_url, gid)
         assert (status, error, finish, last_seq) == ("completed", None, "stop", frames[-1].id)
         stages = scalar(migrated_db_url, "SELECT stages FROM traces WHERE id = %s", trace_id)
-        assert set(stages) == {"vector", "context", "generate"}
+        assert set(stages) == {"rewrite", "vector", "context", "generate"}
         assert stages["generate"]["finish_reason"] == "stop"
         assert scalar(migrated_db_url, "SELECT count(*) FROM llm_calls") == 1
         title = client.get(f"/conversations/{conv}").json()["title"]
@@ -478,3 +478,114 @@ def test_idempotency_key_replays_without_new_rows(migrated_db_url: str) -> None:
         assert scalar(migrated_db_url, "SELECT count(*) FROM generations") == 1
         other = send(client, conv, "different", **{"Idempotency-Key": "k1"})
         assert (other.status_code, other.json()["error"]["code"]) == (409, "idempotency_key_reused")
+
+
+# --- CHAT-2 follow-up rewrite and CHAT-3 history cap (ADR-015) ---
+
+
+class _QueryRecorder(FakeEmbedder):
+    def __init__(self) -> None:
+        super().__init__()
+        self.queries: list[str] = []
+
+    async def embed(self, kind: Any, texts: Any) -> Any:
+        if kind == "query":
+            self.queries.extend(texts)
+        return await super().embed(kind, texts)
+
+
+def _ask(client: httpx.Client, db: str, conv: str, content: str) -> str:
+    gid = str(send(client, conv, content).json()["generation_id"])
+    read_events(client, gid)
+    wait_status(db, gid, {"completed"})
+    return gid
+
+
+def _stages(db: str, gid: str) -> dict[str, Any]:
+    return dict(scalar(db, "SELECT t.stages FROM generations g JOIN traces t ON t.id = g.trace_id"
+                       " WHERE g.id = %s", gid))  # fmt: skip
+
+
+def test_second_turn_rewrites_and_retrieves_with_the_rewritten_query(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    emb = _QueryRecorder()
+    with running(migrated_db_url, embedder=emb) as srv:
+        client = srv.client()
+        conv = new_conversation(client, coll)
+        g1 = _ask(client, migrated_db_url, conv, "How do path parameters work?")
+        first = _stages(migrated_db_url, g1)["rewrite"]
+        assert first["skipped"] is True and first["fallback"] is False
+        assert emb.queries == ["How do path parameters work?"]  # first turn: raw question
+        g2 = _ask(client, migrated_db_url, conv, "and query ones?")
+        rw = _stages(migrated_db_url, g2)["rewrite"]
+        want = "How do path parameters work? and query ones?"  # fake: last user turn + follow-up
+        assert rw["original"] == "and query ones?" and rw["rewritten"] == want
+        assert rw["skipped"] is False and rw["fallback"] is False and rw["latency_ms"] >= 0
+        assert emb.queries[-1] == want
+        q, rewritten = rows(
+            migrated_db_url,
+            "SELECT t.query, t.rewritten_query FROM generations g"
+            " JOIN traces t ON t.id = g.trace_id WHERE g.id = %s", g2,
+        )[0]  # fmt: skip
+        assert (q, rewritten) == ("and query ones?", want)
+        # the model still sees the user's original question
+        assert srv.llm.last_messages[-1].content.endswith("Question: and query ones?")
+
+
+def test_rewrite_failure_falls_back_to_the_original_question(migrated_db_url: str) -> None:
+    from evidencerag.core.llm import LLMProviderError
+
+    coll = seed_index(migrated_db_url)
+    emb = _QueryRecorder()
+    llm = RecordingLLM(rewrite_failure=LLMProviderError("boom"))
+    with running(migrated_db_url, embedder=emb, llm=llm) as srv:
+        client = srv.client()
+        conv = new_conversation(client, coll)
+        _ask(client, migrated_db_url, conv, "How do path parameters work?")
+        g2 = _ask(client, migrated_db_url, conv, "and query ones?")
+        rw = _stages(migrated_db_url, g2)["rewrite"]
+        assert rw["fallback"] is True and rw["rewritten"] == "and query ones?"
+        assert emb.queries[-1] == "and query ones?"
+        assert (
+            scalar(
+                migrated_db_url,
+                "SELECT rewritten_query FROM traces ORDER BY created_at DESC LIMIT 1",
+            )
+            is None
+        )
+
+
+def test_rewrite_disabled_has_no_rewrite_stage(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    cfg = insert_config(
+        migrated_db_url, "norewrite", {"model": "fake-1", "rewrite": {"enabled": False}}
+    )
+    with running(migrated_db_url) as srv:
+        client = srv.client()
+        conv = new_conversation(client, coll, pipeline_config_id=str(cfg))
+        _ask(client, migrated_db_url, conv, "How do path parameters work?")
+        g2 = _ask(client, migrated_db_url, conv, "and query ones?")
+        assert "rewrite" not in _stages(migrated_db_url, g2)
+
+
+def test_history_cap_drops_the_oldest_turns_and_the_trace_lists_them(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    # ceil(len/4): "Question one about paths?" = 25 chars = 7 tokens, "Short answer." = 4.
+    # History u1(7) a1(4) u2(7) a2(4), cap 10: a2 fits (4), u2 would make 11 -> stop.
+    cfg = insert_config(migrated_db_url, "smallhist", {"model": "fake-1", "history_max_tokens": 10})
+    llm = RecordingLLM(answer="Short answer.")
+    with running(migrated_db_url, llm=llm) as srv:
+        client = srv.client()
+        conv = new_conversation(client, coll, pipeline_config_id=str(cfg))
+        _ask(client, migrated_db_url, conv, "Question one about paths?")
+        _ask(client, migrated_db_url, conv, "Question two about paths?")
+        g3 = _ask(client, migrated_db_url, conv, "Question three about paths?")
+        ids = [
+            str(r[0])
+            for r in rows(migrated_db_url,
+                          "SELECT id FROM messages WHERE conversation_id = %s ORDER BY seq", conv)
+        ]  # fmt: skip
+        ctx = _stages(migrated_db_url, g3)["context"]
+        assert ctx["history_turns"] == 1 and ctx["dropped_turns"] == 3
+        assert ctx["dropped_message_ids"] == ids[:3]  # u1, a1, u2: oldest first
+        assert [m.role for m in llm.last_messages] == ["system", "assistant", "user"]

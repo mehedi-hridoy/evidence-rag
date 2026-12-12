@@ -11,10 +11,22 @@ import re
 from collections.abc import AsyncGenerator
 
 from evidencerag.core.llm import Completion, Delta, LLMError, LLMProviderError, Message, Usage
+from evidencerag.core.rewrite import REWRITE_SYSTEM_PROMPT
 from evidencerag.domain.answer import ABSTAIN_PHRASE
 
 _BLOCK = re.compile(r"^\s*\[c(\d+)\][:\s]*(.+)$", re.MULTILINE)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s")
+
+
+def _rewrite_from_prompt(messages: list[Message]) -> str | None:
+    """Deterministic rewrite for the ADR-015 prompt: the latest earlier user turn, then the
+    follow-up. None when ``messages`` is not a rewrite prompt."""
+    if not messages or messages[0].content != REWRITE_SYSTEM_PROMPT:
+        return None
+    body = messages[-1].content
+    follow = body.rsplit("Follow-up question:", 1)[-1].split("\n\nStandalone query:")[0].strip()
+    users = re.findall(r"^user: (.*)$", body.split("\n\nFollow-up question:")[0], re.MULTILINE)
+    return f"{users[-1]} {follow}" if users else follow
 
 
 def _answer_from_prompt(messages: list[Message]) -> str:
@@ -37,7 +49,9 @@ class FakeLLMClient:
         fail_after_tokens: int | None = None,
         failure: LLMError | None = None,
         finish_reason: str = "stop",
+        rewrite_failure: LLMError | None = None,
     ) -> None:
+        self._rewrite_failure = rewrite_failure
         self._finish = finish_reason
         self._answer = answer
         self._delay = delay_s
@@ -77,6 +91,12 @@ class FakeLLMClient:
         max_tokens: int | None = None,
         seed: int | None = None,
     ) -> Completion:
+        rewrite = _rewrite_from_prompt(messages)
+        if rewrite is not None:  # non-streaming rewrite call (ADR-015)
+            self.calls += 1
+            if self._rewrite_failure is not None:
+                raise self._rewrite_failure
+            return Completion(rewrite, model, None, "stop", 0.0)
         parts: list[str] = []
         usage: Usage | None = None
         async for d in self.stream(messages, model):

@@ -17,6 +17,7 @@ DEFAULTS: dict[str, Any] = {
     "history_max_tokens": 1000,
     "max_output_tokens": 600,
     "temperature": 0.0,
+    "rewrite": {"enabled": True},
 }
 _INT_KEYS = (
     "retrieval_k",
@@ -72,6 +73,7 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
     if isinstance(temp, bool) or not isinstance(temp, int | float) or not 0 <= temp <= 2:
         raise ValueError("temperature must be a number between 0 and 2")
     merged["temperature"] = float(temp)
+    merged["rewrite"] = _normalize_rewrite(merged["rewrite"])
     if "bm25_k1" in merged:
         for key in ("bm25_k1", "bm25_b"):
             v = merged[key]
@@ -87,6 +89,18 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
     if "model" in merged and (not isinstance(merged["model"], str) or not merged["model"].strip()):
         raise ValueError("model must be a non-empty string")
     return merged
+
+
+def _normalize_rewrite(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError("rewrite must be an object")
+    unknown = sorted(set(value) - {"enabled"})
+    if unknown:
+        raise ValueError(f"unknown rewrite keys: {', '.join(map(str, unknown))}")
+    enabled = value.get("enabled", True)
+    if not isinstance(enabled, bool):
+        raise ValueError("rewrite.enabled must be a boolean")
+    return {"enabled": enabled}
 
 
 def _finite(v: int | float) -> bool:
@@ -154,6 +168,7 @@ class ChatConfig:
     history_max_tokens: int = 1000
     max_output_tokens: int = 600
     temperature: float = 0.0
+    rewrite_enabled: bool = True
 
     @property
     def retrieval_k(self) -> int:
@@ -171,6 +186,7 @@ class ChatConfig:
             "history_max_tokens": self.history_max_tokens,
             "max_output_tokens": self.max_output_tokens,
             "temperature": self.temperature,
+            "rewrite": {"enabled": self.rewrite_enabled},
         }
 
     @classmethod
@@ -188,4 +204,5 @@ class ChatConfig:
             history_max_tokens=merged["history_max_tokens"],
             max_output_tokens=merged["max_output_tokens"],
             temperature=merged["temperature"],
+            rewrite_enabled=merged["rewrite"]["enabled"],
         )

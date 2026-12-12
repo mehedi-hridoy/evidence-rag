@@ -39,6 +39,7 @@ class Settings(BaseSettings):
 
     # Chat (ADR-0030..0032). Run ONE uvicorn worker (ADR-0031 §9).
     llm_total_timeout_s: float = 120.0
+    rewrite_timeout_s: float = 10.0  # follow-up query rewrite call (ADR-015)
     sse_heartbeat_s: float = 15.0
     generation_cancel_wait_s: float = 5.0
     generation_shutdown_grace_s: float = 5.0
