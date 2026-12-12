@@ -1,7 +1,7 @@
 """Trace: what the engine did for one question (PRD §6, ADR-0028).
 
 Stages: ``rewrite`` (ADR-015), ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``reranked``
-(RET-4), ``context``, and for chat ``generate``.
+(RET-4), ``context``, and for chat ``generate`` and ``verify``.
 An absent stage means it did not run.
 Unknown optional keys inside a known stage are ignored on read (ADR-0028 §2).
 """
@@ -146,6 +146,22 @@ class GenerateStage:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class VerifyStage:
+    """Claim verification (ANS-4), eval traces only (ADR-0038 §7)."""
+
+    verifier: str
+    ms: float
+    claims: int
+    model: str | None = None
+    revision: str | None = None
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "ms", float(self.ms))
+        if not math.isfinite(self.ms) or self.ms < 0:
+            raise ValueError("ms must be finite and >= 0")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Trace:
     origin: Origin
     build_id: IndexBuildId
@@ -159,6 +175,7 @@ class Trace:
     rerank: RerankStage | None = None
     context: ContextStage | None = None
     generate: GenerateStage | None = None
+    verify: VerifyStage | None = None
     schema_version: int = TRACE_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -219,6 +236,14 @@ class Trace:
                 "output_chars": self.generate.output_chars,
                 "first_token_ms": self.generate.first_token_ms,
                 "total_ms": self.generate.total_ms,
+            }
+        if self.verify is not None:
+            stages["verify"] = {
+                "verifier": self.verify.verifier,
+                "ms": self.verify.ms,
+                "claims": self.verify.claims,
+                "model": self.verify.model,
+                "revision": self.verify.revision,
             }
         return stages
 
@@ -321,6 +346,16 @@ class Trace:
                 first_token_ms=None if first is None else float(first),
                 total_ms=float(g["total_ms"]),
             )
+        verify = None
+        if "verify" in stages:
+            v = stages["verify"]
+            verify = VerifyStage(
+                verifier=v["verifier"],
+                ms=float(v["ms"]),
+                claims=int(v["claims"]),
+                model=v.get("model"),
+                revision=v.get("revision"),
+            )
         return cls(
             origin=cast(Origin, origin),
             build_id=build_id,
@@ -334,6 +369,7 @@ class Trace:
             rerank=rerank,
             context=context,
             generate=generate,
+            verify=verify,
             schema_version=schema_version,
         )
 
