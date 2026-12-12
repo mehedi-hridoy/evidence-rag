@@ -163,6 +163,7 @@ def test_promote_bad_ids(client: TestClient, seeded: Seed) -> None:  # noqa: F81
         {"name": "x", "body": []},
         {"name": "x" * 100000, "body": {}},
         {"name": "a\x00b", "body": {}},
+        {"name": "x", "body": {"retriever": "bm25", "bm25_k1": 10**400}},
     ],
 )
 def test_pipeline_config_post_bad_bodies(client: TestClient, payload: dict[str, Any]) -> None:

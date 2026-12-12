@@ -15,7 +15,7 @@ from psycopg.rows import TupleRow
 
 from evidencerag.adapters.storage import build_content
 from evidencerag.core.lexical.bm25 import Bm25Index
-from evidencerag.core.lexical.tokenize import Stopwords
+from evidencerag.domain.pipeline import Stopwords
 
 logger = logging.getLogger(__name__)
 Conn = AsyncConnection[TupleRow]
@@ -37,24 +37,21 @@ class LexicalIndexCache:
             self._indexes.move_to_end(key)
             return index
         lock = self._locks.setdefault(key, asyncio.Lock())
-        try:
-            async with lock:
-                index = self._indexes.get(key)
-                if index is None:
-                    started = time.perf_counter()
-                    docs = await build_content.chunk_texts(conn, build_id)
-                    index = await asyncio.to_thread(Bm25Index.build, docs, stopwords=stopwords)
-                    logger.info(
-                        "bm25 index built build=%s docs=%d in %.2fs",
-                        build_id,
-                        index.n_docs,
-                        time.perf_counter() - started,
-                    )
-                    self._indexes[key] = index
-                    while len(self._indexes) > self._max:
-                        self._indexes.popitem(last=False)
-                self._indexes.move_to_end(key)
-                return index
-        finally:
-            if not lock.locked():  # no one holds it; drop it so locks do not accumulate
-                self._locks.pop(key, None)
+        # Locks live as long as the cache: dropping one under waiters would allow a second build.
+        async with lock:
+            index = self._indexes.get(key)
+            if index is None:
+                started = time.perf_counter()
+                docs = await build_content.chunk_texts(conn, build_id)
+                index = await asyncio.to_thread(Bm25Index.build, docs, stopwords=stopwords)
+                logger.info(
+                    "bm25 index built build=%s docs=%d in %.2fs",
+                    build_id,
+                    index.n_docs,
+                    time.perf_counter() - started,
+                )
+                self._indexes[key] = index
+                while len(self._indexes) > self._max:
+                    self._indexes.popitem(last=False)
+            self._indexes.move_to_end(key)
+            return index

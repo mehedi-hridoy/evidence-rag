@@ -6,6 +6,8 @@ A pure function of stored metric values; computed on request, never stored.
 from typing import Any
 from uuid import UUID
 
+import numpy as np
+
 from evidencerag.adapters.storage import runs_read as read
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.evaluation import retrieval_metrics as rm
@@ -87,10 +89,10 @@ async def compare_runs(
     return {
         "a": run_ref(ra),
         "b": run_ref(rb),
-        "metric": {"name": metric, "params": {"budget": budget, "theta": theta}},
+        "metric": {"name": metric, "params": main.params},
         "n": n,
-        "mean_a": sum(va) / n,
-        "mean_b": sum(vb) / n,
+        "mean_a": float(np.mean(va)),
+        "mean_b": float(np.mean(vb)),
         "mean_diff": interval.mean_diff,
         "interval": {
             "low": interval.low,

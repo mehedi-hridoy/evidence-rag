@@ -7,7 +7,7 @@ from evidencerag.domain.ids import ChunkId, DocumentId
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Hit:
-    """One ranked result. ``rank`` is 1-based; ``score`` is cosine similarity."""
+    """One ranked result. ``rank`` is 1-based; ``score`` is from the retriever that made it."""
 
     chunk_id: ChunkId
     rank: int

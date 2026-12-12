@@ -6,10 +6,10 @@ punctuation character split, so ``max_length`` gives ``max`` and ``length``. No 
 
 import re
 import unicodedata
-from typing import Literal
+
+from evidencerag.domain.pipeline import Stopwords
 
 TOKENIZER_VERSION = 1
-Stopwords = Literal["none", "english"]
 
 # Lucene's English stop set (33 words).
 _WORDS = (
