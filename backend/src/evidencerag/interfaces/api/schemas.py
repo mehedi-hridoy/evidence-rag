@@ -54,3 +54,26 @@ class UploadedDocumentOut(BaseModel):
 
 class UploadOut(BaseModel):
     documents: list[UploadedDocumentOut]
+
+
+class StartIndexBuildRequest(BaseModel):
+    """Fixed-size chunker settings; omitted fields default from settings."""
+
+    chunk_tokens: int | None = Field(default=None, ge=1, le=500)
+    overlap_tokens: int | None = Field(default=None, ge=0)
+
+
+class IndexBuildOut(BaseModel):
+    id: UUID
+    collection_id: UUID
+    status: Literal["building", "ready", "failed"]
+    chunker_config: dict[str, object]
+    embed_model: str
+    embed_revision: str
+    active: bool = Field(description="True when this is the collection's active build.")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class IndexBuildListOut(BaseModel):
+    items: list[IndexBuildOut]

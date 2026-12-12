@@ -57,3 +57,13 @@ async def list_page(conn: Conn, *, after: UUID | None, limit: int) -> list[Colle
             (after, limit),
         )
     return [_to_collection(row) for row in await cur.fetchall()]
+
+
+async def get_by_name(conn: Conn, name: str) -> Collection | None:
+    """The oldest collection with this name (names are not unique)."""
+    cur = await conn.execute(
+        "SELECT id, name, created_at FROM collections WHERE name = %s ORDER BY id LIMIT 1",
+        (name,),
+    )
+    row = await cur.fetchone()
+    return _to_collection(row) if row is not None else None

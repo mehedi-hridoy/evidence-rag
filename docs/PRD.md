@@ -349,6 +349,9 @@ REST resources plus one SSE stream per generation, all under `/api/v1`. Routers 
 | DELETE | /collections/{id} | Delete an empty collection (204); 409 `collection_not_empty` while it has documents or other dependent data, no cascade (ADR-0020, ADR-0029) |
 | DELETE | /collections/{id}/documents/{doc_id} | Delete a document (204); 404 `collection_not_found` / `document_not_found`; 409 `document_in_use` while an index build references it (ADR-0029) |
 | POST | /collections/{id}/documents | Upload files (multipart); starts an ingestion job |
+| POST | /collections/{id}/index-builds | Start an index build (optional `{"chunk_tokens","overlap_tokens"}`, defaults from settings); 202 with the build (`status: building`); 409 `build_in_progress`; 422 `collection_empty`. A v1 in-process stand-in for the ING-6 job; the build activates itself when ready |
+| GET | /collections/{id}/index-builds | List builds, newest first (`?limit=`, max 100) |
+| GET | /index-builds/{id} | Build status (`building`, `ready`, `failed`) and whether it is the active build |
 | GET | /ingestion-jobs/{id} | Job status and progress |
 | GET | /documents/{id}/passages?start=&end= | Source text around a citation, for the preview pane |
 | POST | /conversations | Create, with collection_id and optional pipeline_config_id |

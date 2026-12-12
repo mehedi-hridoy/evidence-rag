@@ -200,3 +200,37 @@ async def mark_failed_if_building(conn: Conn, build_id: UUID) -> None:
         " WHERE id = %s AND status = 'building'",
         (build_id,),
     )
+
+
+async def list_for_collection(conn: Conn, collection_id: UUID, *, limit: int) -> list[IndexBuild]:
+    """Newest first (UUIDv7 ids sort by creation time)."""
+    cur = await conn.execute(
+        "SELECT " + _COLUMNS + " FROM index_builds WHERE collection_id = %s"
+        " ORDER BY id DESC LIMIT %s",
+        (collection_id, limit),
+    )
+    return [_to_build(row) for row in await cur.fetchall()]
+
+
+async def active_build_id(conn: Conn, collection_id: UUID) -> UUID | None:
+    cur = await conn.execute(
+        "SELECT active_build_id FROM collections WHERE id = %s", (collection_id,)
+    )
+    row = await cur.fetchone()
+    return None if row is None else row[0]
+
+
+async def fail_orphaned_building(conn: Conn) -> list[UUID]:
+    """Fail 'building' rows whose advisory lock is free: no live builder holds them.
+
+    A row held by a live builder in another process is skipped (the try-lock fails).
+    Takes session locks on the connection. The caller must run this on an autocommit
+    connection (one statement, no transaction), then call ``unlock_all`` and close the
+    connection if that fails, so a lock never goes back to the pool.
+    """
+    cur = await conn.execute(
+        "UPDATE index_builds SET status = 'failed', finished_at = NOW()"
+        " WHERE status = 'building' AND pg_try_advisory_lock(hashtextextended(id::text, 0))"
+        " RETURNING id"
+    )
+    return [row[0] for row in await cur.fetchall()]

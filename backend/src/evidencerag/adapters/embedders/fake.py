@@ -33,3 +33,16 @@ class FakeEmbedder:
         seed = int(hashlib.sha256(model_input.encode("utf-8")).hexdigest()[:16], 16)
         v = np.random.default_rng(seed).standard_normal(self.dim).astype(np.float32)
         return (v / np.linalg.norm(v)).astype(np.float32)
+
+
+class FakeTokenizer:
+    """Whitespace-token spans; the tokenizer paired with FakeEmbedder."""
+
+    def token_spans(self, text: str) -> list[tuple[int, int]]:
+        spans: list[tuple[int, int]] = []
+        i = 0
+        for word in text.split():
+            start = text.index(word, i)
+            spans.append((start, start + len(word)))
+            i = start + len(word)
+        return spans
