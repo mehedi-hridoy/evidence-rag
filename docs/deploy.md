@@ -32,3 +32,7 @@ rebuild web after changing it).
   The model downloads on first use.
 - LLM: in `backend/.env` set `EVIDENCERAG_LLM_PROVIDER=openai`, `EVIDENCERAG_LLM_API_KEY=...`,
   and optionally `EVIDENCERAG_LLM_BASE_URL` / `EVIDENCERAG_LLM_MODEL`.
+
+## Smoke test
+
+`scripts/smoke.sh [BASE_URL]` (default `http://127.0.0.1:8000`) runs health, upload, index build, chat, stream and citation checks against the stack, and prints PASS or FAIL.
