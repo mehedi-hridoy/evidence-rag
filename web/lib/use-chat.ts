@@ -202,6 +202,8 @@ export function useConversation({
           sources: {},
           error: null,
           finishReason: null,
+          traceId: null,
+          unsupported: [],
         };
         setMessages((ms) => mergeMessages(ms, [user, assistant]));
         void streamGen(sent.generation_id, 0, reconcile, lifeRef.current.signal);

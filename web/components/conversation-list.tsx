@@ -37,10 +37,19 @@ export function ConversationList({
           <MessageSquarePlus className="h-4 w-4" />
         </Button>
       </div>
-      {q.isPending && <p className="text-xs text-neutral-500">Loading...</p>}
+      {q.isPending && (
+        <div role="status" aria-label="Loading conversations" className="flex flex-col gap-1">
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="h-6 animate-pulse rounded bg-neutral-200 dark:bg-neutral-800" />
+          ))}
+        </div>
+      )}
       {q.isError && (
         <p role="alert" className="text-xs text-red-600">
-          Could not load conversations.
+          {q.error instanceof Error ? q.error.message : "Could not load conversations."}{" "}
+          <button type="button" className="underline" onClick={() => void q.refetch()}>
+            Retry
+          </button>
         </p>
       )}
       {q.isSuccess && items.length === 0 && (

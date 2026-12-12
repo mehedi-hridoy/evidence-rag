@@ -111,7 +111,7 @@ describe("generation stream end to end (fake backend)", () => {
 
     let m: ChatMessage = {
       id: "m", seq: 2, role: "assistant", text: "", status: "streaming", generationId: "g",
-      sources: {}, error: null, finishReason: null,
+      sources: {}, error: null, finishReason: null, traceId: null, unsupported: [],
     };
     await streamGeneration(
       "g",

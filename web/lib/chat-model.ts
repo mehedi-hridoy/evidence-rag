@@ -28,6 +28,10 @@ export interface ChatMessage {
   sources: Record<string, Source>;
   error: GenerationError | null;
   finishReason: string | null;
+  /** Link target for the trace viewer; null until the generation is persisted. */
+  traceId: string | null;
+  /** Character ranges (in `text`) of sentences the verifier marked unsupported. */
+  unsupported: Array<{ start: number; end: number }>;
 }
 
 export const TERMINAL_EVENTS = new Set([
@@ -140,6 +144,37 @@ export function citationsToSources(cs: ApiCitation[]): Record<string, Source> {
   return out;
 }
 
+/** Distinct sentence spans whose citation verdict is "unsupported" (verdict is null today). */
+export function unsupportedRanges(cs: ApiCitation[]): Array<{ start: number; end: number }> {
+  const seen = new Set<string>();
+  const out: Array<{ start: number; end: number }> = [];
+  for (const c of cs) {
+    if (c.verdict !== "unsupported") continue;
+    const k = `${c.sentence_start}:${c.sentence_end}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ start: c.sentence_start, end: c.sentence_end });
+  }
+  return out;
+}
+
+export const ABSTAIN_PHRASE = "I could not find this in your documents.";
+
+/** True when the engine declined to answer (no usable context), not a normal answer. */
+export function isAbstain(m: Pick<ChatMessage, "text" | "finishReason" | "role">): boolean {
+  if (m.role !== "assistant") return false;
+  return m.finishReason === "no_context" || m.text.trim() === ABSTAIN_PHRASE;
+}
+
+/** Rewrite `[c1, c2]` as Markdown links `[c1](cite:c1) [c2](cite:c2)` so chips render in-flow. */
+export function citationsToMarkdown(text: string): string {
+  return splitCitations(text)
+    .map((p) =>
+      p.kind === "text" ? p.text : p.markers.map((mk) => `[${mk}](cite:${mk})`).join(" "),
+    )
+    .join("");
+}
+
 const KNOWN: GenerationStatus[] = ["streaming", "completed", "cancelled", "failed"];
 
 export function fromApiMessage(m: ApiMessage): ChatMessage {
@@ -155,6 +190,8 @@ export function fromApiMessage(m: ApiMessage): ChatMessage {
     sources: g ? citationsToSources(g.citations ?? []) : {},
     error: g ? errorFromApi(g.error) : null,
     finishReason: g?.finish_reason ?? null,
+    traceId: g?.trace_id ?? null,
+    unsupported: g ? unsupportedRanges(g.citations ?? []) : [],
   };
 }
 

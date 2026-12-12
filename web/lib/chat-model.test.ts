@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEvent,
+  citationsToMarkdown,
+  isAbstain,
   describeSendError,
   fromApiMessage,
   isTerminalEvent,
@@ -19,6 +21,8 @@ const blank = (over: Partial<ChatMessage> = {}): ChatMessage => ({
   sources: {},
   error: null,
   finishReason: null,
+  traceId: null,
+  unsupported: [],
   ...over,
 });
 
@@ -127,5 +131,17 @@ describe("describeSendError", () => {
   it("maps known codes and falls back", () => {
     expect(describeSendError("collection_not_indexed", "x")).toMatch(/index/i);
     expect(describeSendError("nope", "raw")).toBe("raw");
+  });
+});
+
+describe("citations markdown and states", () => {
+  it("rewrites marker groups as cite links", () => {
+    expect(citationsToMarkdown("A [c1, c2] b")).toBe("A [c1](cite:c1) [c2](cite:c2) b");
+  });
+  it("detects abstain answers", () => {
+    const base = { role: "assistant" as const, text: "x", finishReason: null };
+    expect(isAbstain({ ...base, finishReason: "no_context" })).toBe(true);
+    expect(isAbstain({ ...base, text: "I could not find this in your documents." })).toBe(true);
+    expect(isAbstain(base)).toBe(false);
   });
 });
