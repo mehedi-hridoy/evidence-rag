@@ -1,6 +1,6 @@
 # ADR-0035: Hybrid retrieval with RRF: config keys and trace stages
 
-- Status: proposed
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context

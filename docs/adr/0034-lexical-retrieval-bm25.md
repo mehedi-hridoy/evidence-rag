@@ -1,6 +1,6 @@
 # ADR-0034: Lexical retrieval with a hand-written BM25, in memory per index build
 
-- Status: proposed
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context

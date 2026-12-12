@@ -1,6 +1,6 @@
 # ADR-0036: Run comparison: paired bootstrap interval and exact McNemar
 
-- Status: proposed
+- Status: Accepted
 - Date: 2026-12-12
 
 ## Context
