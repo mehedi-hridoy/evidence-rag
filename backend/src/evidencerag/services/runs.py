@@ -10,7 +10,6 @@ loses at most the item in flight; ``resume`` repeats this for the items still pe
 
 import logging
 import platform
-import time
 from dataclasses import dataclass
 from importlib import metadata
 from typing import Any
@@ -24,15 +23,15 @@ from evidencerag.adapters.storage import build_content, pipeline_configs
 from evidencerag.adapters.storage import index_builds as builds_repo
 from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
-from evidencerag.adapters.storage.vector_search import search_build
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.evaluation.split import Split
+from evidencerag.core.lexical.tokenize import TOKENIZER_VERSION
 from evidencerag.domain.ids import IndexBuildId, QuestionId, RunId
 from evidencerag.domain.index_build import BuildStatus, IndexBuild
-from evidencerag.domain.pipeline import normalized_config_hash
+from evidencerag.domain.pipeline import RetrievalConfig, normalized_config_hash
 from evidencerag.domain.question import Question
-from evidencerag.domain.trace import ContextStage, Hit, Trace, VectorStage
+from evidencerag.domain.trace import ContextStage, Trace
 from evidencerag.services.errors import (
     BuildNotFound,
     BuildNotReady,
@@ -41,19 +40,13 @@ from evidencerag.services.errors import (
     RunMismatch,
     RunNotFound,
 )
+from evidencerag.services.lexical_index import LexicalIndexCache
+from evidencerag.services.retrieval import retrieve
 
 logger = logging.getLogger(__name__)
 Conn = AsyncConnection[TupleRow]
 
 MAX_ERROR_CHARS = 500
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class RetrievalConfig:
-    """The retrieval part of a pipeline config body (flat keys, same as chat's ChatConfig)."""
-
-    k: int
-    budget_tokens: int
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -70,9 +63,7 @@ def parse_retrieval_config(body: dict[str, Any]) -> ParsedConfig:
     except ValueError as exc:
         raise InvalidPipelineConfig(f"config: {exc}") from exc
     return ParsedConfig(
-        retrieval=RetrievalConfig(
-            k=normalized["retrieval_k"], budget_tokens=normalized["budget_tokens"]
-        ),
+        retrieval=RetrievalConfig.from_normalized(normalized),
         body=normalized,
         config_hash=config_hash,
     )
@@ -82,6 +73,7 @@ def _environment(golden: GoldenSet) -> dict[str, Any]:
     return {
         "golden_sha256": golden.sha256,
         "python": platform.python_version(),
+        "tokenizer_version": TOKENIZER_VERSION,
         "numpy": metadata.version("numpy"),
         "psycopg": metadata.version("psycopg"),
     }
@@ -154,6 +146,7 @@ async def execute_run(
     retry_failed: bool = False,
     build_id: UUID | None = None,
     split: Split | None = None,
+    lexical: LexicalIndexCache | None = None,
 ) -> RunOutcome:
     """Process the pending (and with ``retry_failed`` the failed) items of a run.
 
@@ -179,6 +172,7 @@ async def execute_run(
                 retry_failed,
                 build_id,
                 split,
+                lexical or LexicalIndexCache(),
             )
         finally:
             try:
@@ -199,6 +193,7 @@ async def _execute(
     retry_failed: bool,
     build_id: UUID | None,
     split: Split | None,
+    lexical: LexicalIndexCache,
 ) -> RunOutcome:
     run = await repo.get_run(conn, run_id)
     if run is None:
@@ -244,7 +239,13 @@ async def _execute(
     for question_id in todo:
         try:
             trace = await _answer(
-                conn, build, config, run.config_hash, by_id[QuestionId(question_id)], embedder
+                conn,
+                build,
+                config,
+                run.config_hash,
+                by_id[QuestionId(question_id)],
+                embedder,
+                lexical,
             )
             await repo.complete_item(conn, run.id, question_id, trace)
             done += 1
@@ -272,22 +273,22 @@ async def _answer(
     config_hash: str,
     question: Question,
     embedder: Embedder,
+    lexical: LexicalIndexCache,
 ) -> Trace:
-    started = time.perf_counter()
-    [vector] = await embedder.embed("query", [question.text])
-    hits = await search_build(conn, build=build, query=vector, k=config.k)
-    ms = (time.perf_counter() - started) * 1000
-    spans = await build_content.chunk_spans(conn, [h.chunk_id for h in hits])
-    ranked = [spans[h.chunk_id] for h in hits]
+    retrieved = await retrieve(
+        conn, build=build, query=question.text, config=config, embedder=embedder, lexical=lexical
+    )
+    spans = await build_content.chunk_spans(conn, [h.chunk_id for h in retrieved.hits])
+    ranked = [spans[h.chunk_id] for h in retrieved.hits]
     selected = select_within_budget(ranked, config.budget_tokens)
     return Trace(
         origin="eval",
         build_id=IndexBuildId(build.id),
         config_hash=config_hash,
         query=question.text,
-        vector=VectorStage(
-            hits=tuple(Hit(chunk=h.chunk_id, rank=h.rank, score=h.score) for h in hits), ms=ms
-        ),
+        vector=retrieved.vector,
+        bm25=retrieved.bm25,
+        fused=retrieved.fused,
         context=ContextStage(
             chunks=tuple(c.id for c in selected),
             history_turns=0,

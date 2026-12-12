@@ -79,7 +79,7 @@ def metric_specs() -> list[MetricSpec]:
 class MetricsOutcome:
     run_id: RunId
     traces: int  # traces scored
-    skipped: int  # traces without a vector stage
+    skipped: int  # traces without a ranking stage
     written: int  # new metric rows
     existing: int  # rows that were already there
 
@@ -154,10 +154,11 @@ async def _compute(conn: Conn, run_id: UUID, golden: GoldenSet) -> MetricsOutcom
     scored = skipped = written = existing = 0
     for question_id, trace_id in items:
         trace = await repo.get_trace(conn, trace_id)
-        if trace is None or trace.vector is None:
+        final = None if trace is None else trace.ranked_hits()
+        if final is None:
             skipped += 1
             continue
-        ranked = sorted(trace.vector.hits, key=lambda h: h.rank)
+        ranked = sorted(final, key=lambda h: h.rank)
         coords = await build_content.chunk_spans(conn, [h.chunk for h in ranked])
         chunks = [
             rm.RetrievedChunk(

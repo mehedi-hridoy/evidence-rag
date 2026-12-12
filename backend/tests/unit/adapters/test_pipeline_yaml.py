@@ -150,5 +150,5 @@ def test_normalization_is_idempotent(body: dict[str, object]) -> None:
 
 
 def test_chat_default_hash_is_pinned() -> None:
-    body = {"model": "some-model", **DEFAULTS}
+    body = {"model": "some-model", "retriever": "vector", **DEFAULTS}  # ADR-0035 added retriever
     assert pipeline_config_hash(body) == normalized_config_hash(body)[1]

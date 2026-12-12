@@ -1,11 +1,14 @@
 import pytest
 
+from evidencerag.domain.pipeline import RetrievalConfig
 from evidencerag.services.errors import InvalidPipelineConfig
-from evidencerag.services.runs import RetrievalConfig, parse_retrieval_config
+from evidencerag.services.runs import parse_retrieval_config
 
 
 def test_defaults_match_chat() -> None:
-    assert parse_retrieval_config({}).retrieval == RetrievalConfig(k=20, budget_tokens=2000)
+    assert parse_retrieval_config({}).retrieval == RetrievalConfig(
+        retriever="vector", k=20, budget_tokens=2000
+    )
 
 
 def test_full_chat_key_set_is_accepted() -> None:
@@ -18,7 +21,9 @@ def test_full_chat_key_set_is_accepted() -> None:
         "max_output_tokens": 50,
         "temperature": 0.5,
     }
-    assert parse_retrieval_config(body).retrieval == RetrievalConfig(k=7, budget_tokens=900)
+    assert parse_retrieval_config(body).retrieval == RetrievalConfig(
+        retriever="vector", k=7, budget_tokens=900
+    )
 
 
 @pytest.mark.parametrize(
