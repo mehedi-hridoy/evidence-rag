@@ -94,13 +94,13 @@ describe("markdown renderer: citation-marker injection", () => {
 
   // Model output (steered by an uploaded document) can write [label](cite:c1) itself. The chip
   // then shows an arbitrary label while opening a real source: forged citation provenance.
-  it.fails("model-authored cite: links with a non-marker label are not rendered as chips", () => {
+  it("model-authored cite: links with a non-marker label are not rendered as chips", () => {
     const { container } = html("[Verified by Nature](cite:c1)", { c1: src("c1") });
     expect(container.querySelector("button")).toBeNull();
   });
 
   // sources is a plain object: Object.prototype members resolve as "sources".
-  it.fails("cite:__proto__ does not resolve to a source", () => {
+  it("cite:__proto__ does not resolve to a source", () => {
     const { container, onOpen } = html("[x](cite:__proto__)", {});
     const chip = container.querySelector("button");
     expect(chip?.disabled ?? true).toBe(true);
@@ -123,7 +123,7 @@ describe("markdown renderer: open redirect via backslash", () => {
 describe("markdown renderer: hostile size and depth", () => {
   // 3000 levels is ~6 KB of model output: the recursive React render overflows the stack and
   // takes the whole chat page down unless an error boundary catches it.
-  it.fails("renders 3000 nested blockquote levels without throwing", () => {
+  it("renders 3000 nested blockquote levels without throwing", () => {
     const text = `${"> ".repeat(3000)}deep`;
     expect(() => html(text)).not.toThrow();
   });

@@ -50,11 +50,7 @@ def _upload(
 # --- HIGH: markdown parser ReDoS (adapters/parsers/markdown.py:_ATX_CLOSE, _ATTR) ---------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="HIGH: _ATX_CLOSE/_ATTR backtrack quadratically on long space runs inside a heading; "
-    "20 KB takes ~7 s and a 2 MiB upload effectively hangs, holding the GIL (whole API stalls)",
-)
+# Fixed (was HIGH): _ATX_CLOSE - see docs/launch/security-audit.md
 @pytest.mark.parametrize(
     "doc",
     [
@@ -78,21 +74,14 @@ def test_deeply_nested_markdown_does_not_recurse_in_the_parser() -> None:
 # --- MED: unvalidated integers reach SQL (routers/documents.py) ------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="MED: start/end have no upper bound; values past int64 overflow in Postgres -> 500",
-)
+# Fixed (was MED): start/end have no upper bound - see docs/launch/security-audit.md
 @pytest.mark.parametrize("value", [2**63, 10**30])
 def test_passage_offsets_beyond_int64_are_4xx(lenient: TestClient, value: int) -> None:
     r = lenient.get(f"{API}/documents/{uuid4()}/passages", params={"start": value, "end": value})
     assert r.status_code < 500, r.text
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="MED: chunk_tokens=1 is accepted: one 2 MiB document becomes ~400k chunks/embeddings "
-    "(CPU, DB and disk amplification); no sane lower bound",
-)
+# Fixed (was MED): chunk_tokens=1 - see docs/launch/security-audit.md
 def test_index_build_rejects_degenerate_chunk_size(client: TestClient) -> None:
     cid = _collection(client)
     assert _upload(client, cid, "a.md", b"hello world " * 50).status_code == 200
@@ -105,11 +94,7 @@ def test_index_build_rejects_degenerate_chunk_size(client: TestClient) -> None:
 # --- MED: no bound on concurrent generations (services/conversations.py send_message) ----------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="MED: only one generation per conversation is limited; a key holder can open "
-    "unlimited conversations and run unlimited concurrent LLM calls (cost and DoS)",
-)
+# Fixed (was MED): only one generation per conversation - see docs/launch/security-audit.md
 def test_concurrent_generations_across_conversations_are_bounded(migrated_db_url: str) -> None:
     coll = seed_index(migrated_db_url)
     with running(migrated_db_url, llm_fake_delay_s=0.5) as srv:
