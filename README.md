@@ -1,10 +1,165 @@
-# evidence-rag
+# EvidenceRAG
+
+Evidence-grounded RAG with verifiable citations, plus a workbench for measuring whether a
+retrieval pipeline change actually helped.
+
+You upload documents, ask questions in a streaming chat, and every sentence of the answer can
+carry citations that open the exact source passage. The same engine runs golden-set evaluations,
+so any chat answer and any evaluation item produce the same kind of execution trace.
+
+## Principles
+
+These come from [PRD §1](docs/PRD.md) and are not negotiable.
+
+1. **The user experience is real.** Upload, converse, watch answers stream, click citations,
+   open the source passage, return to old conversations.
+2. **The workbench is real.** Configure pipelines, run evaluations, compare runs and read traces.
+   No decorative metrics: every number traces back to stored data.
+3. **Both sides share one system.** A chat question runs through the same retrieval and
+   generation code as a golden-set question and produces the same kind of trace.
+
+## Features on `dev` today
+
+Chat app (Next.js, `web/`)
+- Collections: create, rename, delete; upload Markdown documents; delete documents (refused while an index build uses them, ADR-0029).
+- Index builds: immutable, idempotent builds per collection (ADR-0027), triggered from the UI, API or CLI.
+- Streaming chat over SSE with replay, stop (cancel) mid-generation, conversation history and follow-up turns with a windowed history.
+- Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage (`GET /documents/{id}/passages`).
+- Explicit abstention phrase when no evidence is retrieved (ADR-0032).
+- Links from chat answers to their traces.
+
+Workbench (`/workbench`: runs, run detail, compare, traces, configs)
+- Resumable evaluation run executor (CLI), with per-item traces and stored metrics.
+- Retrieval metrics at equal token budgets: Recall@B, Hit@B, MRR@10, budget fill.
+- Run comparison: per-question wins/losses/ties, 95% paired bootstrap interval, exact McNemar on Hit@B (ADR-0036).
+- Strict YAML pipeline configs with a stable hash (ADR-0033).
+- Trace promotion into the golden set (API: `POST /traces/{id}/promote`).
+
+Retrieval and core (hand-written, NumPy only for stats)
+- Fixed-size token chunker with overlap; evidence-span resolution to character offsets.
+- pgvector exact search and a NumPy exact-cosine reference.
+- BM25 with its own tokenizer and inverted index, RRF fusion and a hybrid retriever (ADR-0034, ADR-0035).
+- Deterministic dev/test golden split (ADR-0024); agent-drafted, user-curated golden candidates for corpus A (ADR-0023). The golden set is **not frozen yet**.
+
+Platform
+- FastAPI, PostgreSQL + pgvector, plain SQL (psycopg 3), numbered migrations, structured JSON logs, request IDs, a uniform error envelope.
+- OpenAI-compatible LLM client with streaming, retries before the first token and a cache for evaluation; deterministic fake LLM and fake embedder for tests and demos.
+- e5-small embedder pinned by ADR-0026 (optional image build).
+- Docker Compose profile for the full stack ([docs/deploy.md](docs/deploy.md)).
+
+### In progress
+
+Being built by other branches at the time of writing; no promises about contents or timing.
+TXT and PDF parsers, a reranker, regenerate, query rewrite, the answer verifier, access keys and a TLS proxy.
+
 ## Quick start
+
+Docker only:
+
+```bash
+docker compose -p evidence-rag --profile app up -d --build
+```
+
+Open http://localhost:3000. Health: http://127.0.0.1:8000/api/v1/health.
+
+Out of the box the stack uses a **fake LLM and fake embedder**, so you can exercise upload, index
+build and chat streaming with citations without any keys. Answers from the fake LLM are not
+meaningful; configure a real LLM below for real answers.
+
+Local development (Postgres in Docker, API on the host):
 
 ```bash
 docker compose up -d db            # Postgres + pgvector on localhost:5434
 cd backend && uv sync
+uv run evidencerag migrate
 uv run uvicorn evidencerag.interfaces.api.app:create_app --factory --reload
 ```
 
-Health check: http://127.0.0.1:8000/api/v1/health
+## Configuration
+
+Settings use the `EVIDENCERAG_` prefix (`backend/src/evidencerag/settings.py`). Put secrets in
+`backend/.env` (git-ignored, read by compose).
+
+| Variable | Default | Notes |
+|---|---|---|
+| `EVIDENCERAG_LLM_PROVIDER` | `fake` | set `openai` for any OpenAI-compatible endpoint |
+| `EVIDENCERAG_LLM_API_KEY` | empty | |
+| `EVIDENCERAG_LLM_MODEL` | `gpt-4o-mini` | |
+| `EVIDENCERAG_LLM_BASE_URL` | `https://api.openai.com/v1` | point at another compatible server if needed |
+| `EVIDENCERAG_EMBEDDER` | `fake` in compose | `e5` for the real model |
+
+Real embedder: build the api image with the model extra, then select it.
+
+```bash
+WITH_MODEL=true docker compose -p evidence-rag --profile app build api
+# then in backend/.env:  EVIDENCERAG_EMBEDDER=e5
+```
+
+The model downloads on first use and the image is large. More in [docs/deploy.md](docs/deploy.md).
+
+## Architecture
+
+Layers point inward: `domain <- core <- adapters <- services <- interfaces`. `core` does no I/O;
+this is enforced in CI by import-linter.
+
+```mermaid
+flowchart LR
+  subgraph Interfaces
+    WEB[Next.js app] --> API[FastAPI routers + SSE]
+    CLI[CLI: ingest, build, run, metrics]
+  end
+  API --> SVC[Services: engine, runs, compare]
+  CLI --> SVC
+  SVC --> CORE[Core: chunking, BM25, RRF, metrics, stats, claims]
+  SVC --> AD[Adapters: Postgres/pgvector, LLM, embedders, parsers]
+  CORE --> DOM[Domain types]
+  AD --> DOM
+  AD --> PG[(PostgreSQL + pgvector)]
+  AD --> LLM[LLM provider]
+```
+
+Code lives in `backend/src/evidencerag/{domain,core,adapters,services,interfaces}`. Decisions are
+in [docs/adr](docs/adr/README.md); the ones worth reading first:
+
+- [0026 embedding model pin](docs/adr/0026-embedding-model-pin.md), [0027 index-build identity](docs/adr/0027-index-build-identity.md)
+- [0028 trace and run storage](docs/adr/0028-trace-and-run-storage.md)
+- [0031 generation lifecycle and SSE replay](docs/adr/0031-generation-task-lifecycle-and-sse-replay.md)
+- [0032 answer_question contract and citations](docs/adr/0032-answer-question-contract-and-citations.md)
+- [0034 BM25](docs/adr/0034-lexical-retrieval-bm25.md), [0035 hybrid retrieval](docs/adr/0035-hybrid-retrieval-config-and-trace-stages.md)
+- [0036 run comparison statistics](docs/adr/0036-run-comparison-statistics.md)
+
+The full requirements are in [docs/PRD.md](docs/PRD.md).
+
+## Evaluation workflow
+
+CLI (from `backend/`, see `uv run evidencerag --help`):
+
+```bash
+uv run evidencerag ingest ...                    # load a folder into a collection
+uv run evidencerag build --collection <name>     # immutable index build
+uv run evidencerag config show <config.yml>      # validate a pipeline config and print its hash
+uv run evidencerag run --golden golden/<corpus>/v1.jsonl --config <config.yml> --build <id>
+uv run evidencerag metrics ...                   # metrics for a run
+```
+
+Runs default to the dev split; the test split needs `--allow-test` and is for milestone gates.
+Runs are resumable (`--resume`). Then open `/workbench` to browse runs, compare two runs
+(paired bootstrap interval and McNemar, ADR-0036), and inspect any trace stage by stage.
+Comparison and trace views are read-only in the UI; runs are started from the CLI.
+
+## Development
+
+From `backend/` (Postgres needed for integration tests: `docker compose up -d db`):
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy src && uv run lint-imports && uv run pytest -q
+```
+
+From `web/`: `npm ci && npm run lint && npm test && npm run build`.
+
+Branches: `dev` (default) -> `qa` -> `main`, see [ADR-0022](docs/adr/0022-branching-and-promotion.md).
+Test status and open gates: [docs/launch/test-report.md](docs/launch/test-report.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).
