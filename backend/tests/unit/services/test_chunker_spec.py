@@ -69,3 +69,22 @@ def test_fixed_spec_rejects_oversized_window() -> None:
     with pytest.raises(ValueError, match="chunk_tokens"):
         fixed_chunker_spec(FixedChunkerConfig(chunk_tokens=501, overlap_tokens=0))
     fixed_chunker_spec(FixedChunkerConfig(chunk_tokens=500, overlap_tokens=0))
+
+
+def test_structure_spec_identity_differs_from_fixed() -> None:
+    from evidencerag.core.chunking import structure
+    from evidencerag.core.chunking.structure import StructureChunkerConfig
+    from evidencerag.services.chunkers import chunker_spec
+
+    cfg = StructureChunkerConfig(chunk_tokens=4, overlap_tokens=1)
+    spec = chunker_spec(cfg)
+    assert spec.config() == {
+        "chunk_tokens": 4,
+        "overlap_tokens": 1,
+        "name": "structure",
+        "version": structure.VERSION,
+    }
+    fixed_spec = fixed_chunker_spec(FixedChunkerConfig(chunk_tokens=4, overlap_tokens=1))
+    assert spec.config() != fixed_spec.config()
+    with pytest.raises(ValueError):
+        chunker_spec(StructureChunkerConfig(chunk_tokens=501, overlap_tokens=0))
