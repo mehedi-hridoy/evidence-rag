@@ -1,6 +1,6 @@
 # ADR-0032: The `answer_question` Contract, Context Labels and Citation Mapping
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 
 ## Context

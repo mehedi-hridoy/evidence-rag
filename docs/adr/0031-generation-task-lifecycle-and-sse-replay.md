@@ -1,6 +1,6 @@
 # ADR-0031: Generation Task Lifecycle, Cancellation and SSE Replay
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 
 ## Context
