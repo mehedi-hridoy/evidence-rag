@@ -45,3 +45,41 @@ def test_cli_test_split_needs_explicit_flag(tmp_path: Path) -> None:
         app, [*args, "--golden", str(g), "--split", "test"]
     )
     assert result.exit_code != 0 and "--allow-test" in result.output
+
+
+def test_load_golden_provenance_fields_default_and_round_trip(tmp_path: Path) -> None:
+    plain = question("fa-001", "a")
+    drafted = {
+        **question("fa-002", "b"),
+        "drafted_by": "agent",
+        "edited": True,
+        "source_file": "x.md",
+    }
+    g = load_golden(write_golden(tmp_path, [plain, drafted]))
+    first, second = g.questions
+    assert (first.drafted_by, first.edited) == ("user", False)
+    assert (second.drafted_by, second.edited) == ("agent", True)
+
+
+@pytest.mark.parametrize("extra", [{"drafted_by": 1}, {"edited": "no"}])
+def test_load_golden_rejects_bad_provenance_types(tmp_path: Path, extra: dict[str, object]) -> None:
+    with pytest.raises(GoldenFormatError):
+        load_golden(write_golden(tmp_path, [{**question("fa-001", "a"), **extra}]))
+
+
+def test_question_rejects_unknown_drafted_by() -> None:
+    import pytest
+
+    from evidencerag.domain.question import Question, QuestionType
+
+    with pytest.raises(ValueError, match="drafted_by"):
+        Question(
+            id="q1",
+            text="t",
+            type=QuestionType.UNANSWERABLE,
+            paraphrased=False,
+            answerable=False,
+            reference_answer="",
+            evidence=(),
+            drafted_by="robot",
+        )

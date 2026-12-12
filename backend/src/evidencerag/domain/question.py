@@ -23,12 +23,16 @@ class Question:
     answerable: bool
     reference_answer: str
     evidence: tuple[EvidenceQuote, ...]
+    drafted_by: str = "user"  # ADR-0023: "agent" for agent-drafted candidates
+    edited: bool = False  # true once the user has rewritten or verified the record
 
     def __post_init__(self) -> None:
         if not self.id.strip():
             raise ValueError("id must not be blank")
         if not self.text.strip():
             raise ValueError("text must not be blank")
+        if self.drafted_by not in ("user", "agent"):
+            raise ValueError("drafted_by must be 'user' or 'agent'")
         if self.answerable != (self.type != QuestionType.UNANSWERABLE):
             raise ValueError("answerable must equal (type != unanswerable)")
         if self.answerable:
