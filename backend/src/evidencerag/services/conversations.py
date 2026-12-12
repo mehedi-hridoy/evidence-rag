@@ -358,7 +358,7 @@ async def run_generation(
                             asyncio.get_running_loop().time() + settings.llm_total_timeout_s
                         )
                         live.emit(
-                            RetrievalCompleted(ms=ev.vector.ms, chunks=chunk_payloads(ev.chunks))
+                            RetrievalCompleted(ms=ev.retrieval_ms, chunks=chunk_payloads(ev.chunks))
                         )
                     elif isinstance(ev, TextDelta):
                         assert progress.parts is not None

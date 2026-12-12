@@ -7,11 +7,10 @@ Closing the generator (or cancelling its consumer) closes the provider stream.
 
 import time
 from collections.abc import AsyncGenerator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage.db import Pool
-from evidencerag.adapters.storage.vector_search import search_build
 from evidencerag.core.claims import strip_markers
 from evidencerag.core.context import approx_tokens, render_prompt, window_history
 from evidencerag.core.embedding import Embedder
@@ -24,14 +23,16 @@ from evidencerag.domain.index_build import IndexBuild
 from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import ContextChunk
 from evidencerag.domain.trace import (
+    Bm25Stage,
     ContextStage,
     GenerateStage,
-    Hit,
     Origin,
+    RankingStage,
     Trace,
-    VectorStage,
 )
 from evidencerag.services.errors import EngineError
+from evidencerag.services.lexical_index import LexicalIndexCache
+from evidencerag.services.retrieval import retrieve
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -40,13 +41,17 @@ class EngineDeps:
     query_embedder: Embedder  # the uncached embedder: questions do not enter the shared cache
     llm: LLMClient
     llm_provider: str = "fake"
+    lexical: LexicalIndexCache = field(default_factory=LexicalIndexCache)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Prepared:
     """Retrieval and context are done; the prompt is ready."""
 
-    vector: VectorStage
+    vector: RankingStage | None
+    bm25: Bm25Stage | None
+    fused: RankingStage | None
+    retrieval_ms: float  # retrieval plus loading the chunk texts
     context: ContextStage
     chunks: tuple[ContextChunk, ...]
     prompt_hash: str
@@ -98,14 +103,20 @@ async def answer_question(
     """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
     t0 = time.perf_counter()
-    vectors = await deps.query_embedder.embed("query", [question])
     async with deps.pool.connection() as conn:
-        hits = await search_build(conn, build=build, query=vectors[0], k=config.retrieval_k)
+        retrieved = await retrieve(
+            conn,
+            build=build,
+            query=question,
+            config=config.retrieval,
+            embedder=deps.query_embedder,
+            lexical=deps.lexical,
+        )
         try:
-            ranked = await chunks_repo.load_context(conn, hits)
+            ranked = await chunks_repo.load_context(conn, retrieved.hits)
         except LookupError as exc:
             raise EngineError(str(exc)) from exc
-    vector_ms = _ms(t0)
+    retrieval_ms = _ms(t0)
 
     selected = tuple(select_within_budget(ranked, config.budget_tokens))
     shown = [Turn(role=t.role, text=strip_markers(t.text)) if t.role == "assistant" else t
@@ -118,10 +129,10 @@ async def answer_question(
     )
     messages = render_prompt(kept, selected, question)
     prepared = Prepared(
-        vector=VectorStage(
-            hits=tuple(Hit(chunk=h.chunk_id, rank=h.rank, score=h.score) for h in hits),
-            ms=vector_ms,
-        ),
+        vector=retrieved.vector,
+        bm25=retrieved.bm25,
+        fused=retrieved.fused,
+        retrieval_ms=retrieval_ms,
         context=ContextStage(
             chunks=tuple(c.chunk_id for c in selected),
             history_turns=len(kept),
@@ -235,6 +246,8 @@ def build_trace(
         config_hash=config.config_hash,
         query=question,
         vector=None if prepared is None else prepared.vector,
+        bm25=None if prepared is None else prepared.bm25,
+        fused=None if prepared is None else prepared.fused,
         context=None if prepared is None else prepared.context,
         generate=generate,
     )

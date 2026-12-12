@@ -135,7 +135,7 @@ def test_unstorable_text_rejected(text: str) -> None:
 def test_unknown_optional_keys_are_tolerated() -> None:
     doc = make().to_json()
     doc["stages"]["vector"]["future_key"] = 1
-    doc["stages"]["bm25"] = {"hits": [], "ms": 1}
+    doc["stages"]["rerank"] = {"hits": [], "ms": 1}
     assert Trace.from_json(doc) == make()
 
 

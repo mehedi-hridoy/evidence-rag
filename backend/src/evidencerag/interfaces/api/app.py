@@ -32,6 +32,7 @@ from evidencerag.services.config import ChatSetup
 from evidencerag.services.engine import EngineDeps
 from evidencerag.services.generations import GenerationRegistry
 from evidencerag.services.index_build_jobs import IndexBuildJobs
+from evidencerag.services.lexical_index import LexicalIndexCache
 from evidencerag.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -103,6 +104,7 @@ def create_app(
                 query_embedder=embedder,
                 llm=chat_llm,
                 llm_provider=settings.llm_provider,
+                lexical=LexicalIndexCache(),
             )
             chat_setup = ChatSetup(pool, settings)
             app.state.chat_setup = chat_setup

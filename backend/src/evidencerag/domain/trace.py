@@ -1,6 +1,6 @@
 """Trace: what the engine did for one question (PRD §6, ADR-0028).
 
-Phase 2 records the ``vector`` and ``context`` stages; chat adds ``generate`` (ADR-0032).
+Stages: ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``context``, and for chat ``generate``.
 An absent stage means it did not run.
 Unknown optional keys inside a known stage are ignored on read (ADR-0028 §2).
 """
@@ -50,9 +50,26 @@ class Hit:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
-class VectorStage:
+class RankingStage:
+    """A ranked list with its timing: the ``vector`` and ``fused`` stages."""
+
     hits: tuple[Hit, ...]
     ms: float
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "ms", float(self.ms))
+        if not math.isfinite(self.ms) or self.ms < 0:
+            raise ValueError("ms must be finite and >= 0")
+
+
+VectorStage = RankingStage
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Bm25Stage:
+    hits: tuple[Hit, ...]
+    ms: float
+    tokenizer_version: int
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "ms", float(self.ms))
@@ -100,7 +117,9 @@ class Trace:
     config_hash: str
     query: str
     rewritten_query: str | None = None
-    vector: VectorStage | None = None
+    vector: RankingStage | None = None
+    bm25: Bm25Stage | None = None
+    fused: RankingStage | None = None
     context: ContextStage | None = None
     generate: GenerateStage | None = None
     schema_version: int = TRACE_SCHEMA_VERSION
@@ -115,16 +134,24 @@ class Trace:
         if self.schema_version != TRACE_SCHEMA_VERSION:
             raise UnknownTraceVersionError(f"unknown trace schema_version {self.schema_version}")
 
+    def ranked_hits(self) -> tuple[Hit, ...] | None:
+        """The final ranking (ADR-0035): ``fused`` if present, else the single retriever's hits."""
+        for stage in (self.fused, self.vector, self.bm25):
+            if stage is not None:
+                return stage.hits
+        return None
+
     def stages_to_json(self) -> dict[str, Any]:
         stages: dict[str, Any] = {}
         if self.vector is not None:
-            stages["vector"] = {
-                "hits": [
-                    {"chunk": str(h.chunk), "rank": h.rank, "score": h.score}
-                    for h in self.vector.hits
-                ],
-                "ms": self.vector.ms,
+            stages["vector"] = _ranking_json(self.vector)
+        if self.bm25 is not None:
+            stages["bm25"] = {
+                **_ranking_json(self.bm25),
+                "tokenizer_version": self.bm25.tokenizer_version,
             }
+        if self.fused is not None:
+            stages["fused"] = _ranking_json(self.fused)
         if self.context is not None:
             stages["context"] = {
                 "chunks": [str(c) for c in self.context.chunks],
@@ -193,15 +220,13 @@ class Trace:
         """Rebuild from DB columns. Unknown schema versions fail loudly (ADR-0028 §2)."""
         if schema_version != TRACE_SCHEMA_VERSION:
             raise UnknownTraceVersionError(f"unknown trace schema_version {schema_version}")
-        vector = None
-        if "vector" in stages:
-            v = stages["vector"]
-            vector = VectorStage(
-                hits=tuple(
-                    Hit(chunk=ChunkId(UUID(h["chunk"])), rank=h["rank"], score=float(h["score"]))
-                    for h in v["hits"]
-                ),
-                ms=float(v["ms"]),
+        vector = _ranking_from_json(stages["vector"]) if "vector" in stages else None
+        fused = _ranking_from_json(stages["fused"]) if "fused" in stages else None
+        bm25 = None
+        if "bm25" in stages:
+            b = _ranking_from_json(stages["bm25"])
+            bm25 = Bm25Stage(
+                hits=b.hits, ms=b.ms, tokenizer_version=int(stages["bm25"]["tokenizer_version"])
             )
         context = None
         if "context" in stages:
@@ -230,10 +255,29 @@ class Trace:
             query=query,
             rewritten_query=rewritten_query,
             vector=vector,
+            bm25=bm25,
+            fused=fused,
             context=context,
             generate=generate,
             schema_version=schema_version,
         )
+
+
+def _ranking_json(stage: RankingStage | Bm25Stage) -> dict[str, Any]:
+    return {
+        "hits": [{"chunk": str(h.chunk), "rank": h.rank, "score": h.score} for h in stage.hits],
+        "ms": stage.ms,
+    }
+
+
+def _ranking_from_json(v: dict[str, Any]) -> RankingStage:
+    return RankingStage(
+        hits=tuple(
+            Hit(chunk=ChunkId(UUID(h["chunk"])), rank=h["rank"], score=float(h["score"]))
+            for h in v["hits"]
+        ),
+        ms=float(v["ms"]),
+    )
 
 
 def _is_volatile(key: str) -> bool:
