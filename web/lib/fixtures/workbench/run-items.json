@@ -1,0 +1,3 @@
+{"items":[{"question_id":"fa-017","question_type":"direct","answerable":true,"status":"done","error":null,"trace_id":"0190a000-0000-7000-8000-0000000000t1","query":"How do I declare a path parameter?","values":{"recall_at_budget":1.0,"hit_at_budget":1.0,"mrr_at_k":0.5,"budget_fill":0.93}},
+{"question_id":"fa-018","question_type":"direct","answerable":false,"status":"done","error":null,"trace_id":null,"query":"Who founded FastAPI Inc?","values":{"recall_at_budget":null,"hit_at_budget":null,"mrr_at_k":null,"budget_fill":0.5}},
+{"question_id":"fa-019","question_type":"unknown","answerable":null,"status":"failed","error":"timeout","trace_id":null,"query":null,"values":{}}],"next_cursor":null}

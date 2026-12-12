@@ -1,0 +1,175 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { useState } from "react";
+import { Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric } from "@/components/workbench/common";
+import { BUDGETS, THETAS, getRun, getRunItems } from "@/lib/workbench-api";
+
+const COLS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
+
+export default function RunDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const [budget, setBudget] = useState<number>(2000);
+  const [theta, setTheta] = useState<number>(0.5);
+  const run = useQuery({ queryKey: ["wb", "run", id, budget, theta], queryFn: () => getRun(id, { budget, theta }) });
+  const items = useQuery({
+    queryKey: ["wb", "items", id, budget, theta],
+    queryFn: () => getRunItems(id, { budget, theta }),
+  });
+  const d = run.data;
+  return (
+    <Page current="/workbench/runs" title="Run">
+      {run.isPending && <Loading what="run" />}
+      {run.isError && <ErrorNotice error={run.error} />}
+      {d && (
+        <div className="space-y-6">
+          <section className="text-sm">
+            <p>
+              {d.collection.name} / {d.dataset} {d.dataset_version} ({d.split}); status {d.status}; commit {d.git_commit}
+            </p>
+            <p>
+              Config {d.config.name ?? d.config.hash.slice(0, 8)}; {d.counts.done}/{d.counts.total} done, {d.counts.failed}{" "}
+              failed, {d.counts.pending} pending
+            </p>
+            <div className="mt-2 flex gap-4">
+              <label>
+                Budget{" "}
+                <select className="rounded border bg-transparent px-1" value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
+                  {BUDGETS.map((b) => (
+                    <option key={b} value={b}>
+                      {b}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Theta{" "}
+                <select className="rounded border bg-transparent px-1" value={theta} onChange={(e) => setTheta(Number(e.target.value))}>
+                  {THETAS.map((t) => (
+                    <option key={t} value={t}>
+                      {t}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </section>
+          <section>
+            <h2 className="mb-1 font-medium">Metrics</h2>
+            <ul className="text-sm">
+              {d.metrics.map((m) => (
+                <li key={m.name}>
+                  {m.name}: {fmtMetric(m)}
+                </li>
+              ))}
+            </ul>
+          </section>
+          <section>
+            <h2 className="mb-1 font-medium">By question type</h2>
+            {d.by_type.length === 0 ? (
+              <Empty>No per-type data.</Empty>
+            ) : (
+              <table className={TABLE}>
+                <thead>
+                  <tr>
+                    {["Type", "Questions", ...COLS].map((h) => (
+                      <th key={h} className={TH}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {d.by_type.map((t) => (
+                    <tr key={t.type}>
+                      <td className={TD}>{t.type}</td>
+                      <td className={TD}>{t.n_questions}</td>
+                      {COLS.map((n) => (
+                        <td key={n} className={TD}>
+                          {fmtMetric(t.metrics.find((m) => m.name === n))}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+          <section>
+            <h2 className="mb-1 font-medium">Theta sensitivity</h2>
+            <table className={TABLE}>
+              <thead>
+                <tr>
+                  {["Theta", "recall_at_budget", "hit_at_budget"].map((h) => (
+                    <th key={h} className={TH}>
+                      {h}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {d.sensitivity.map((s) => (
+                  <tr key={s.theta}>
+                    <td className={TD}>{s.theta}</td>
+                    <td className={TD}>{fmtMetric(s.recall_at_budget)}</td>
+                    <td className={TD}>{fmtMetric(s.hit_at_budget)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+          <section>
+            <h2 className="mb-1 font-medium">Questions</h2>
+            {items.isPending && <Loading what="questions" />}
+            {items.isError && <ErrorNotice error={items.error} />}
+            {items.data && items.data.items.length === 0 && <Empty>No questions.</Empty>}
+            {items.data && items.data.items.length > 0 && (
+              <table className={TABLE}>
+                <thead>
+                  <tr>
+                    {["Question", "Type", "Answerable", "Status", ...COLS, "Trace"].map((h) => (
+                      <th key={h} className={TH}>
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {items.data.items.map((it) => (
+                    <tr key={it.question_id}>
+                      <td className={TD} title={it.query ?? undefined}>
+                        {it.question_id}
+                      </td>
+                      <td className={TD}>{it.question_type}</td>
+                      <td className={TD}>{it.answerable == null ? "?" : it.answerable ? "yes" : "no"}</td>
+                      <td className={TD}>
+                        {it.status}
+                        {it.error && `: ${it.error}`}
+                      </td>
+                      {COLS.map((n) => (
+                        <td key={n} className={TD}>
+                          {fmt(it.values[n])}
+                        </td>
+                      ))}
+                      <td className={TD}>
+                        {it.trace_id ? (
+                          <Link className="underline" href={`/workbench/traces/${it.trace_id}`}>
+                            trace
+                          </Link>
+                        ) : (
+                          "-"
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+        </div>
+      )}
+    </Page>
+  );
+}
