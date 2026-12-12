@@ -145,10 +145,10 @@ async def history(conn: Conn, conversation_id: UUID, *, before_seq: int, limit: 
     """The newest ``limit`` turns before ``before_seq``: user turns plus the text of completed
     assistant turns. Returned oldest first."""
     cur = await conn.execute(
-        "SELECT m.role, COALESCE(m.content, g.text) FROM messages m"
+        "SELECT m.role, COALESCE(m.content, g.text), m.id FROM messages m"
         " LEFT JOIN generations g ON g.id = m.active_generation_id AND g.status = 'completed'"
         " WHERE m.conversation_id = %s AND m.seq < %s"
         " AND (m.role = 'user' OR g.id IS NOT NULL) ORDER BY m.seq DESC LIMIT %s",
         (conversation_id, before_seq, limit),
     )
-    return [Turn(role=r[0], text=r[1]) for r in reversed(await cur.fetchall())]
+    return [Turn(role=r[0], text=r[1], id=r[2]) for r in reversed(await cur.fetchall())]

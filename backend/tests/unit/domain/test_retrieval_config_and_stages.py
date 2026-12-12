@@ -126,3 +126,23 @@ def test_trace_round_trip_and_det_hash_ignores_ms() -> None:
     other = trace(bm25=Bm25Stage(hits=hits(C2), ms=1.0, tokenizer_version=2))
     same = trace(bm25=Bm25Stage(hits=hits(C2), ms=1.0, tokenizer_version=1))
     assert other.det_hash() != same.det_hash()
+
+
+@pytest.mark.parametrize("bad", [{"enabled": 1}, {"enabled": "yes"}, {"extra": True}, "on", None])
+def test_rewrite_config_is_strict(bad: object) -> None:
+    with pytest.raises(ValueError, match="rewrite"):
+        normalize_pipeline_config({"rewrite": bad})
+
+
+def test_rewrite_config_is_optional_and_absent_means_no_rewrite() -> None:
+    assert "rewrite" not in normalize_pipeline_config({})
+    body, h = normalized_config_hash({"model": "m"})
+    cfg = ChatConfig.from_body(body, h)
+    assert cfg.rewrite_enabled is None and "rewrite" not in cfg.to_body()
+
+
+def test_rewrite_config_defaults_and_roundtrip() -> None:
+    assert normalize_pipeline_config({"rewrite": {}})["rewrite"] == {"enabled": True}
+    body, h = normalized_config_hash({"model": "m", "rewrite": {"enabled": False}})
+    cfg = ChatConfig.from_body(body, h)
+    assert cfg.rewrite_enabled is False and cfg.to_body()["rewrite"] == {"enabled": False}

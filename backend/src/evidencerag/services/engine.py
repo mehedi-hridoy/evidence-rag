@@ -5,6 +5,8 @@
 Closing the generator (or cancelling its consumer) closes the provider stream.
 """
 
+import asyncio
+import logging
 import time
 from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass, field
@@ -16,6 +18,7 @@ from evidencerag.core.context import approx_tokens, render_prompt, window_histor
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.llm import LLMClient, Message, Usage
+from evidencerag.core.rewrite import build_rewrite_prompt, parse_rewrite
 from evidencerag.domain.answer import ABSTAIN_PHRASE
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.conversation import Turn
@@ -28,11 +31,14 @@ from evidencerag.domain.trace import (
     GenerateStage,
     Origin,
     RankingStage,
+    RewriteStage,
     Trace,
 )
 from evidencerag.services.errors import EngineError
 from evidencerag.services.lexical_index import LexicalIndexCache
 from evidencerag.services.retrieval import retrieve
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -41,7 +47,17 @@ class EngineDeps:
     query_embedder: Embedder  # the uncached embedder: questions do not enter the shared cache
     llm: LLMClient
     llm_provider: str = "fake"
+    rewrite_timeout_s: float = 10.0
     lexical: LexicalIndexCache = field(default_factory=LexicalIndexCache)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RewriteCall:
+    prompt_hash: str
+    model: str
+    usage: Usage | None
+    cost_usd: float | None
+    ms: float
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -51,6 +67,8 @@ class Prepared:
     vector: RankingStage | None
     bm25: Bm25Stage | None
     fused: RankingStage | None
+    rewrite: RewriteStage | None  # None: rewrite disabled
+    rewrite_call: RewriteCall | None  # the LLM call to record in llm_calls (ADR-015)
     retrieval_ms: float  # retrieval plus loading the chunk texts
     context: ContextStage
     chunks: tuple[ContextChunk, ...]
@@ -91,6 +109,44 @@ def prompt_hash(model: str, messages: Sequence[Message]) -> str:
     return sha256_hex(canonical_json(doc))
 
 
+async def _rewrite(
+    deps: EngineDeps, config: ChatConfig, history: Sequence[Turn], question: str
+) -> tuple[RewriteStage | None, RewriteCall | None]:
+    """The ADR-015 stage. None when disabled; ``skipped`` on a first turn; ``fallback`` when the
+    call fails, times out or returns something unusable. Cancellation propagates."""
+    if not config.rewrite_enabled:
+        return None, None
+    if not history:
+        skipped = RewriteStage(original=question, rewritten=question, latency_ms=0.0, skipped=True)
+        return skipped, None
+    started = time.perf_counter()
+    call: RewriteCall | None = None
+    prompt = build_rewrite_prompt(history, question)
+    try:
+        async with asyncio.timeout(deps.rewrite_timeout_s):
+            completion = await deps.llm.complete(
+                list(prompt),
+                config.model,
+                temperature=0.0,
+                max_tokens=120,
+            )
+        call = RewriteCall(
+            prompt_hash=prompt_hash(config.model, prompt),
+            model=config.model,
+            usage=completion.usage,
+            cost_usd=completion.cost_usd,
+            ms=_ms(started),
+        )
+        rewritten, fell_back = parse_rewrite(completion.text, question)
+    except Exception:  # LLMError, TimeoutError, anything provider-side: retrieval must go on
+        logger.warning("query rewrite failed; using the original question", exc_info=True)
+        rewritten, fell_back = question, True
+    stage = RewriteStage(
+        original=question, rewritten=rewritten, latency_ms=_ms(started), fallback=fell_back
+    )
+    return stage, call
+
+
 async def answer_question(
     deps: EngineDeps,
     *,
@@ -102,12 +158,23 @@ async def answer_question(
 ) -> AsyncGenerator[EngineEvent, None]:
     """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
+    shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
+             for t in history]  # fmt: skip
+    kept, dropped = window_history(
+        shown,
+        max_turns=config.history_max_turns,
+        max_tokens=config.history_max_tokens,
+        count=approx_tokens,
+    )
+    dropped_ids = tuple(str(t.id) for t in shown[: len(shown) - len(kept)] if t.id is not None)
+    rewrite, rewrite_call = await _rewrite(deps, config, kept, question)
+    query = question if rewrite is None else rewrite.rewritten
     t0 = time.perf_counter()
     async with deps.pool.connection() as conn:
         retrieved = await retrieve(
             conn,
             build=build,
-            query=question,
+            query=query,
             config=config.retrieval,
             embedder=deps.query_embedder,
             lexical=deps.lexical,
@@ -119,25 +186,20 @@ async def answer_question(
     retrieval_ms = _ms(t0)
 
     selected = tuple(select_within_budget(ranked, config.budget_tokens))
-    shown = [Turn(role=t.role, text=strip_markers(t.text)) if t.role == "assistant" else t
-             for t in history]  # fmt: skip
-    kept, dropped = window_history(
-        shown,
-        max_turns=config.history_max_turns,
-        max_tokens=config.history_max_tokens,
-        count=approx_tokens,
-    )
     messages = render_prompt(kept, selected, question)
     prepared = Prepared(
         vector=retrieved.vector,
         bm25=retrieved.bm25,
         fused=retrieved.fused,
+        rewrite=rewrite,
+        rewrite_call=rewrite_call,
         retrieval_ms=retrieval_ms,
         context=ContextStage(
             chunks=tuple(c.chunk_id for c in selected),
             history_turns=len(kept),
             dropped_turns=dropped,
             tokens=sum(c.token_count for c in selected),
+            dropped_message_ids=dropped_ids,
         ),
         chunks=selected,
         prompt_hash=prompt_hash(config.model, messages),
@@ -240,11 +302,17 @@ def build_trace(
     generate: GenerateStage | None,
 ) -> Trace:
     """Pure trace assembly used on every path: complete, cancel and fail."""
+    rewrite = None if prepared is None else prepared.rewrite
+    rewritten = (
+        rewrite.rewritten if rewrite and not rewrite.skipped and not rewrite.fallback else None
+    )
     return Trace(
         origin=origin,
         build_id=build.id,
         config_hash=config.config_hash,
         query=question,
+        rewritten_query=rewritten,
+        rewrite=rewrite,
         vector=None if prepared is None else prepared.vector,
         bm25=None if prepared is None else prepared.bm25,
         fused=None if prepared is None else prepared.fused,
