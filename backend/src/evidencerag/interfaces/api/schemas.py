@@ -62,8 +62,9 @@ class UploadOut(BaseModel):
 
 
 class StartIndexBuildRequest(BaseModel):
-    """Fixed-size chunker settings; omitted fields default from settings."""
+    """Chunker settings; omitted fields default from settings (chunker defaults to fixed)."""
 
+    chunker: Literal["fixed", "structure"] = "fixed"
     chunk_tokens: int | None = Field(default=None, ge=32, le=500)  # 1 would mean ~400k chunks/doc
     overlap_tokens: int | None = Field(default=None, ge=0)
 

@@ -16,9 +16,10 @@ from evidencerag.adapters.storage import index_builds as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
 from evidencerag.core.chunking.fixed import FixedChunkerConfig
+from evidencerag.core.chunking.structure import StructureChunkerConfig
 from evidencerag.core.embedding import Embedder
 from evidencerag.domain.index_build import IndexBuild, Tokenizer
-from evidencerag.services.chunkers import fixed_chunker_spec
+from evidencerag.services.chunkers import chunker_spec
 from evidencerag.services.errors import BuildInProgress, BuildNotFound, CollectionNotFound
 from evidencerag.services.index_build import build_index
 
@@ -48,13 +49,15 @@ class IndexBuildJobs:
         self._tokenizer = tokenizer
         self._running: dict[UUID, asyncio.Task[None]] = {}
 
-    async def start(self, collection_id: UUID, config: FixedChunkerConfig) -> BuildView:
+    async def start(
+        self, collection_id: UUID, config: FixedChunkerConfig | StructureChunkerConfig
+    ) -> BuildView:
         """Start a build and return its row as soon as it exists (status 'building').
 
         Raises ValueError for an invalid chunk config, BuildInProgress if this collection
         already has a running build, CollectionNotFound / CollectionEmpty from the build.
         """
-        chunker = fixed_chunker_spec(config)
+        chunker = chunker_spec(config)
         existing = self._running.get(collection_id)
         if existing is not None and not existing.done():
             raise BuildInProgress(f"Collection {collection_id} already has a build running")
