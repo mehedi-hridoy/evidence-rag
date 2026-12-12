@@ -1,0 +1,61 @@
+"""Text-PDF parser (ING-2) built on pypdf.
+
+``text`` is the non-empty pages' text joined with a blank line; each such page is one
+section with heading path ``("Page N",)`` (N is the 1-based page number). Scanned
+(image-only) PDFs have no text layer and are rejected.
+"""
+
+import io
+import re
+
+from pypdf import PdfReader
+
+from evidencerag.domain.document import ParsedDocument, ParseRejected, Section
+
+PARSER_VERSION: str = "pdf-0.1.0"
+_SEP = "\n\n"
+
+
+def _normalise(text: str) -> str:
+    text = text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024) -> ParsedDocument:
+    """Extract page text. Every failure is a ``ParseRejected`` with a safe message."""
+    if not data.startswith(b"%PDF-"):
+        raise ParseRejected("file content is not a PDF")
+    try:
+        reader = PdfReader(io.BytesIO(data))
+        if reader.is_encrypted:
+            raise ParseRejected("encrypted PDFs are not supported")
+        if len(reader.pages) > max_pages:
+            raise ParseRejected(f"PDF has more than {max_pages} pages")
+        pages: list[tuple[int, str]] = []
+        total = 0
+        for number, page in enumerate(reader.pages, start=1):
+            page_text = _normalise(page.extract_text() or "")
+            if page_text:
+                total += len(page_text)
+                if total > max_chars:
+                    raise ParseRejected("PDF text is too large")
+                pages.append((number, page_text))
+    except ParseRejected:
+        raise
+    except Exception as exc:  # pypdf raises many types on malformed input
+        raise ParseRejected("PDF could not be read") from exc
+    if not pages:
+        raise ParseRejected("no extractable text: scanned PDFs are not supported")
+
+    parts: list[str] = []
+    sections: list[Section] = []
+    pos = 0
+    for i, (number, page_text) in enumerate(pages):
+        start = pos
+        chunk = page_text + (_SEP if i < len(pages) - 1 else "")
+        parts.append(chunk)
+        pos += len(chunk)
+        sections.append(Section(heading_path=(f"Page {number}",), start=start, end=pos))
+    return ParsedDocument(
+        text="".join(parts), sections=tuple(sections), parser_version=PARSER_VERSION
+    )

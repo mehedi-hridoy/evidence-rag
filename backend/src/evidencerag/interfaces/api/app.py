@@ -133,7 +133,7 @@ def create_app(
 
     app = FastAPI(title="EvidenceRAG", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
-    app.state.parsers = parser_registry.PARSERS if parsers is None else parsers
+    app.state.parsers = parser_registry.build_parsers(settings) if parsers is None else parsers
     register_error_handlers(app)
     # Last added is outermost: request IDs and logs cover the size-limit rejections too.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
