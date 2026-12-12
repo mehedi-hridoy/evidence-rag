@@ -1,0 +1,78 @@
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Query, Request
+
+from evidencerag.core.chunking.fixed import FixedChunkerConfig
+from evidencerag.domain.index_build import IndexBuild
+from evidencerag.interfaces.api.errors import ValidationFailed
+from evidencerag.interfaces.api.schemas import (
+    IndexBuildListOut,
+    IndexBuildOut,
+    StartIndexBuildRequest,
+)
+from evidencerag.services.chunkers import fixed_chunker_spec
+from evidencerag.services.index_build_jobs import BuildView, IndexBuildJobs
+
+router = APIRouter()
+
+
+def _out(build: IndexBuild, *, active: bool) -> IndexBuildOut:
+    return IndexBuildOut(
+        id=build.id,
+        collection_id=build.collection_id,
+        status=build.status.value,
+        chunker_config=build.chunker_config,
+        embed_model=build.embed_model,
+        embed_revision=build.embed_revision,
+        active=active,
+        created_at=build.created_at,
+        finished_at=build.finished_at,
+    )
+
+
+def _view_out(view: BuildView) -> IndexBuildOut:
+    return _out(view.build, active=view.active)
+
+
+def _jobs(request: Request) -> IndexBuildJobs:
+    jobs: IndexBuildJobs = request.app.state.index_builds
+    return jobs
+
+
+@router.post("/collections/{collection_id}/index-builds", status_code=202)
+async def start_index_build(
+    collection_id: UUID, request: Request, body: StartIndexBuildRequest | None = None
+) -> IndexBuildOut:
+    settings = request.app.state.settings
+    body = body or StartIndexBuildRequest()
+    try:
+        config = FixedChunkerConfig(
+            chunk_tokens=body.chunk_tokens or settings.chunk_tokens,
+            overlap_tokens=(
+                body.overlap_tokens
+                if body.overlap_tokens is not None
+                else settings.chunk_overlap_tokens
+            ),
+        )
+        fixed_chunker_spec(config)  # validates the config
+    except ValueError as exc:  # invalid chunker config
+        raise ValidationFailed(f"Invalid request: {exc}") from exc
+    view = await _jobs(request).start(collection_id, config)
+    # 'building' (or the existing build's status when this identity was already built).
+    return _view_out(view)
+
+
+@router.get("/collections/{collection_id}/index-builds")
+async def list_index_builds(
+    collection_id: UUID,
+    request: Request,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> IndexBuildListOut:
+    views = await _jobs(request).list_builds(collection_id, limit=limit)
+    return IndexBuildListOut(items=[_view_out(v) for v in views])
+
+
+@router.get("/index-builds/{build_id}")
+async def get_index_build(build_id: UUID, request: Request) -> IndexBuildOut:
+    return _view_out(await _jobs(request).get_build(build_id))

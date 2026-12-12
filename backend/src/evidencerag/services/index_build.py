@@ -8,7 +8,7 @@ The chunker is injected (``ChunkerSpec``); this module never implements chunking
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -78,12 +78,17 @@ async def build_index(
     tokenizer: Tokenizer,
     embedder: CachedEmbedder,
     activate: bool,
+    on_started: Callable[[IndexBuild], None] | None = None,
 ) -> BuildOutcome:
+    """``on_started`` is called once the build row is known (new, or the existing identity),
+    before any embedding work, so a caller can report the id while the build runs."""
     # One dedicated connection for the whole build: the advisory lock is session-level.
     async with pool.connection() as conn:
         await conn.set_autocommit(True)  # no idle-in-transaction while embedding
         try:
-            return await _build(conn, collection_id, chunker, tokenizer, embedder, activate)
+            return await _build(
+                conn, collection_id, chunker, tokenizer, embedder, activate, on_started
+            )
         finally:
             try:
                 await repo.unlock_all(conn)
@@ -117,7 +122,12 @@ async def _build(
     tokenizer: Tokenizer,
     embedder: CachedEmbedder,
     activate: bool,
+    on_started: Callable[[IndexBuild], None] | None = None,
 ) -> BuildOutcome:
+    def started(b: IndexBuild) -> None:
+        if on_started is not None:
+            on_started(b)
+
     if not isinstance(embedder.cache, PgEmbeddingCache):
         # Tx B verifies vectors in the embeddings table, so the cache must be that table.
         raise TypeError("build_index needs a CachedEmbedder over PgEmbeddingCache")
@@ -147,15 +157,18 @@ async def _build(
                 await repo.add_documents(conn, build.id, member_ids)
                 await repo.lock(conn, build.id)
         if build.created:
+            started(build)
             break
         if build.status is BuildStatus.READY:
             if activate:
                 async with conn.transaction():
                     await _activate(conn, collection_id=collection_id, build_id=build.id)
+            started(build)
             return _existing(build)
         if not await repo.try_lock(conn, build.id):
             # A live builder holds it: do not duplicate its work. Re-read, the snapshot is stale.
             current = await repo.get(conn, build.id)
+            started(current or build)
             return _existing(current or build)
         # The lock was free: the builder died. Fail the stale row and rebuild once.
         async with conn.transaction():

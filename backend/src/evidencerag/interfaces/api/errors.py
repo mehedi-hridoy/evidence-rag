@@ -1,13 +1,18 @@
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from psycopg_pool import PoolTimeout
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from evidencerag.services.errors import (
+    BuildInProgress,
+    BuildNotFound,
+    CollectionEmpty,
     CollectionNotEmpty,
     CollectionNotFound,
     DocumentInUse,
     DocumentNotFound,
+    IndexBuildFailed,
     ParseFailed,
     ServiceError,
     UnsupportedMediaType,
@@ -46,6 +51,10 @@ class PayloadTooLarge(AppError):
 
 _SERVICE_STATUS: dict[type[ServiceError], int] = {
     CollectionNotFound: 404,
+    CollectionEmpty: 422,
+    BuildNotFound: 404,
+    BuildInProgress: 409,
+    IndexBuildFailed: 409,
     CollectionNotEmpty: 409,
     DocumentNotFound: 404,
     DocumentInUse: 409,
@@ -72,6 +81,14 @@ def register_error_handlers(app: FastAPI) -> None:
     async def handle_service_error(request: Request, exc: ServiceError) -> JSONResponse:
         status = _SERVICE_STATUS.get(type(exc), 500)
         return JSONResponse(status_code=status, content=envelope(exc.code, exc.message))
+
+    @app.exception_handler(PoolTimeout)
+    async def handle_pool_timeout(request: Request, exc: PoolTimeout) -> JSONResponse:
+        return JSONResponse(
+            status_code=503,
+            content=envelope("service_unavailable", "Database is busy; retry shortly", True),
+            headers={"Retry-After": "1"},
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation(request: Request, exc: RequestValidationError) -> JSONResponse:

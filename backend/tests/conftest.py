@@ -1,3 +1,4 @@
+import os
 import uuid
 from collections.abc import Iterator
 
@@ -11,6 +12,9 @@ from psycopg.conninfo import make_conninfo
 from evidencerag.adapters.storage.migrate import run_migrations
 from evidencerag.interfaces.api.app import create_app
 from evidencerag.settings import Settings
+
+# The default embedder is e5 (needs the `model` extra); tests use the fake one.
+os.environ.setdefault("EVIDENCERAG_EMBEDDER", "fake")
 
 
 @pytest.fixture

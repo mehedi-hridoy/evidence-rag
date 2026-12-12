@@ -47,3 +47,7 @@ class BuildNotFound(ServiceError):
 
 class BuildNotReady(ServiceError):
     code = "build_not_ready"
+
+
+class BuildInProgress(ServiceError):
+    code = "build_in_progress"
