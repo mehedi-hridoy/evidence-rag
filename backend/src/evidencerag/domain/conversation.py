@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 from typing import Literal
+from uuid import UUID
 
 from evidencerag.domain.ids import (
     ChunkId,
@@ -35,6 +36,7 @@ class Turn:
 
     role: Literal["user", "assistant"]
     text: str
+    id: UUID | None = None  # the message id; recorded in the trace when the turn is dropped
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

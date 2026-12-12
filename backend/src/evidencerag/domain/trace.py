@@ -1,6 +1,7 @@
 """Trace: what the engine did for one question (PRD §6, ADR-0028).
 
-Stages: ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``context``, and for chat ``generate``.
+Stages: ``rewrite`` (ADR-015), ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``context``,
+and for chat ``generate``.
 An absent stage means it did not run.
 Unknown optional keys inside a known stage are ignored on read (ADR-0028 §2).
 """
@@ -83,10 +84,29 @@ class ContextStage:
     history_turns: int
     dropped_turns: int
     tokens: int
+    dropped_message_ids: tuple[str, ...] = ()  # history turns cut by the token cap, oldest first
 
     def __post_init__(self) -> None:
         if min(self.history_turns, self.dropped_turns, self.tokens) < 0:
             raise ValueError("counts must be >= 0")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RewriteStage:
+    """The follow-up query rewrite (ADR-015). ``rewritten`` is the query retrieval used."""
+
+    original: str
+    rewritten: str
+    latency_ms: float
+    skipped: bool = False  # first turn: nothing to rewrite
+    fallback: bool = False  # the rewrite failed or was unusable; ``rewritten == original``
+
+    def __post_init__(self) -> None:
+        _check_text("original", self.original)
+        _check_text("rewritten", self.rewritten)
+        object.__setattr__(self, "latency_ms", float(self.latency_ms))
+        if not math.isfinite(self.latency_ms) or self.latency_ms < 0:
+            raise ValueError("latency_ms must be finite and >= 0")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -117,6 +137,7 @@ class Trace:
     config_hash: str
     query: str
     rewritten_query: str | None = None
+    rewrite: RewriteStage | None = None
     vector: RankingStage | None = None
     bm25: Bm25Stage | None = None
     fused: RankingStage | None = None
@@ -143,6 +164,14 @@ class Trace:
 
     def stages_to_json(self) -> dict[str, Any]:
         stages: dict[str, Any] = {}
+        if self.rewrite is not None:
+            stages["rewrite"] = {
+                "original": self.rewrite.original,
+                "rewritten": self.rewrite.rewritten,
+                "latency_ms": self.rewrite.latency_ms,
+                "skipped": self.rewrite.skipped,
+                "fallback": self.rewrite.fallback,
+            }
         if self.vector is not None:
             stages["vector"] = _ranking_json(self.vector)
         if self.bm25 is not None:
@@ -159,6 +188,8 @@ class Trace:
                 "dropped_turns": self.context.dropped_turns,
                 "tokens": self.context.tokens,
             }
+            if self.context.dropped_message_ids:  # omitted when empty: older hashes stay valid
+                stages["context"]["dropped_message_ids"] = list(self.context.dropped_message_ids)
         if self.generate is not None:
             stages["generate"] = {
                 "model": self.generate.model,
@@ -236,6 +267,17 @@ class Trace:
                 history_turns=c["history_turns"],
                 dropped_turns=c["dropped_turns"],
                 tokens=c["tokens"],
+                dropped_message_ids=tuple(c.get("dropped_message_ids", ())),
+            )
+        rewrite = None
+        if "rewrite" in stages:
+            r = stages["rewrite"]
+            rewrite = RewriteStage(
+                original=r["original"],
+                rewritten=r["rewritten"],
+                latency_ms=float(r["latency_ms"]),
+                skipped=bool(r["skipped"]),
+                fallback=bool(r["fallback"]),
             )
         generate = None
         if "generate" in stages:
@@ -254,6 +296,7 @@ class Trace:
             config_hash=config_hash,
             query=query,
             rewritten_query=rewritten_query,
+            rewrite=rewrite,
             vector=vector,
             bm25=bm25,
             fused=fused,

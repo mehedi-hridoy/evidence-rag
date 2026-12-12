@@ -550,8 +550,26 @@ async def _terminal_transaction(
             ms=generate.total_ms,
             cost_usd=None if answered is None else answered.cost_usd,
         )
+    rewrite_call = None if prepared is None else prepared.rewrite_call
     async with pool.connection() as conn, conn.transaction():
         trace_id = await traces_repo.insert_trace(conn, trace)
+        if rewrite_call is not None:
+            ru = rewrite_call.usage
+            await gen_repo.insert_llm_call(
+                conn,
+                trace_id,
+                gen_repo.LlmCall(
+                    stage="rewrite",
+                    provider=deps.llm_provider,
+                    model=rewrite_call.model,
+                    prompt_hash=rewrite_call.prompt_hash,
+                    input_tokens=None if ru is None else ru.prompt_tokens,
+                    output_tokens=None if ru is None else ru.completion_tokens,
+                    first_token_ms=None,
+                    ms=rewrite_call.ms,
+                    cost_usd=rewrite_call.cost_usd,
+                ),
+            )
         if llm_call is not None:
             await gen_repo.insert_llm_call(conn, trace_id, llm_call)
         done = await gen_repo.finish(
