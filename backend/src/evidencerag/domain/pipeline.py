@@ -75,7 +75,7 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
     if "bm25_k1" in merged:
         for key in ("bm25_k1", "bm25_b"):
             v = merged[key]
-            if isinstance(v, bool) or not isinstance(v, int | float) or not math.isfinite(v):
+            if isinstance(v, bool) or not isinstance(v, int | float) or not _finite(v):
                 raise ValueError(f"{key} must be a number")
             merged[key] = float(v)
         if merged["bm25_k1"] <= 0:
@@ -87,6 +87,13 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
     if "model" in merged and (not isinstance(merged["model"], str) or not merged["model"].strip()):
         raise ValueError("model must be a non-empty string")
     return merged
+
+
+def _finite(v: int | float) -> bool:
+    try:
+        return math.isfinite(v)
+    except OverflowError:
+        return False
 
 
 def normalized_config_hash(body: dict[str, Any]) -> tuple[dict[str, Any], str]:

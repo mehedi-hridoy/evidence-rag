@@ -127,7 +127,8 @@ async def metric_aggregates(
     """
     if not wanted:
         return {}
-    type_expr = f"COALESCE(ri.question_type, '{UNKNOWN_TYPE}')" if by_type else "NULL::text"
+    type_expr = "COALESCE(ri.question_type, %s::text)" if by_type else "NULL::text"
+    type_params: tuple[str, ...] = (UNKNOWN_TYPE,) if by_type else ()
     cur = await conn.execute(
         f"SELECT ri.run_id, {type_expr}, mv.metric, mv.params_hash, avg(mv.value),"  # noqa: S608
         " count(mv.value)"
@@ -135,8 +136,14 @@ async def metric_aggregates(
         " WHERE ri.status = 'done' AND mv.metric_version = %s"
         " AND (ri.run_id, mv.metric, mv.params_hash) IN"
         "   (SELECT * FROM unnest(%s::uuid[], %s::text[], %s::text[]))"
-        f" GROUP BY ri.run_id, {type_expr}, mv.metric, mv.params_hash",
-        (metric_version, [w[0] for w in wanted], [w[1] for w in wanted], [w[2] for w in wanted]),
+        " GROUP BY 1, 2, 3, 4",
+        (
+            *type_params,
+            metric_version,
+            [w[0] for w in wanted],
+            [w[1] for w in wanted],
+            [w[2] for w in wanted],
+        ),
     )
     return {(r[0], r[1], r[2], r[3]): Aggregate(mean=r[4], n=r[5]) for r in await cur.fetchall()}
 

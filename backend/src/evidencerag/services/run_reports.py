@@ -10,9 +10,9 @@ from evidencerag.adapters.storage import runs_read as read
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.evaluation import retrieval_metrics as rm
 from evidencerag.domain.canonical import canonical_json, sha256_hex
-from evidencerag.services.errors import InvalidInput, RunNotFound
+from evidencerag.domain.pipeline import normalized_config_hash
+from evidencerag.services.errors import InvalidInput, InvalidPipelineConfig, RunNotFound
 from evidencerag.services.metrics import BUDGETS, MRR_K, THETAS
-from evidencerag.services.runs import parse_retrieval_config
 
 DEFAULT_BUDGET = 2000
 DEFAULT_THETA = 0.5
@@ -258,7 +258,10 @@ async def create_pipeline_config(
     pool: Pool, *, name: str, body: dict[str, Any]
 ) -> tuple[dict[str, Any], bool]:
     """Validate (``InvalidPipelineConfig``) and store; the second return is True if new."""
-    parsed = parse_retrieval_config(body)
+    try:
+        normalized, _ = normalized_config_hash(body)
+    except ValueError as exc:
+        raise InvalidPipelineConfig(f"config: {exc}") from exc
     async with pool.connection() as conn, conn.transaction():
-        cfg = await configs_repo.insert_or_get(conn, name=name, body=parsed.body)
+        cfg = await configs_repo.insert_or_get(conn, name=name, body=normalized)
     return _config_out(cfg), cfg.created

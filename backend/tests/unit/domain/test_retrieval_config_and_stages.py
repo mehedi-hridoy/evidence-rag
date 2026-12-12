@@ -45,6 +45,7 @@ def test_defaults_per_retriever() -> None:
         ({"retriever": 1}, "retriever must be one of"),
         ({"retriever": "bm25", "bm25_k1": 0}, "bm25_k1 must be > 0"),
         ({"retriever": "bm25", "bm25_k1": True}, "bm25_k1 must be a number"),
+        ({"retriever": "bm25", "bm25_k1": 10**400}, "bm25_k1 must be a number"),
         ({"retriever": "bm25", "bm25_b": 1.5}, "bm25_b must be between 0 and 1"),
         ({"retriever": "bm25", "bm25_stopwords": "french"}, "bm25_stopwords"),
         ({"retriever": "hybrid", "rrf_k": 0}, "rrf_k must be an integer >= 1"),

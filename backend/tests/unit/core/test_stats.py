@@ -1,5 +1,6 @@
 """Comparison statistics (ADR-0036): hand-computed values; bootstrap numbers are pinned."""
 
+import numpy as np
 import pytest
 
 from evidencerag.core.evaluation.stats import (
@@ -40,6 +41,26 @@ def test_bootstrap_single_pair_and_constant_diff() -> None:
     assert (r.mean_diff, r.low, r.high) == (0.5, 0.5, 0.5)
     c = paired_bootstrap([0, 0, 0, 0], [1, 1, 1, 1])  # every resample mean is 1
     assert (c.low, c.high) == (1.0, 1.0)
+
+
+def test_bootstrap_matches_plain_python_loop() -> None:
+    # Independent of the pinned numbers: same RandomState draws, plain-Python means.
+    d = [b - a for a, b in zip(A, B, strict=True)]
+    n, resamples = len(d), 1000
+    idx = np.random.RandomState(7).randint(0, n, size=(resamples, n))
+    means = sorted(sum(d[i] for i in row) / n for row in idx.tolist())
+    j = resamples * 25 // 1000
+    r = paired_bootstrap(A, B, resamples=resamples, seed=7)
+    assert r.low == pytest.approx(means[j], abs=1e-12)
+    assert r.high == pytest.approx(means[resamples - 1 - j], abs=1e-12)
+    assert r.mean_diff == pytest.approx(sum(d) / n)
+
+
+@pytest.mark.parametrize("delta", [0.25, -0.5, 0.0])
+def test_bootstrap_constant_difference_collapses(delta: float) -> None:
+    a = [0.1, 0.4, 0.9, 0.3, 0.6]
+    r = paired_bootstrap(a, [x + delta for x in a])
+    assert r.low == pytest.approx(delta) and r.high == pytest.approx(delta)
 
 
 def test_bootstrap_empty_and_mismatch_raise() -> None:

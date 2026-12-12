@@ -8,8 +8,9 @@ Query terms are summed in first-occurrence order so the float result is reproduc
 import math
 from collections.abc import Sequence
 
-from evidencerag.core.lexical.tokenize import Stopwords, tokenize
+from evidencerag.core.lexical.tokenize import tokenize
 from evidencerag.domain.ids import ChunkId
+from evidencerag.domain.pipeline import Stopwords
 from evidencerag.domain.retrieval import Hit
 
 
