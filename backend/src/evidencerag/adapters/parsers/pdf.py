@@ -1,4 +1,4 @@
-"""Text-PDF parser (ING-2) built on pypdf.
+"""Text-PDF parser (ING-2) built on pdfplumber (ADR-0019).
 
 ``text`` is the non-empty pages' text joined with a blank line; each such page is one
 section with heading path ``("Page N",)`` (N is the 1-based page number). Scanned
@@ -8,7 +8,8 @@ section with heading path ``("Page N",)`` (N is the 1-based page number). Scanne
 import io
 import re
 
-from pypdf import PdfReader
+import pdfplumber
+from pdfminer.pdfdocument import PDFEncryptionError, PDFPasswordIncorrect
 
 from evidencerag.domain.document import ParsedDocument, ParseRejected, Section
 
@@ -26,23 +27,26 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
     if not data.startswith(b"%PDF-"):
         raise ParseRejected("file content is not a PDF")
     try:
-        reader = PdfReader(io.BytesIO(data))
-        if reader.is_encrypted:
-            raise ParseRejected("encrypted PDFs are not supported")
-        if len(reader.pages) > max_pages:
-            raise ParseRejected(f"PDF has more than {max_pages} pages")
-        pages: list[tuple[int, str]] = []
-        total = 0
-        for number, page in enumerate(reader.pages, start=1):
-            page_text = _normalise(page.extract_text() or "")
-            if page_text:
-                total += len(page_text)
-                if total > max_chars:
-                    raise ParseRejected("PDF text is too large")
-                pages.append((number, page_text))
+        with pdfplumber.open(io.BytesIO(data)) as pdf:
+            if len(pdf.pages) > max_pages:
+                raise ParseRejected(f"PDF has more than {max_pages} pages")
+            pages: list[tuple[int, str]] = []
+            total = 0
+            for number, page in enumerate(pdf.pages, start=1):
+                page_text = _normalise(page.extract_text() or "")
+                page.close()  # free pdfminer layout objects page by page
+                if page_text:
+                    total += len(page_text)
+                    if total > max_chars:
+                        raise ParseRejected("PDF text is too large")
+                    pages.append((number, page_text))
     except ParseRejected:
         raise
-    except Exception as exc:  # pypdf raises many types on malformed input
+    except (PDFEncryptionError, PDFPasswordIncorrect) as exc:
+        raise ParseRejected("encrypted PDFs are not supported") from exc
+    except Exception as exc:  # pdfminer raises many types on malformed input
+        if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+            raise ParseRejected("encrypted PDFs are not supported") from exc
         raise ParseRejected("PDF could not be read") from exc
     if not pages:
         raise ParseRejected("no extractable text: scanned PDFs are not supported")
