@@ -1,0 +1,165 @@
+"""Sentences and ``[cN]`` citations in answer text (ADR-0032 §5). Pure.
+
+Sentence rules: a sentence ends at ``.``/``!``/``?`` (runs allowed) when that is followed, after
+optional closing quotes and ``[cN]`` groups, by whitespace or the end of the text; so ``3.5`` and
+``a.b`` do not split. A newline always ends a sentence. Markers after the terminal punctuation
+belong to that sentence. Offsets are code-point indexes into the original text.
+"""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+from evidencerag.domain.conversation import Citation
+from evidencerag.domain.retrieval import ContextChunk
+
+_GROUP = r"\[c\d+(?:\s*,\s*c\d+)*\]"
+_GROUP_RE = re.compile(_GROUP)
+_PRE_GROUP_WS_RE = re.compile(r"[ \t]*(" + _GROUP + ")")
+_STRIP_RE = re.compile(r"[ \t]*" + _GROUP)
+_NUMBER_RE = re.compile(r"c(\d+)")
+_CLOSERS = "\"')”’"
+_TERMINALS = ".!?"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CitationRef:
+    sentence_idx: int
+    sentence_start: int
+    sentence_end: int
+    marker: str  # "c3"
+
+
+ResolvedCitation = Citation
+
+
+def _after_terminal(text: str, j: int) -> int | None:
+    """If ``text[j]`` is terminal punctuation closing a sentence, the index just past it.
+
+    The index covers the punctuation run, closing quotes and any following marker groups.
+    Returns None when the punctuation is not followed by whitespace or the end (``3.5``).
+    """
+    n = len(text)
+    k = j + 1
+    while k < n and text[k] in _TERMINALS:
+        k += 1
+    while k < n and text[k] in _CLOSERS:
+        k += 1
+    while True:
+        m = _PRE_GROUP_WS_RE.match(text, k)
+        if m is None:
+            break
+        k = m.end()
+    if k >= n or text[k].isspace():
+        return k
+    return None
+
+
+def split_sentences(text: str) -> list[tuple[int, int]]:
+    """``(start, end)`` of each non-blank sentence, trimmed of surrounding whitespace."""
+    spans: list[tuple[int, int]] = []
+    n = len(text)
+    i = 0
+    while i < n:
+        while i < n and text[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        start = i
+        j = i
+        end: int | None = None
+        while j < n:
+            c = text[j]
+            if c == "\n":
+                end = j
+                break
+            if c in _TERMINALS:
+                k = _after_terminal(text, j)
+                if k is not None:
+                    end = k
+                    break
+            j += 1
+        if end is None:
+            end = n
+        stop = end
+        while stop > start and text[stop - 1].isspace():
+            stop -= 1
+        if stop > start:
+            spans.append((start, stop))
+        i = max(end, start + 1)
+    return spans
+
+
+def parse_citations(text: str) -> list[CitationRef]:
+    """Every marker per sentence, in order of first appearance, deduplicated per sentence.
+
+    Handles ``[c3]``, ``[c3][c5]`` and ``[c3, c5]``.
+    """
+    refs: list[CitationRef] = []
+    for idx, (start, end) in enumerate(split_sentences(text)):
+        seen: set[str] = set()
+        for group in _GROUP_RE.finditer(text, start, end):
+            for number in _NUMBER_RE.findall(group.group(0)):
+                marker = f"c{int(number)}"
+                if marker in seen:
+                    continue
+                seen.add(marker)
+                refs.append(
+                    CitationRef(
+                        sentence_idx=idx, sentence_start=start, sentence_end=end, marker=marker
+                    )
+                )
+    return refs
+
+
+def strip_markers(text: str) -> str:
+    """Remove ``[cN]`` groups and the spaces/tabs before them (never a newline); strip the rest."""
+    return _STRIP_RE.sub("", text).strip()
+
+
+def resolve(refs: Sequence[CitationRef], chunks: Sequence[ContextChunk]) -> list[ResolvedCitation]:
+    """Map ``cN`` to ``chunks[N-1]``. A marker outside ``1..len(chunks)`` gets ``chunk_id=None``."""
+    out: list[ResolvedCitation] = []
+    for ref in refs:
+        number = int(ref.marker[1:])
+        chunk = chunks[number - 1] if 1 <= number <= len(chunks) else None
+        out.append(
+            Citation(
+                sentence_idx=ref.sentence_idx,
+                sentence_start=ref.sentence_start,
+                sentence_end=ref.sentence_end,
+                marker=ref.marker,
+                chunk_id=None if chunk is None else chunk.chunk_id,
+                document_id=None if chunk is None else chunk.document_id,
+                filename=None if chunk is None else chunk.filename,
+                start_char=None if chunk is None else chunk.start,
+                end_char=None if chunk is None else chunk.end,
+            )
+        )
+    return out
+
+
+def verification_sentences(text: str, citations: Sequence[Citation]) -> tuple[dict[str, Any], ...]:
+    """The ``sentences`` array of ``verification.completed`` (verdicts stay null until Phase 6)."""
+    by_sentence: dict[int, list[dict[str, Any]]] = {}
+    for c in citations:
+        by_sentence.setdefault(c.sentence_idx, []).append(
+            {
+                "marker": c.marker,
+                "chunk_id": None if c.chunk_id is None else str(c.chunk_id),
+                "document_id": None if c.document_id is None else str(c.document_id),
+                "start_char": c.start_char,
+                "end_char": c.end_char,
+            }
+        )
+    return tuple(
+        {
+            "idx": idx,
+            "start": start,
+            "end": end,
+            "verdict": None,
+            "citations": by_sentence.get(idx, []),
+        }
+        for idx, (start, end) in enumerate(split_sentences(text))
+    )

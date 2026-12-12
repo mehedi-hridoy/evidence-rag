@@ -94,3 +94,95 @@ class DocumentOut(BaseModel):
 
 class DocumentListOut(BaseModel):
     items: list[DocumentOut]
+
+
+ConversationTitle = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(no_control_chars),
+]
+
+
+class CreateConversationRequest(BaseModel):
+    collection_id: UUID
+    pipeline_config_id: UUID | None = None
+    title: ConversationTitle | None = None
+
+
+class ConversationOut(BaseModel):
+    id: UUID
+    collection_id: UUID
+    pipeline_config_id: UUID
+    title: str | None
+    created_at: datetime
+    last_activity_at: datetime
+
+
+class ConversationListOut(BaseModel):
+    items: list[ConversationOut]
+    next_cursor: str | None
+
+
+class SendMessageRequest(BaseModel):
+    content: str
+
+
+class CitationOut(BaseModel):
+    sentence_idx: int
+    sentence_start: int
+    sentence_end: int
+    marker: str
+    chunk_id: UUID | None
+    document_id: UUID | None
+    filename: str | None
+    start_char: int | None
+    end_char: int | None
+    verdict: str | None
+
+
+class GenerationOut(BaseModel):
+    id: UUID
+    status: str
+    text: str
+    finish_reason: str | None
+    error: str | None
+    trace_id: UUID | None
+    started_at: datetime
+    finished_at: datetime | None
+    citations: list[CitationOut]
+
+
+class MessageOut(BaseModel):
+    id: UUID
+    seq: int
+    role: str
+    content: str | None
+    created_at: datetime
+    generation: GenerationOut | None
+
+
+class MessageListOut(BaseModel):
+    items: list[MessageOut]
+    next_before_seq: int | None
+
+
+class SendMessageOut(BaseModel):
+    user_message: MessageOut
+    assistant_message_id: UUID
+    generation_id: UUID
+    events_url: str
+
+
+class CancelOut(BaseModel):
+    generation_id: UUID
+    status: str
+
+
+class PassageOut(BaseModel):
+    document_id: UUID
+    filename: str
+    start: int
+    end: int
+    text: str
+    before: str
+    after: str

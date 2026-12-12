@@ -11,6 +11,7 @@ from psycopg.types.json import Jsonb
 
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.ids import ChunkId, DocumentId, IndexBuildId
+from evidencerag.domain.retrieval import ContextChunk, Hit
 
 Conn = AsyncConnection[TupleRow]
 
@@ -117,3 +118,41 @@ async def count_without_embedding(conn: Conn, build_id: UUID, *, model: str, rev
     )
     row = await cur.fetchone()
     return int(row[0]) if row else 0
+
+
+async def load_context(conn: Conn, hits: Sequence[Hit]) -> list[ContextChunk]:
+    """Chunks for ranked hits, in hit order, labelled ``c1..cK`` by position (ADR-0032 §5).
+
+    Text is ``substr(documents.text, start + 1, end - start)``: 1-based and counted in code
+    points, so it equals the Python slice ``text[start:end]``.
+    """
+    if not hits:
+        return []
+    cur = await conn.execute(
+        "SELECT c.id, c.document_id, d.filename, c.heading_path, c.start_char, c.end_char,"
+        " c.token_count, substr(d.text, c.start_char + 1, c.end_char - c.start_char)"
+        " FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ANY(%s)",
+        ([h.chunk_id for h in hits],),
+    )
+    rows = {r[0]: r for r in await cur.fetchall()}
+    out: list[ContextChunk] = []
+    for i, hit in enumerate(hits):
+        r = rows.get(hit.chunk_id)
+        if r is None:
+            raise LookupError(f"retrieved chunk {hit.chunk_id} is missing from the database")
+        out.append(
+            ContextChunk(
+                marker=f"c{i + 1}",
+                chunk_id=ChunkId(r[0]),
+                document_id=DocumentId(r[1]),
+                filename=r[2],
+                heading_path=tuple(r[3]),
+                start=r[4],
+                end=r[5],
+                token_count=r[6],
+                rank=hit.rank,
+                score=hit.score,
+                text=r[7],
+            )
+        )
+    return out

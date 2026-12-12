@@ -63,3 +63,12 @@ async def list_by_name(conn: Conn, name: str) -> list[PipelineConfig]:
         (name,),
     )
     return [_to_config(r, created=False) for r in await cur.fetchall()]
+
+
+async def get(conn: Conn, config_id: UUID) -> PipelineConfig | None:
+    cur = await conn.execute(
+        "SELECT id, name, body, config_hash, created_at FROM pipeline_configs WHERE id = %s",
+        (config_id,),
+    )
+    row = await cur.fetchone()
+    return None if row is None else _to_config(row, created=False)

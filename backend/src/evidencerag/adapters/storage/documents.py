@@ -114,6 +114,54 @@ async def get_text_and_sections(
     return row[0], sections_from_json(row[1])
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Passage:
+    document_id: DocumentId
+    filename: str
+    start: int
+    end: int
+    text: str
+    before: str
+    after: str
+
+
+async def get_passage(
+    conn: Conn, document_id: UUID, start: int, end: int, context_chars: int
+) -> Passage | None:
+    """``text[start:end]`` plus up to ``context_chars`` of text either side; None if there is
+    no such document. Raises ValueError unless ``0 <= start <= end <= len(text)``."""
+    if not 0 <= start <= end:
+        raise ValueError("passage range is outside the document")
+    lo = max(start - context_chars, 0)
+    cur = await conn.execute(
+        "SELECT filename, char_length(text), substr(text, %s + 1, %s),"
+        " substr(text, %s + 1, %s), substr(text, %s + 1, %s) FROM documents WHERE id = %s",
+        (
+            lo,
+            start - lo,
+            start,
+            end - start,
+            end,
+            context_chars,
+            document_id,
+        ),
+    )
+    row = await cur.fetchone()
+    if row is None:
+        return None
+    if end > row[1]:
+        raise ValueError("passage range is outside the document")
+    return Passage(
+        document_id=DocumentId(document_id),
+        filename=row[0],
+        start=start,
+        end=end,
+        text=row[3],
+        before=row[2],
+        after=row[4],
+    )
+
+
 async def delete(conn: Conn, collection_id: UUID, document_id: UUID) -> bool:
     """True if deleted. Raises a FK/Restrict violation if an index build references it."""
     cur = await conn.execute(

@@ -1,6 +1,7 @@
 """Trace: what the engine did for one question (PRD §6, ADR-0028).
 
-Phase 2 records the ``vector`` and ``context`` stages. An absent stage means it did not run.
+Phase 2 records the ``vector`` and ``context`` stages; chat adds ``generate`` (ADR-0032).
+An absent stage means it did not run.
 Unknown optional keys inside a known stage are ignored on read (ADR-0028 §2).
 """
 
@@ -72,6 +73,27 @@ class ContextStage:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class GenerateStage:
+    """The LLM step (ADR-0032 §7). ``finish_reason``: stop|length|no_context|cancelled|error."""
+
+    model: str
+    finish_reason: str
+    output_chars: int
+    first_token_ms: float | None
+    total_ms: float
+
+    def __post_init__(self) -> None:
+        if self.output_chars < 0:
+            raise ValueError("output_chars must be >= 0")
+        for name, value in (("first_token_ms", self.first_token_ms), ("total_ms", self.total_ms)):
+            if value is not None:
+                v = float(value)
+                if not math.isfinite(v) or v < 0:
+                    raise ValueError(f"{name} must be finite and >= 0")
+                object.__setattr__(self, name, v)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Trace:
     origin: Origin
     build_id: IndexBuildId
@@ -80,6 +102,7 @@ class Trace:
     rewritten_query: str | None = None
     vector: VectorStage | None = None
     context: ContextStage | None = None
+    generate: GenerateStage | None = None
     schema_version: int = TRACE_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -108,6 +131,14 @@ class Trace:
                 "history_turns": self.context.history_turns,
                 "dropped_turns": self.context.dropped_turns,
                 "tokens": self.context.tokens,
+            }
+        if self.generate is not None:
+            stages["generate"] = {
+                "model": self.generate.model,
+                "finish_reason": self.generate.finish_reason,
+                "output_chars": self.generate.output_chars,
+                "first_token_ms": self.generate.first_token_ms,
+                "total_ms": self.generate.total_ms,
             }
         return stages
 
@@ -181,6 +212,17 @@ class Trace:
                 dropped_turns=c["dropped_turns"],
                 tokens=c["tokens"],
             )
+        generate = None
+        if "generate" in stages:
+            g = stages["generate"]
+            first = g.get("first_token_ms")
+            generate = GenerateStage(
+                model=g["model"],
+                finish_reason=g["finish_reason"],
+                output_chars=g["output_chars"],
+                first_token_ms=None if first is None else float(first),
+                total_ms=float(g["total_ms"]),
+            )
         return cls(
             origin=cast(Origin, origin),
             build_id=build_id,
@@ -189,6 +231,7 @@ class Trace:
             rewritten_query=rewritten_query,
             vector=vector,
             context=context,
+            generate=generate,
             schema_version=schema_version,
         )
 
