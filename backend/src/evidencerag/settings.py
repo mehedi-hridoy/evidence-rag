@@ -37,6 +37,20 @@ class Settings(BaseSettings):
 
     db_pool_max: int = 10
 
+    # /docs, /redoc, /openapi.json. Prod sets EVIDENCERAG_EXPOSE_DOCS=false.
+    expose_docs: bool = True
+
+    # Launch access control (ADR-0037). Empty = auth off. Comma-separated list of keys.
+    access_keys: SecretStr = SecretStr("")
+    # CIDRs of reverse proxies whose X-Forwarded-For is honoured (JSON list in the env).
+    trusted_proxies: list[str] = []
+    rate_limit_enabled: bool = True
+    rate_limit_messages_global_per_min: int = Field(default=60, ge=1)
+    rate_limit_messages_per_min: int = Field(default=10, ge=1)
+    rate_limit_uploads_per_min: int = Field(default=20, ge=1)
+    rate_limit_builds_per_min: int = Field(default=5, ge=1)
+    rate_limit_other_per_min: int = Field(default=120, ge=1)
+
     # Chat (ADR-0030..0032). Run ONE uvicorn worker (ADR-0031 §9).
     llm_total_timeout_s: float = 120.0
     sse_heartbeat_s: float = 15.0

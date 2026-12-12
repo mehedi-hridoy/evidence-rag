@@ -1,4 +1,5 @@
 /** Typed client for the workbench endpoints (brief #93, WP-B). Same envelope errors as api.ts. */
+import { notifyUnauthorized, withAuth } from "./access-key";
 import { API_BASE, ApiError, envelopeError } from "./api";
 
 const V1 = `${API_BASE}/api/v1`;
@@ -8,10 +9,11 @@ export { ApiError };
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${V1}${path}`, init);
+    res = await fetch(`${V1}${path}`, withAuth(init));
   } catch {
     throw new ApiError(0, "network_error", "Cannot reach the API server", true);
   }
+  if (res.status === 401) notifyUnauthorized();
   if (!res.ok) {
     let body: unknown = null;
     try {
