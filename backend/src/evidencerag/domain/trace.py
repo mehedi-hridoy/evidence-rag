@@ -1,6 +1,7 @@
 """Trace: what the engine did for one question (PRD §6, ADR-0028).
 
-Stages: ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``context``, and for chat ``generate``.
+Stages: ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``rerank`` (RET-4), ``context``, and
+for chat ``generate``.
 An absent stage means it did not run.
 Unknown optional keys inside a known stage are ignored on read (ADR-0028 §2).
 """
@@ -78,6 +79,21 @@ class Bm25Stage:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class RerankStage:
+    """The cross-encoder step (RET-4): ``inputs`` is what it received, ``hits`` its output."""
+
+    model: str
+    inputs: tuple[Hit, ...]
+    hits: tuple[Hit, ...]
+    ms: float
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "ms", float(self.ms))
+        if not math.isfinite(self.ms) or self.ms < 0:
+            raise ValueError("ms must be finite and >= 0")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ContextStage:
     chunks: tuple[ChunkId, ...]
     history_turns: int
@@ -120,6 +136,7 @@ class Trace:
     vector: RankingStage | None = None
     bm25: Bm25Stage | None = None
     fused: RankingStage | None = None
+    rerank: RerankStage | None = None
     context: ContextStage | None = None
     generate: GenerateStage | None = None
     schema_version: int = TRACE_SCHEMA_VERSION
@@ -136,7 +153,7 @@ class Trace:
 
     def ranked_hits(self) -> tuple[Hit, ...] | None:
         """The final ranking (ADR-0035): ``fused`` if present, else the single retriever's hits."""
-        for stage in (self.fused, self.vector, self.bm25):
+        for stage in (self.rerank, self.fused, self.vector, self.bm25):
             if stage is not None:
                 return stage.hits
         return None
@@ -152,6 +169,12 @@ class Trace:
             }
         if self.fused is not None:
             stages["fused"] = _ranking_json(self.fused)
+        if self.rerank is not None:
+            stages["rerank"] = {
+                **_ranking_json(self.rerank),
+                "model": self.rerank.model,
+                "inputs": _hits_json(self.rerank.inputs),
+            }
         if self.context is not None:
             stages["context"] = {
                 "chunks": [str(c) for c in self.context.chunks],
@@ -228,6 +251,15 @@ class Trace:
             bm25 = Bm25Stage(
                 hits=b.hits, ms=b.ms, tokenizer_version=int(stages["bm25"]["tokenizer_version"])
             )
+        rerank = None
+        if "rerank" in stages:
+            r = stages["rerank"]
+            rerank = RerankStage(
+                model=r["model"],
+                inputs=_hits_from_json(r["inputs"]),
+                hits=_hits_from_json(r["hits"]),
+                ms=float(r["ms"]),
+            )
         context = None
         if "context" in stages:
             c = stages["context"]
@@ -257,27 +289,29 @@ class Trace:
             vector=vector,
             bm25=bm25,
             fused=fused,
+            rerank=rerank,
             context=context,
             generate=generate,
             schema_version=schema_version,
         )
 
 
-def _ranking_json(stage: RankingStage | Bm25Stage) -> dict[str, Any]:
-    return {
-        "hits": [{"chunk": str(h.chunk), "rank": h.rank, "score": h.score} for h in stage.hits],
-        "ms": stage.ms,
-    }
+def _hits_json(hits: tuple[Hit, ...]) -> list[dict[str, Any]]:
+    return [{"chunk": str(h.chunk), "rank": h.rank, "score": h.score} for h in hits]
+
+
+def _hits_from_json(items: list[dict[str, Any]]) -> tuple[Hit, ...]:
+    return tuple(
+        Hit(chunk=ChunkId(UUID(h["chunk"])), rank=h["rank"], score=float(h["score"])) for h in items
+    )
+
+
+def _ranking_json(stage: RankingStage | Bm25Stage | RerankStage) -> dict[str, Any]:
+    return {"hits": _hits_json(stage.hits), "ms": stage.ms}
 
 
 def _ranking_from_json(v: dict[str, Any]) -> RankingStage:
-    return RankingStage(
-        hits=tuple(
-            Hit(chunk=ChunkId(UUID(h["chunk"])), rank=h["rank"], score=float(h["score"]))
-            for h in v["hits"]
-        ),
-        ms=float(v["ms"]),
-    )
+    return RankingStage(hits=_hits_from_json(v["hits"]), ms=float(v["ms"]))
 
 
 def _is_volatile(key: str) -> bool:

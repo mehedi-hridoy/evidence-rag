@@ -42,7 +42,9 @@ _RETRIEVER_DEFAULTS: dict[str, dict[str, Any]] = {
     },
 }
 _RETRIEVER_KEYS = frozenset(k for d in _RETRIEVER_DEFAULTS.values() for k in d)
-_KEYS = frozenset({*DEFAULTS, "model", "retriever", *_RETRIEVER_KEYS})
+RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L-6-v2"  # ADR-0038
+_RERANK_DEFAULTS: dict[str, Any] = {"enabled": False, "top_n": 20, "model": RERANKER_MODEL}
+_KEYS = frozenset({*DEFAULTS, "model", "retriever", "rerank", *_RETRIEVER_KEYS})
 
 
 def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
@@ -84,9 +86,29 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("bm25_b must be between 0 and 1")
         if merged["bm25_stopwords"] not in ("none", "english"):
             raise ValueError("bm25_stopwords must be 'none' or 'english'")
+    if "rerank" in merged:
+        merged["rerank"] = _normalize_rerank(merged["rerank"])
     if "model" in merged and (not isinstance(merged["model"], str) or not merged["model"].strip()):
         raise ValueError("model must be a non-empty string")
     return merged
+
+
+def _normalize_rerank(value: Any) -> dict[str, Any]:
+    """``rerank`` is optional (absent keeps old config hashes); when given, defaults are filled."""
+    if not isinstance(value, dict):
+        raise ValueError("rerank must be an object")
+    unknown = sorted(set(value) - set(_RERANK_DEFAULTS))
+    if unknown:
+        raise ValueError(f"unknown rerank keys: {', '.join(unknown)}")
+    out = {**_RERANK_DEFAULTS, **value}
+    if not isinstance(out["enabled"], bool):
+        raise ValueError("rerank.enabled must be a boolean")
+    top_n = out["top_n"]
+    if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n < 1:
+        raise ValueError("rerank.top_n must be an integer >= 1")
+    if not isinstance(out["model"], str) or not out["model"].strip():
+        raise ValueError("rerank.model must be a non-empty string")
+    return out
 
 
 def _finite(v: int | float) -> bool:
@@ -103,6 +125,13 @@ def normalized_config_hash(body: dict[str, Any]) -> tuple[dict[str, Any], str]:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class RerankConfig:
+    enabled: bool
+    top_n: int
+    model: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class RetrievalConfig:
     """The retrieval part of a normalized config body (ADR-0035); inapplicable keys are None."""
 
@@ -115,6 +144,7 @@ class RetrievalConfig:
     vector_k: int | None = None
     bm25_k: int | None = None
     rrf_k: int | None = None
+    rerank: RerankConfig | None = None  # None: not configured (same as disabled)
 
     @classmethod
     def from_normalized(cls, body: dict[str, Any]) -> "RetrievalConfig":
@@ -129,6 +159,7 @@ class RetrievalConfig:
             vector_k=body.get("vector_k"),
             bm25_k=body.get("bm25_k"),
             rrf_k=body.get("rrf_k"),
+            rerank=RerankConfig(**body["rerank"]) if "rerank" in body else None,
         )
 
     def to_body(self) -> dict[str, Any]:
@@ -142,6 +173,12 @@ class RetrievalConfig:
             value = getattr(self, key)
             if value is not None:
                 out[key] = value
+        if self.rerank is not None:
+            out["rerank"] = {
+                "enabled": self.rerank.enabled,
+                "top_n": self.rerank.top_n,
+                "model": self.rerank.model,
+            }
         return out
 
 

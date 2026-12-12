@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.
     embedder: Literal["e5", "fake"] = "e5"
+    # Cross-encoder reranker (RET-4): needs the `model` extra; "fake" for tests and CI.
+    reranker: Literal["cross_encoder", "fake"] = "cross_encoder"
     max_concurrent_builds: int = Field(default=1, ge=1)  # per process; extra starts get 409
     build_shutdown_grace_s: float = 5.0
     chunk_tokens: int = 256
