@@ -375,7 +375,7 @@ REST resources plus one SSE stream per generation, all under `/api/v1`. Routers 
 - **Errors:** one envelope everywhere: `{"error": {"code": "generation_in_progress", "message": "...", "retryable": false}}`, with matching HTTP status (400 validation, 404, 409 conflict, 422, 502 provider error, 503 overloaded).
 - **Pagination:** cursor-based, never offset, so new messages don't shift pages.
 - **Idempotency:** sending a message accepts an `Idempotency-Key` header so a double-click doesn't ask twice.
-- **Auth:** none locally. The public deployment sits behind a shared access key in a header and per-IP rate limits. Real accounts are out of scope.
+- **Auth:** none locally. The public deployment sits behind a shared access key in a header and per-IP rate limits (see ADR-0037). Real accounts are out of scope.
 - **Schema:** FastAPI's OpenAPI output is the contract; frontend TypeScript types are generated from it in CI, so a breaking change fails the frontend build.
 
 ## 9. Frontend
@@ -485,8 +485,8 @@ Every tool was chosen over named alternatives, with a cost accepted on purpose. 
 | Migrations | Numbered `.sql` files + a small runner you write | Alembic | Teaches what migration tools do | No autogenerate or downgrades |
 | Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision (see ADR-0026) | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
 | Chunk tokenizer | The embedding model's tokenizer | tiktoken, whitespace | Sizes in the units the model sees | Differs from generator tokens |
-| Reranker | Local cross-encoder (`bge-reranker-base`) | None, hosted rerankers | Free; clean on/off experiment | About a second per query on CPU |
-| Claim verifier | Local NLI cross-encoder | LLM-only | Deterministic and free | 512-token premise limit |
+| Reranker | Local cross-encoder (`ms-marco-MiniLM-L6-v2`, pinned revision, see ADR-0038) | `bge-reranker-base`, none, hosted rerankers | Free; clean on/off experiment; small enough for CPU | English-only; one to two seconds per query on one CPU thread |
+| Claim verifier | Local NLI cross-encoder (`nli-deberta-v3-xsmall`, pinned revision, see ADR-0038) | LLM-only | Deterministic and free | 512-token premise limit |
 | PDF text | pdfplumber | pypdf, PyMuPDF | MIT-licensed, layout-aware text extraction that satisfies v1's text-PDF requirements; see ADR-0019 | Lower throughput than native-library alternatives; measure extraction time during ingestion |
 | Markdown | markdown-it-py | Regex | A real parser | Dependency |
 | LLM calls | httpx against OpenAI-compatible endpoints, streaming | Vendor SDKs | One client for every provider; you learn streaming, timeouts and retries | You write retries and error mapping |
