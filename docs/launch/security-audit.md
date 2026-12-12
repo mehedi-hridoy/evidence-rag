@@ -54,31 +54,31 @@ Secrets: none committed (regex scan of tracked files and history for key pattern
 - Test: `web/lib/security.test.tsx` "renders 3000 nested blockquote levels..." (`it.fails`).
 - Fix: add `app/error.tsx` and an error boundary around message bubbles; fall back to plain text above a nesting/length threshold.
 
-### LOW-2: filenames with path components — **Fix in review: #120**
+### LOW-2: filenames with path components — **Fixed in #120**
 - Where: `backend/src/evidencerag/interfaces/api/routers/collections.py:120` (only length and category `Cc` checked); stored verbatim by `services/ingest.py`.
 - Repro: upload `../../etc/passwd.md`, `a/b/c.md`, `..\..\win.md`, `x.md/`: all 200 and returned unchanged. Not exploitable today (the name is never used as a filesystem path), but a future export or download would be.
 - Test: `test_filename_with_path_components_is_rejected_or_reduced`.
 - Fix: store `PurePosixPath(name.replace("\\", "/")).name`, reject empty or `..`.
 
-### LOW-3: bidi override characters accepted — **Fix in review: #120**
+### LOW-3: bidi override characters accepted — **Fixed in #120**
 - Where: `schemas.py:9-10` (`has_control_chars` is `Cc` only) and `collections.py:120`.
 - Repro: filename `invoice‮fdp.md` is stored and shown as `invoicedf p.md`-style spoof. Same for collection names and conversation titles.
 - Test: `test_bidi_override_in_filename_is_rejected`.
 - Fix: also reject categories `Cf` (or at least U+202A-202E, U+2066-2069) and `Zl`/`Zp`.
 
-### LOW-4: interactive docs and OpenAPI public — **Fix in review: #120**
+### LOW-4: interactive docs and OpenAPI public — **Fixed in #120**
 - Where: `interfaces/api/app.py:134` (`FastAPI(...)` with default `docs_url`, `redoc_url`, `openapi_url`).
 - Repro: `GET /docs`, `/redoc`, `/openapi.json` return 200 (`/docs` loads assets from a CDN).
 - Test: `test_interactive_docs_are_not_served`.
 - Fix: setting `EVIDENCERAG_EXPOSE_DOCS` defaulting to false in production, or `docs_url=None` etc.
 
-### LOW-5: no hardening headers — **Fix in review: #120**
+### LOW-5: no hardening headers — **Fixed in #120**
 - Where: `app.py` middleware; `web/next.config.ts` (no `headers()`).
 - Repro: API responses lack `X-Content-Type-Options: nosniff`; the web app sets no CSP, `X-Frame-Options`/`frame-ancestors`, `Referrer-Policy`.
 - Test: `test_api_responses_carry_nosniff`.
 - Fix: add the headers in a small middleware and in `next.config.ts`; a CSP of `default-src 'self'; img-src 'self' data:; connect-src 'self' <api>` adds defence in depth to the renderer.
 
-### LOW-6: CORS rejection is not an envelope — **Fix in review: #120**
+### LOW-6: CORS rejection is not an envelope — **Fixed in #120**
 - Where: Starlette `CORSMiddleware` (`app.py:141-147`) returns text/plain "Disallowed CORS origin" with 400 on a foreign preflight.
 - Test: `test_cors_preflight_rejection_uses_the_error_envelope`. Cosmetic; the rejection itself is correct. The public instance must set `EVIDENCERAG_CORS_ORIGINS` to the real web origin (default is localhost only).
 
