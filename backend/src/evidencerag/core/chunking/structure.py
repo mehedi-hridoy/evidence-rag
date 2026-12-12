@@ -8,8 +8,8 @@ Algorithm:
 1. Assign every token to the section containing its start; sections without tokens vanish.
 2. Group consecutive sections by top-level heading (``heading_path[0]``; ``()`` is its own
    group). A chunk never crosses a group boundary.
-3. Inside a group, greedily merge adjacent sections that share the same parent
-   (``heading_path[:-1]``) or descend from the chunk's first section (A, A > B, A > B > C) while the merged token count stays <= ``chunk_tokens``.
+   (``heading_path[:-1]``) or descend from the chunk's first section (A, A > B,
+   A > B > C) while the merged token count stays <= ``chunk_tokens``.
 4. A section larger than ``chunk_tokens`` is split into fixed windows (stride
    ``chunk_tokens - overlap_tokens``); overlap exists only inside such a split section.
 5. A chunk's ``heading_path`` is that of its first section.
