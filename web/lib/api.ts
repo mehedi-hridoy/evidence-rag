@@ -1,4 +1,5 @@
 /** Thin typed client for the FastAPI backend (ADR-017: the browser calls it directly). */
+import { getAccessKey, notifyUnauthorized, withAuth } from "./access-key";
 import { SseHttpError, streamSse, type SseEvent } from "./sse";
 
 export const API_BASE = (process.env.NEXT_PUBLIC_API_BASE ?? "http://127.0.0.1:8000").replace(
@@ -41,10 +42,11 @@ async function toError(res: Response): Promise<ApiError> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(`${V1}${path}`, init);
+    res = await fetch(`${V1}${path}`, withAuth(init));
   } catch {
     throw new ApiError(0, "network_error", "Cannot reach the API server", true);
   }
+  if (res.status === 401) notifyUnauthorized();
   if (!res.ok) throw await toError(res);
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
@@ -234,7 +236,9 @@ export async function streamGeneration(
   fetchImpl?: typeof fetch,
 ): Promise<void> {
   try {
+    const key = getAccessKey();
     await streamSse(`${V1}/generations/${generationId}/events`, {
+      headers: key ? { Authorization: `Bearer ${key}` } : undefined,
       onEvent,
       signal,
       lastEventId,
@@ -242,6 +246,7 @@ export async function streamGeneration(
     });
   } catch (err) {
     if (err instanceof SseHttpError) {
+      if (err.status === 401) notifyUnauthorized();
       throw envelopeError(err.status, err.body);
     }
     throw new ApiError(0, "network_error", "Lost connection to the API server", true);
