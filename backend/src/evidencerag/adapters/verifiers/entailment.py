@@ -36,9 +36,17 @@ class NliEntailment:
             from evidencerag.adapters.embedders.e5 import _configure_torch
 
             _configure_torch()
+            import torch
             from sentence_transformers import CrossEncoder
 
-            model = CrossEncoder(NLI_MODEL_ID, revision=NLI_REVISION, device="cpu")
+            # Identity: predict(apply_softmax=True) must see raw logits, whatever the model
+            # config names as its activation (ADR-0038; same as the reranker).
+            model = CrossEncoder(
+                NLI_MODEL_ID,
+                revision=NLI_REVISION,
+                device="cpu",
+                activation_fn=torch.nn.Identity(),
+            )
             id2label = getattr(getattr(model, "config", None), "id2label", None) or {}
             labels = {str(label).lower(): int(idx) for idx, label in id2label.items()}
             expected = {"entailment", "contradiction", "neutral"}
