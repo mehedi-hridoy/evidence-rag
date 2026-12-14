@@ -40,3 +40,13 @@ Size is bytes of prose (release notes and `_llm-test.md` excluded). `root` means
 3. Write **at least 9 unanswerable questions yourself** (15% of 60). Use `type: "unanswerable"`, `answerable: false`, empty evidence and no reference answer. The agent drafted none.
 4. **Verify each answer** against the source file: the quote is verbatim (`uv run pytest tests/unit/test_golden_drafting_candidates.py` checks this for the candidates), the reference answer follows from it, and the question has one defensible answer.
 5. Strip the drafting-only keys (`source_file`, `section`, `issue`, `needs_user_rewrite`) if you like (the loader ignores them), set `edited: true` on anything you changed, and freeze the file as `golden/fastapi/v1.jsonl` (#18).
+
+## Fast path: the curation sheet
+
+`python3 golden/fastapi/drafting/curate.py sheet` writes `review.md` (already generated). Set each `decision:` to `keep` or `drop`, rewrite the paraphrased questions blind in part 1, and write your unanswerable questions in part 4. Then:
+
+```
+cd backend && uv run python ../golden/fastapi/drafting/curate.py freeze
+```
+
+It writes `golden/fastapi/v1.jsonl`, computes `edited` by comparing against the draft, strips the drafting-only keys, refuses unrewritten paraphrases or fewer than 9 unanswerables, and validates every record with the project loader.
