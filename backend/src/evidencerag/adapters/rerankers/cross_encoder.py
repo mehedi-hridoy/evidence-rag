@@ -8,9 +8,10 @@ import anyio.to_thread
 
 from evidencerag.domain.pipeline import RERANKER_MODEL
 from evidencerag.domain.retrieval import ContextChunk, Hit
+from evidencerag.model_pins import RERANKER_REVISION
 
 MODEL_ID = RERANKER_MODEL
-REVISION = "233902d25c440f23af6f7d6e94d2946bac0bee0a"  # ADR-0038; scores are raw logits
+REVISION = RERANKER_REVISION
 
 
 class CrossEncoderReranker:

@@ -12,11 +12,9 @@ from typing import Any
 import anyio.from_thread
 
 from evidencerag.core.llm import LLMClient, Message
+from evidencerag.model_pins import NLI_MODEL_ID, NLI_REVISION
 
 logger = logging.getLogger(__name__)
-
-NLI_MODEL_ID = "cross-encoder/nli-deberta-v3-xsmall"  # pinned by ADR-0038
-NLI_REVISION = "a150876415327c80daeff35ca6f68f5ed8cf5c24"
 
 
 class NliEntailment:

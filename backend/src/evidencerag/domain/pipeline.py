@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any, Literal, cast
 
 from evidencerag.domain.canonical import pipeline_config_hash
+from evidencerag.model_pins import RERANKER_MODEL_ID
 
 DEFAULTS: dict[str, Any] = {
     "retrieval_k": 20,
@@ -42,7 +43,7 @@ _RETRIEVER_DEFAULTS: dict[str, dict[str, Any]] = {
     },
 }
 _RETRIEVER_KEYS = frozenset(k for d in _RETRIEVER_DEFAULTS.values() for k in d)
-RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"  # ADR-0038: pinned, not configurable
+RERANKER_MODEL = RERANKER_MODEL_ID  # ADR-0038: pinned, not configurable
 _RERANK_DEFAULTS: dict[str, Any] = {"enabled": False, "top_n": 20}
 _KEYS = frozenset({*DEFAULTS, "model", "retriever", "rewrite", "rerank", *_RETRIEVER_KEYS})
 

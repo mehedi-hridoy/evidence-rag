@@ -1,24 +1,32 @@
 import pytest
 
+from evidencerag import model_pins
 from evidencerag.adapters import model_cache
+from evidencerag.adapters.embedders import e5
+from evidencerag.adapters.rerankers import cross_encoder
+from evidencerag.adapters.verifiers import entailment
+from evidencerag.domain.pipeline import RERANKER_MODEL
 
 
-def test_pins_come_from_adapter_constants() -> None:
-    ids = dict(model_cache.PINNED_MODELS)
-    assert ids["intfloat/multilingual-e5-small"] == "614241f622f53c4eeff9890bdc4f31cfecc418b3"
-    assert ids["cross-encoder/ms-marco-MiniLM-L6-v2"] == "233902d25c440f23af6f7d6e94d2946bac0bee0a"
-    assert ids["cross-encoder/nli-deberta-v3-xsmall"] == "a150876415327c80daeff35ca6f68f5ed8cf5c24"
+def test_pins_match_adapter_constants() -> None:
+    assert dict(model_pins.PINNED_MODELS) == {
+        e5.MODEL_ID: e5.REVISION,
+        cross_encoder.MODEL_ID: cross_encoder.REVISION,
+        entailment.NLI_MODEL_ID: entailment.NLI_REVISION,
+    }
+    assert RERANKER_MODEL == cross_encoder.MODEL_ID
 
 
 def test_allow_list_excludes_alternative_formats() -> None:
-    assert "model.safetensors" in model_cache.ALLOW_PATTERNS
+    assert "model.safetensors" in model_pins.ALLOW_PATTERNS
+    assert "*.model" not in model_pins.ALLOW_PATTERNS
     for bad in ("onnx/*", "*.bin", "*.onnx", "openvino/*"):
-        assert bad in model_cache.IGNORE_PATTERNS
+        assert bad in model_pins.IGNORE_PATTERNS
 
 
 def test_main_rejects_bad_usage() -> None:
     assert model_cache.main([]) == 2
-    assert model_cache.main(["nope"]) == 2
+    assert model_cache.main(["prefetch"]) == 2
 
 
 @pytest.mark.model

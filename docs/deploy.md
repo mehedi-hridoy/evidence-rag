@@ -66,6 +66,7 @@ unchanged. See ADR-0037.
 Real embedder (e5): set `WITH_MODEL=true` and `EVIDENCERAG_EMBEDDER=e5` in `.env.prod`, then
 `dcp build api && dcp up -d`. The image is large; it bakes the pinned e5, reranker and NLI models
 and runs offline (`HF_HUB_OFFLINE=1`), so there is no model cache volume.
+Hosts that ran an older version should `docker volume rm <project>_hfcache`.
 
 Backups (host cron, daily 03:15, keep 14 days):
 
