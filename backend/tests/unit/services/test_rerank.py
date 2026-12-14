@@ -125,12 +125,42 @@ def test_config_rejected(rerank: object) -> None:
 
 def test_cross_encoder_with_injected_model() -> None:
     class M:
-        def predict(self, pairs: list[tuple[str, str]]) -> list[float]:
+        kwargs: dict[str, object] = {}
+
+        def predict(self, pairs: list[tuple[str, str]], **kwargs: object) -> list[float]:
+            M.kwargs = kwargs
             return [float(len(t)) for _, t in pairs]
 
     hits = asyncio.run(CrossEncoderReranker(model=M()).rerank("q", CHUNKS, 2))
+    assert M.kwargs == {"batch_size": 1}
     assert [h.chunk_id for h in hits] == [CHUNKS[1].chunk_id, CHUNKS[2].chunk_id]
     assert hits[0].score == float(len(TEXTS[1]))
+
+
+def test_cross_encoder_loads_with_identity_activation(monkeypatch: pytest.MonkeyPatch) -> None:
+    import sys
+    import types
+
+    seen: dict[str, object] = {}
+
+    class FakeCE:
+        def __init__(self, model_id: str, **kwargs: object) -> None:
+            seen.update(kwargs)
+
+    class Identity: ...
+
+    torch_mod = types.ModuleType("torch")
+    torch_mod.nn = types.SimpleNamespace(Identity=Identity)  # type: ignore[attr-defined]
+    st_mod = types.ModuleType("sentence_transformers")
+    st_mod.CrossEncoder = FakeCE  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "torch", torch_mod)
+    monkeypatch.setitem(sys.modules, "sentence_transformers", st_mod)
+    monkeypatch.setattr(
+        "evidencerag.adapters.embedders.e5._configure_torch", lambda: None, raising=False
+    )
+    CrossEncoderReranker()._load()
+    assert isinstance(seen["activation_fn"], Identity)
+    assert seen["device"] == "cpu"
 
 
 def test_factory_fake() -> None:

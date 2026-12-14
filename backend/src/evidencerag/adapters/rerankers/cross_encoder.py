@@ -30,15 +30,28 @@ class CrossEncoderReranker:
             from evidencerag.adapters.embedders.e5 import _configure_torch
 
             _configure_torch()
+            import torch
             from sentence_transformers import CrossEncoder
 
-            self._model = CrossEncoder(self.model_id, revision=REVISION, device="cpu")
+            # Identity: raw logits whatever the model config says (ADR-0038 §1/§5).
+            self._model = CrossEncoder(
+                self.model_id,
+                revision=REVISION,
+                device="cpu",
+                activation_fn=torch.nn.Identity(),
+            )
         return self._model
 
     def _rerank_sync(self, query: str, chunks: list[ContextChunk], top_n: int) -> list[Hit]:
         with self._lock:  # one inference at a time (determinism)
             model = self._load()
-            scores = [float(s) for s in model.predict([(query, c.text) for c in chunks])]
+            scores = [
+                float(s)
+                for s in model.predict(
+                    [(query, c.text) for c in chunks],
+                    batch_size=1,  # no cross-pair padding: scores independent of the candidate set
+                )
+            ]
         order = sorted(range(len(chunks)), key=lambda i: (-scores[i], i))[:top_n]
         return [
             Hit(chunk_id=chunks[i].chunk_id, rank=r, score=scores[i])

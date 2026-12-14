@@ -31,22 +31,32 @@ class NliEntailment:
         self._entail_idx = 1
 
     def _load(self) -> Any:
-        with self._lock:
-            if self._model is None:
-                from sentence_transformers import CrossEncoder
+        """Load the model. The caller must hold ``self._lock``."""
+        if self._model is None:
+            from evidencerag.adapters.embedders.e5 import _configure_torch
 
-                model = CrossEncoder(NLI_MODEL_ID, revision=NLI_REVISION)
-                id2label = getattr(getattr(model, "config", None), "id2label", None) or {}
-                for idx, label in id2label.items():
-                    if str(label).lower() == "entailment":
-                        self._entail_idx = int(idx)
-                self._model = model
-            return self._model
+            _configure_torch()
+            from sentence_transformers import CrossEncoder
+
+            model = CrossEncoder(NLI_MODEL_ID, revision=NLI_REVISION, device="cpu")
+            id2label = getattr(getattr(model, "config", None), "id2label", None) or {}
+            labels = {str(label).lower(): int(idx) for idx, label in id2label.items()}
+            expected = {"entailment", "contradiction", "neutral"}
+            if not expected <= labels.keys():
+                raise RuntimeError(
+                    f"{NLI_MODEL_ID}@{NLI_REVISION}: id2label {id2label!r} does not contain "
+                    f"the expected labels {sorted(expected)}"
+                )
+            self._entail_idx = labels["entailment"]
+            self._model = model
+        return self._model
 
     def __call__(self, premise: str, hypothesis: str) -> float:
-        model = self._model if self._model is not None else self._load()
-        probs = model.predict([(premise, hypothesis)], apply_softmax=True)
-        return float(probs[0][self._entail_idx])
+        # One inference at a time: HF fast tokenizers are not thread-safe ("Already borrowed").
+        with self._lock:
+            model = self._load()
+            probs = model.predict([(premise, hypothesis)], apply_softmax=True, batch_size=1)
+            return float(probs[0][self._entail_idx])
 
 
 _RUBRIC = (
