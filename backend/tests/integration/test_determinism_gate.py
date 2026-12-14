@@ -70,7 +70,13 @@ def strip_timings(value: Any) -> Any:
 
 
 def make_golden(directory: Path) -> GoldenSet:
-    rows = [question(f"fa-{i:03d}", f"how does thing {i} work?") for i in range(1, 16)]
+    # Questions use fixture-corpus tokens, so BM25 returns hits (else the hybrid comparison is
+    # vacuous). Numbers shared by two docs ("0001" in alpha and zulu) create BM25 score ties.
+    words = ("alpha", "beta", "gamma", "delta", "zulu", "yank")
+    rows = [
+        question(f"fa-{i:03d}", f"how does {words[i % 6]} {(i % 4) + 1:04d} work?")
+        for i in range(1, 16)
+    ]
     rows += [question(f"fa-9{i:02d}", f"swallow speed {i}?", "unanswerable") for i in range(3)]
     return load_golden(write_golden(directory, rows))
 
@@ -140,9 +146,10 @@ async def gate(
     resumed = await stored_traces(pool, resumed_id)
     assert len(fresh) == n_questions
     # not vacuous: every trace ranks hits (and the hybrid config ran both retrievers + fusion)
-    for t in fresh.values():
+    for qid, t in fresh.items():
         assert t["stages"]["vector"]["hits"] and t["stages"]["context"]["chunks"]
-        if config.get("retriever") == "hybrid":
+        # Unanswerable questions share no token with the corpus: BM25 rightly returns nothing.
+        if config.get("retriever") == "hybrid" and not qid.startswith("fa-9"):
             assert t["stages"]["bm25"]["hits"] and t["stages"]["fused"]["hits"]
     assert fresh == resumed  # exact: ranks, scores, context, det_hash
 
