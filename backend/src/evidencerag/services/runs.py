@@ -220,6 +220,9 @@ async def _execute(
         mismatches.append("build_id")
     if split is not None and split.value != run.split:
         mismatches.append("split")
+    stored_tokenizer = run.environment.get("tokenizer_version")
+    if stored_tokenizer is not None and stored_tokenizer != TOKENIZER_VERSION:
+        mismatches.append("tokenizer_version")
     stored_sha = run.environment.get("golden_sha256")
     if golden.sha256 and stored_sha and golden.sha256 != stored_sha:
         mismatches.append("golden file contents")

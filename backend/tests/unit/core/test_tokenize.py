@@ -67,3 +67,58 @@ def test_ascii_output_identical_to_v1_regex() -> None:
     for _ in range(3000):
         s = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 40)))
         assert tokenize(s) == old.findall(s.casefold()), s
+
+
+def _old_loop_tokenize(text: str) -> list[str]:
+    """The v2 per-character loop (pre-#134), kept as the reference for the regex."""
+    import re
+    import unicodedata
+
+    alnum = re.compile(r"[^\W_]")
+    joiners = frozenset("‌‍")
+
+    def inside(ch: str) -> bool:
+        return alnum.match(ch) is not None or ch in joiners or unicodedata.category(ch)[0] == "M"
+
+    s = unicodedata.normalize("NFKC", text).casefold()
+    tokens: list[str] = []
+    n = len(s)
+    i = 0
+    while i < n:
+        if alnum.match(s[i]) is None:
+            i += 1
+            continue
+        j = i + 1
+        while j < n and inside(s[j]):
+            j += 1
+        tokens.append(s[i:j])
+        i = j
+    return tokens
+
+
+def test_regex_identical_to_v2_loop_on_20k_random_strings() -> None:
+    import random
+
+    rng = random.Random(134)
+    pools = [
+        [chr(c) for c in range(32, 127)],  # ASCII incl. "_" and punctuation
+        [chr(c) for c in range(0x0980, 0x09FF)],  # Bengali, signs and virama included
+        [chr(c) for c in range(0x0900, 0x097F)],  # Devanagari
+        [chr(c) for c in range(0x0300, 0x0370)],  # combining accents
+        ["‌", "‍", "।", "॥", "_", " ", "\n", "-", ".", "é", "ß", "ﬁ"],
+    ]
+    for _ in range(20_000):
+        s = "".join(rng.choice(rng.choice(pools)) for _ in range(rng.randint(0, 30)))
+        assert tokenize(s) == _old_loop_tokenize(s), repr(s)
+
+
+@pytest.mark.parametrize(
+    ("precomposed", "decomposed"),
+    [("ড়", "ড়"), ("ঢ়", "ঢ়"), ("য়", "য়")],
+)
+def test_nukta_letters_precomposed_and_decomposed_tokenize_the_same(
+    precomposed: str, decomposed: str
+) -> None:
+    for pre, dec in ((f"আ{precomposed}ি", f"আ{decomposed}ি"), (precomposed, decomposed)):
+        assert tokenize(pre) == tokenize(dec)
+        assert len(tokenize(dec)) == 1  # the nukta does not split the word

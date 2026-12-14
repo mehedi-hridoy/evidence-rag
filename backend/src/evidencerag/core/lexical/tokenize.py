@@ -10,6 +10,7 @@ Version 2: marks and ZWJ/ZWNJ kept inside tokens (v1 dropped them and shattered 
 """
 
 import re
+import sys
 import unicodedata
 
 from evidencerag.domain.pipeline import Stopwords
@@ -22,38 +23,36 @@ _WORDS = (
     "then there these they this to was will with"
 )
 ENGLISH_STOPWORDS: frozenset[str] = frozenset(_WORDS.split(" "))
-_JOINERS = frozenset("\u200c\u200d")  # ZWNJ, ZWJ
-# Old (v1) pattern, kept as the reference for English-equivalence tests.
-_TOKEN_V1 = re.compile(r"[^\W_]+")
-_ALNUM = re.compile(r"[^\W_]")
 
 
-def _inside(ch: str) -> bool:
-    """True if ``ch`` may continue a token: letter/digit, combining mark, ZWJ or ZWNJ."""
-    return _ALNUM.match(ch) is not None or ch in _JOINERS or unicodedata.category(ch)[0] == "M"
+def _escape(cp: int) -> str:
+    return f"\\U{cp:08x}"
 
 
-def _split(text: str) -> list[str]:
-    tokens: list[str] = []
-    n = len(text)
-    i = 0
-    while i < n:
-        if _ALNUM.match(text[i]) is None:
-            i += 1
-            continue
-        j = i + 1
-        while j < n and _inside(text[j]):
-            j += 1
-        tokens.append(text[i:j])
-        i = j
-    return tokens
+def _build_token_pattern() -> re.Pattern[str]:
+    ranges: list[tuple[int, int]] = []
+    for cp in range(sys.maxunicode + 1):
+        if unicodedata.category(chr(cp))[0] == "M":
+            if ranges and ranges[-1][1] == cp - 1:
+                ranges[-1] = (ranges[-1][0], cp)
+            else:
+                ranges.append((cp, cp))
+    marks = "".join(
+        _escape(lo) if lo == hi else f"{_escape(lo)}-{_escape(hi)}" for lo, hi in ranges
+    )
+    # A token starts with a letter/digit, then continues over letters/digits, marks, ZWNJ, ZWJ.
+    return re.compile(rf"[^\W_](?:[^\W_]|[{marks}\u200c\u200d])*")
+
+
+# Built once at import from unicodedata, so it follows the running Python's Unicode version.
+_TOKEN = _build_token_pattern()
 
 
 def tokenize(text: str, *, stopwords: Stopwords = "none") -> list[str]:
     """Tokens of ``text`` in order (duplicates kept)."""
     if stopwords not in ("none", "english"):
         raise ValueError(f"unknown stopwords option {stopwords!r}")
-    tokens = _split(unicodedata.normalize("NFKC", text).casefold())
+    tokens = _TOKEN.findall(unicodedata.normalize("NFKC", text).casefold())
     if stopwords == "english":
         return [t for t in tokens if t not in ENGLISH_STOPWORDS]
     return tokens

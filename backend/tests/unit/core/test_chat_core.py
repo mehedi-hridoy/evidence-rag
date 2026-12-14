@@ -224,3 +224,12 @@ def test_verification_sentences_carry_verdicts() -> None:
         (0, "supported", str(UUID(int=1))),
         (1, "uncited", None),
     ]
+
+
+def test_system_prompt_names_language_rule_and_both_abstain_phrases() -> None:
+    from evidencerag.core.context import SYSTEM_PROMPT
+    from evidencerag.domain.answer import ABSTAIN_PHRASES
+
+    assert "language of the question" in SYSTEM_PROMPT
+    for phrase in ABSTAIN_PHRASES.values():
+        assert phrase in SYSTEM_PROMPT

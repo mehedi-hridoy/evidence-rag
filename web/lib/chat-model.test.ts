@@ -164,6 +164,8 @@ describe("citations markdown and states", () => {
     const base = { role: "assistant" as const, text: "x", finishReason: null };
     expect(isAbstain({ ...base, finishReason: "no_context" })).toBe(true);
     expect(isAbstain({ ...base, text: "I could not find this in your documents." })).toBe(true);
+    expect(isAbstain({ ...base, text: "আপনার নথিগুলোতে এর উত্তর পাওয়া যায়নি।" })).toBe(true);
+    expect(isAbstain({ ...base, text: "আপনার নথিগুলোতে এর উত্তর পাওয়া যায়নি। আরও" })).toBe(false);
     expect(isAbstain(base)).toBe(false);
   });
 });

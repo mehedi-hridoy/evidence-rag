@@ -185,12 +185,16 @@ export function flaggedFromCitations(cs: ApiCitation[]): Flagged[] {
   return out;
 }
 
-export const ABSTAIN_PHRASE = "I could not find this in your documents.";
+export const ABSTAIN_PHRASES: readonly string[] = [
+  "I could not find this in your documents.",
+  "আপনার নথিগুলোতে এর উত্তর পাওয়া যায়নি।",
+];
+export const ABSTAIN_PHRASE = ABSTAIN_PHRASES[0];
 
 /** True when the engine declined to answer (no usable context), not a normal answer. */
 export function isAbstain(m: Pick<ChatMessage, "text" | "finishReason" | "role">): boolean {
   if (m.role !== "assistant") return false;
-  return m.finishReason === "no_context" || m.text.trim() === ABSTAIN_PHRASE;
+  return m.finishReason === "no_context" || ABSTAIN_PHRASES.includes(m.text.trim().normalize("NFC"));
 }
 
 interface MdNode {
