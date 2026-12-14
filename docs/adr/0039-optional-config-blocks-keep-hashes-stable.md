@@ -26,6 +26,7 @@ Note: the user waived the core-logic rule (PRD §3 rule 3) on 2026-12-12 for lau
 
 - Two conversations can behave differently with the same code, because they pinned different bodies. That is intended, and the hash shows it.
 - "Absent" and "present with `enabled: false`" behave the same but hash differently. Comparisons treat them as different configs, which is conservative but correct.
+- Defaults inside an empty block are not uniform: `rewrite: {}` normalizes to `{"enabled": true}`, but `rerank: {}` normalizes to `{"enabled": false, "top_n": 20}`. Write `enabled` explicitly in configs; a new block should state its own empty-block default.
 - Turning a feature off by default later only needs the chat default body to change.
 
 ## Revisit if
