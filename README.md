@@ -95,7 +95,7 @@ WITH_MODEL=true docker compose -p evidence-rag --profile app build api
 # then in backend/.env:  EVIDENCERAG_EMBEDDER=e5
 ```
 
-The model downloads on first use and the image is large. More in [docs/deploy.md](docs/deploy.md).
+The image bakes the pinned models (e5, reranker, NLI) and runs offline, so it is large. More in [docs/deploy.md](docs/deploy.md).
 
 ## Architecture
 
