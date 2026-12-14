@@ -1,5 +1,6 @@
 """Workbench read side for runs and pipeline configs (ADR-0036). The browser computes nothing."""
 
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -10,7 +11,9 @@ from evidencerag.adapters.storage import runs_read as read
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.evaluation import retrieval_metrics as rm
 from evidencerag.domain.canonical import canonical_json, sha256_hex
+from evidencerag.domain.ids import QuestionId
 from evidencerag.domain.pipeline import normalized_config_hash
+from evidencerag.domain.question import Question
 from evidencerag.services.errors import InvalidInput, InvalidPipelineConfig, RunNotFound
 from evidencerag.services.metrics import BUDGETS, MRR_K, THETAS
 
@@ -18,6 +21,44 @@ DEFAULT_BUDGET = 2000
 DEFAULT_THETA = 0.5
 HEADLINE = ("recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill")
 GOLD_METRICS = frozenset({"recall_at_budget", "hit_at_budget", "mrr_at_k"})
+
+
+def split_by_language_register(
+    questions: Iterable[Question], values: Mapping[QuestionId, float | None]
+) -> dict[str, list[dict[str, Any]]] | None:
+    """Mean of one per-question metric by query language and by register, each with n.
+
+    Keyed only when the golden file has the fields: returns None when no question has a
+    ``language`` or ``register`` (v1 files), and a question without the field is left out of
+    that split. ``n_questions`` counts the questions in the group, ``n`` those with a value
+    (None values, e.g. no gold spans, are skipped). Only the QUERY language is split: the
+    document language is not stored anywhere yet, so query-lang x doc-lang needs a
+    per-document language first. Groups are sorted by key.
+    """
+    qs = list(questions)
+    if not any(q.language or q.register for q in qs):
+        return None
+
+    def group(attr: str) -> list[dict[str, Any]]:
+        buckets: dict[str, list[float | None]] = {}
+        for q in qs:
+            key = getattr(q, attr)
+            if key is not None:
+                buckets.setdefault(key, []).append(values.get(q.id))
+        out = []
+        for key in sorted(buckets):
+            got = [v for v in buckets[key] if v is not None]
+            out.append(
+                {
+                    "key": key,
+                    "n_questions": len(buckets[key]),
+                    "n": len(got),
+                    "mean": sum(got) / len(got) if got else None,
+                }
+            )
+        return out
+
+    return {"by_language": group("language"), "by_register": group("register")}
 
 
 @dataclass(frozen=True, slots=True)

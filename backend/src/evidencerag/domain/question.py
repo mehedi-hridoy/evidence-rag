@@ -6,6 +6,9 @@ from enum import StrEnum
 from evidencerag.domain.evidence import EvidenceQuote
 from evidencerag.domain.ids import QuestionId
 
+LANGUAGES = ("en", "bn")
+REGISTERS = ("standard", "colloquial", "dialect")
+
 
 class QuestionType(StrEnum):
     DIRECT = "direct"
@@ -25,6 +28,8 @@ class Question:
     evidence: tuple[EvidenceQuote, ...]
     drafted_by: str = "user"  # ADR-0023: "agent" for agent-drafted candidates
     edited: bool = False  # true once the user has rewritten or verified the record
+    language: str | None = None  # query language, "en" | "bn"; None when the file has no field
+    register: str | None = None  # "standard" | "colloquial" | "dialect"; None when absent
 
     def __post_init__(self) -> None:
         if not self.id.strip():
@@ -33,6 +38,10 @@ class Question:
             raise ValueError("text must not be blank")
         if self.drafted_by not in ("user", "agent"):
             raise ValueError("drafted_by must be 'user' or 'agent'")
+        if self.language is not None and self.language not in LANGUAGES:
+            raise ValueError(f"language must be one of {LANGUAGES}")
+        if self.register is not None and self.register not in REGISTERS:
+            raise ValueError(f"register must be one of {REGISTERS}")
         if self.answerable != (self.type != QuestionType.UNANSWERABLE):
             raise ValueError("answerable must equal (type != unanswerable)")
         if self.answerable:

@@ -11,14 +11,15 @@ import re
 import pdfplumber
 from pdfminer.pdfdocument import PDFEncryptionError, PDFPasswordIncorrect
 
+from evidencerag.adapters.parsers.common import check_fonts, check_text, nfc
 from evidencerag.domain.document import ParsedDocument, ParseRejected, Section
 
-PARSER_VERSION: str = "pdf-0.1.0"
+PARSER_VERSION: str = "pdf-0.1.1"
 _SEP = "\n\n"
 
 
 def _normalise(text: str) -> str:
-    text = text.replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
+    text = nfc(text).replace("\x00", "").replace("\r\n", "\n").replace("\r", "\n")
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
@@ -33,14 +34,16 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
             pages: list[tuple[int, str]] = []
             total = 0
             for number, page in enumerate(pdf.pages, start=1):
+                check_fonts(str(c.get("fontname", "")) for c in page.chars if c["text"].strip())
                 page_text = _normalise(page.extract_text() or "")
+                check_text(page_text)
                 page.close()  # free pdfminer layout objects page by page
                 if page_text:
                     total += len(page_text)
                     if total > max_chars:
                         raise ParseRejected("PDF text is too large")
                     pages.append((number, page_text))
-    except ParseRejected:
+    except ParseRejected:  # includes LegacyBangla
         raise
     except (PDFEncryptionError, PDFPasswordIncorrect) as exc:
         raise ParseRejected("encrypted PDFs are not supported") from exc

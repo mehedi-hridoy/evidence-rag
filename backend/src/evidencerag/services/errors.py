@@ -33,6 +33,10 @@ class ParseFailed(ServiceError):
     code = "parse_failed"
 
 
+class LegacyBanglaEncoding(ParseFailed):
+    code = "legacy_bangla_encoding"
+
+
 class CollectionEmpty(ServiceError):
     code = "collection_empty"
 
