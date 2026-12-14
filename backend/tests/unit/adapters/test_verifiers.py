@@ -134,3 +134,37 @@ def test_nli_entailment_serialises_concurrent_inference() -> None:
         out = list(pool.map(lambda _: nli("p", "h"), range(16)))
     assert out == [pytest.approx(0.7)] * 16
     assert model.kwargs == {"apply_softmax": True, "batch_size": 1}
+
+
+def _patch_st(monkeypatch: pytest.MonkeyPatch, id2label: dict[int, str]) -> dict[str, object]:
+    import sys
+    import types
+
+    seen: dict[str, object] = {}
+
+    class FakeCE:
+        def __init__(self, model_id: str, **kwargs: object) -> None:
+            seen.update(kwargs)
+            self.config = types.SimpleNamespace(id2label=id2label)
+
+    st_mod = types.ModuleType("sentence_transformers")
+    st_mod.CrossEncoder = FakeCE  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "sentence_transformers", st_mod)
+    monkeypatch.setattr(
+        "evidencerag.adapters.embedders.e5._configure_torch", lambda: None, raising=False
+    )
+    return seen
+
+
+def test_nli_load_reads_entailment_index_and_pins_cpu(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = _patch_st(monkeypatch, {0: "contradiction", 1: "neutral", 2: "Entailment"})
+    nli = NliEntailment()
+    with nli._lock:
+        nli._load()
+    assert nli._entail_idx == 2 and seen["device"] == "cpu"
+
+
+def test_nli_load_fails_loudly_on_unexpected_labels(monkeypatch: pytest.MonkeyPatch) -> None:
+    _patch_st(monkeypatch, {0: "LABEL_0", 1: "LABEL_1", 2: "LABEL_2"})
+    with pytest.raises(RuntimeError, match="id2label"):
+        NliEntailment()("p", "h")

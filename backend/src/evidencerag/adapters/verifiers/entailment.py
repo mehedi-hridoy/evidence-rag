@@ -33,13 +33,21 @@ class NliEntailment:
     def _load(self) -> Any:
         """Load the model. The caller must hold ``self._lock``."""
         if self._model is None:
+            from evidencerag.adapters.embedders.e5 import _configure_torch
+
+            _configure_torch()
             from sentence_transformers import CrossEncoder
 
-            model = CrossEncoder(NLI_MODEL_ID, revision=NLI_REVISION)
+            model = CrossEncoder(NLI_MODEL_ID, revision=NLI_REVISION, device="cpu")
             id2label = getattr(getattr(model, "config", None), "id2label", None) or {}
-            for idx, label in id2label.items():
-                if str(label).lower() == "entailment":
-                    self._entail_idx = int(idx)
+            labels = {str(label).lower(): int(idx) for idx, label in id2label.items()}
+            expected = {"entailment", "contradiction", "neutral"}
+            if not expected <= labels.keys():
+                raise RuntimeError(
+                    f"{NLI_MODEL_ID}@{NLI_REVISION}: id2label {id2label!r} does not contain "
+                    f"the expected labels {sorted(expected)}"
+                )
+            self._entail_idx = labels["entailment"]
             self._model = model
         return self._model
 
