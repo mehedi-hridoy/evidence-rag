@@ -23,6 +23,11 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: SecretStr = SecretStr("")
     llm_first_token_timeout_s: float = 30.0
+    # Thinking off for every role (ADR-0041 §2). None for providers that reject the field.
+    llm_reasoning_effort: str | None = "none"
+    # Cache namespace is f"{provider}:{llm_runtime_id}" (ADR-0041 §3), e.g. "ollama@0.40.22".
+    # Empty falls back to the base URL.
+    llm_runtime_id: str = ""
     llm_price_in_per_mtok: float | None = None
     llm_price_out_per_mtok: float | None = None
     llm_model: str = "gpt-4o-mini"
@@ -71,3 +76,5 @@ class Settings(BaseSettings):
     generation_shutdown_grace_s: float = 5.0
     max_question_chars: int = 4000
     max_concurrent_generations: int = Field(default=8, ge=1)  # process-wide; over it: 503 busy
+    # The local-runtime profile (timeouts 180/300 s, 2 generations, 2 messages/min globally) is
+    # deploy/llm/local.env; the defaults above stay for the fake LLM and tests (ADR-0041 §8).

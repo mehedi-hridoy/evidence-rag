@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncGenerator
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 Role = Literal["system", "user", "assistant"]
 
@@ -75,6 +75,9 @@ class LLMBadRequestError(LLMError):
 class LLMClient(Protocol):
     """Chat-completion client. ``stream`` raises typed ``LLMError`` subclasses.
 
+    ``response_format`` is the OpenAI-style object (for example ``{"type": "json_schema", ...}``);
+    None leaves the request unchanged.
+
     Cancelling the consumer (``aclose`` or task cancellation) must release the connection.
     """
 
@@ -86,6 +89,7 @@ class LLMClient(Protocol):
         temperature: float = 0.0,
         max_tokens: int | None = None,
         seed: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> AsyncGenerator[Delta, None]: ...
 
     async def complete(
@@ -96,4 +100,5 @@ class LLMClient(Protocol):
         temperature: float = 0.0,
         max_tokens: int | None = None,
         seed: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> Completion: ...

@@ -98,13 +98,15 @@ def create_app(
                     settings.llm_api_key.get_secret_value(),
                     first_token_timeout_s=settings.llm_first_token_timeout_s,
                     price_per_mtok=price,
+                    reasoning_effort=settings.llm_reasoning_effort,
                 )
                 chat_llm = http_llm
                 # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
                 app.state.cached_llm = CachedLLMClient(
                     http_llm,
                     PgLLMCacheStore(pool),
-                    namespace=f"openai:{settings.llm_base_url}",
+                    namespace=f"openai:{settings.llm_runtime_id or settings.llm_base_url}",
+                    reasoning_effort=settings.llm_reasoning_effort,
                 )
             else:
                 chat_llm = FakeLLMClient(delay_s=settings.llm_fake_delay_s)

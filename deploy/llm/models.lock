@@ -1,0 +1,55 @@
+# Pinned local models and runtime (ADR-0041). Read by `evidencerag llm setup`, which verifies
+# bytes and sha256 before `ollama create`. A sha256 of "TBD-bakeoff" is refused by the script
+# until the bake-off (#137) fills it. Provisional pins until that bake-off.
+
+[runtime]
+image = "ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06"
+num_parallel = 1
+max_loaded_models = 2
+reasoning_effort = "none"
+seed = 42
+num_ctx = 8192  # num_thread: physical cores of the host, written by the setup script
+
+[[model]]  # generator (eval + chat); measured on the dev box
+name = "erag-qwen3.5-4b-q4km"
+family = "qwen"
+role = "generator"
+hf_repo = "unsloth/Qwen3.5-4B-GGUF"
+revision = "e87f176479d0855a907a41277aca2f8ee7a09523"
+file = "Qwen3.5-4B-Q4_K_M.gguf"
+bytes = 2740937888
+sha256 = "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4"
+
+[[model]]  # LLM verifier + judges; unmeasured until the bake-off (#137)
+name = "erag-gemma4-e4b-q4km"
+family = "gemma"
+role = "verifier,judge"
+hf_repo = "ggml-org/gemma-4-E4B-it-GGUF"
+revision = "bfc15c382204943c3a8fff0c750b94ae2364d7a3"
+file = "gemma-4-E4B-it-Q4_K_M.gguf"
+bytes = 4977171584
+sha256 = "85a896a047553e842f25297ee5b031d64ff30147d9c4af17b1e4b394cd1fab87"
+
+[[model]]  # fallback, larger; unmeasured
+name = "erag-qwen3.5-9b-q4km"
+family = "qwen"
+role = "fallback"
+hf_repo = "unsloth/Qwen3.5-9B-GGUF"
+revision = "3885219b6810b007914f3a7950a8d1b469d598a5"
+file = "Qwen3.5-9B-Q4_K_M.gguf"
+bytes = 5680522464
+sha256 = "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8"
+
+[[model]]  # fallback, small; unmeasured
+name = "erag-qwen3.5-2b-q4km"
+family = "qwen"
+role = "fallback"
+hf_repo = "unsloth/Qwen3.5-2B-GGUF"
+revision = "f6d5376be1edb4d416d56da11e5397a961aca8ae"
+file = "Qwen3.5-2B-Q4_K_M.gguf"
+bytes = 1280835840
+sha256 = "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+
+[[hf_model]]  # multilingual NLI verifier (sentence-transformers, CPU fp32, not Ollama)
+id = "MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7"
+revision = "b5113eb38ab63efdd7f280f8c144ea8b13f978ce"
