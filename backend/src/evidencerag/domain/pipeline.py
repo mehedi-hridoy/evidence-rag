@@ -46,7 +46,15 @@ _RETRIEVER_KEYS = frozenset(k for d in _RETRIEVER_DEFAULTS.values() for k in d)
 # evidencerag.model_pins; a unit test (test_model_cache) asserts they stay equal.
 RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"
 _RERANK_DEFAULTS: dict[str, Any] = {"enabled": False, "top_n": 20}
-_KEYS = frozenset({*DEFAULTS, "model", "retriever", "rewrite", "rerank", *_RETRIEVER_KEYS})
+_KEYS = frozenset(
+    {*DEFAULTS, "model", "retriever", "rewrite", "rerank", "verify", *_RETRIEVER_KEYS}
+)
+# ADR-0040 §2: the optional ``verify`` block. Per kind: the keys it takes (``model`` is the LLM's
+# id; nli/mnli models are pinned) and whether thresholds apply (llm decides by prompt, not score).
+_VERIFY_KINDS = ("nli", "llm", "fake")
+_MULTILINGUAL_KINDS = ("mnli", "llm", "fake")
+_THRESHOLD_KEYS = ("supported_threshold", "misattributed_threshold")
+_DEFAULT_THRESHOLD = 0.5
 
 
 def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
@@ -92,6 +100,8 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("bm25_stopwords must be 'none' or 'english'")
     if "rerank" in merged:
         merged["rerank"] = _normalize_rerank(merged["rerank"])
+    if "verify" in merged:
+        merged["verify"] = _normalize_verify(merged["verify"])
     if "model" in merged and (not isinstance(merged["model"], str) or not merged["model"].strip()):
         raise ValueError("model must be a non-empty string")
     return merged
@@ -125,6 +135,57 @@ def _normalize_rerank(value: Any) -> dict[str, Any]:
     return out
 
 
+def _normalize_verify(value: Any) -> dict[str, Any]:
+    """``verify`` is optional (absent keeps old config hashes and means no verification)."""
+    if not isinstance(value, dict):
+        raise ValueError("verify must be an object")
+    out = _normalize_verifier_spec(
+        value, "verify", _VERIFY_KINDS, extra=frozenset({"multilingual"})
+    )
+    if "multilingual" in value:
+        sub = value["multilingual"]
+        if not isinstance(sub, dict):
+            raise ValueError("verify.multilingual must be an object")
+        out["multilingual"] = _normalize_verifier_spec(
+            sub, "verify.multilingual", _MULTILINGUAL_KINDS
+        )
+    return out
+
+
+def _normalize_verifier_spec(
+    value: dict[str, Any],
+    where: str,
+    kinds: tuple[str, ...],
+    extra: frozenset[str] = frozenset(),
+) -> dict[str, Any]:
+    unknown = sorted(set(value) - {"kind", "model", *_THRESHOLD_KEYS, *extra})
+    if unknown:
+        raise ValueError(f"unknown {where} keys: {', '.join(map(str, unknown))}")
+    kind = value.get("kind")
+    if not isinstance(kind, str) or kind not in kinds:
+        raise ValueError(f"{where}.kind must be one of {', '.join(kinds)}")
+    out: dict[str, Any] = {"kind": kind}
+    if kind == "llm":
+        model = value.get("model")
+        if not isinstance(model, str) or not model.strip():
+            raise ValueError(f"{where}.model is required for kind 'llm'")
+        out["model"] = model
+        for key in _THRESHOLD_KEYS:
+            if key in value:
+                raise ValueError(f"{where}.{key} does not apply to kind 'llm'")
+        return out
+    if "model" in value:
+        raise ValueError(f"{where}.model does not apply to kind '{kind}' (the model is pinned)")
+    for key in _THRESHOLD_KEYS:
+        t = value.get(key, _DEFAULT_THRESHOLD)
+        if isinstance(t, bool) or not isinstance(t, int | float) or not _finite(t):
+            raise ValueError(f"{where}.{key} must be a number")
+        if not 0 <= t <= 1:
+            raise ValueError(f"{where}.{key} must be between 0 and 1")
+        out[key] = float(t)
+    return out
+
+
 def _finite(v: int | float) -> bool:
     try:
         return math.isfinite(v)
@@ -142,6 +203,59 @@ def normalized_config_hash(body: dict[str, Any]) -> tuple[dict[str, Any], str]:
 class RerankConfig:
     enabled: bool
     top_n: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class MultilingualVerifyConfig:
+    """The ``verify.multilingual`` sub-block: used when any Bangla is in the answer or context."""
+
+    kind: Literal["mnli", "llm", "fake"]
+    model: str | None = None  # llm only
+    supported_threshold: float | None = None  # mnli/fake only
+    misattributed_threshold: float | None = None
+
+
+def _present(**fields: Any) -> dict[str, Any]:
+    return {k: v for k, v in fields.items() if v is not None}
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VerifyConfig:
+    """The normalized ``verify`` block (ADR-0040 §2); inapplicable keys are None."""
+
+    kind: Literal["nli", "llm", "fake"]
+    model: str | None = None  # llm only
+    supported_threshold: float | None = None  # nli/fake only
+    misattributed_threshold: float | None = None
+    multilingual: MultilingualVerifyConfig | None = None
+
+    @classmethod
+    def from_normalized(cls, body: dict[str, Any]) -> "VerifyConfig":
+        sub = body.get("multilingual")
+        return cls(
+            kind=body["kind"],
+            model=body.get("model"),
+            supported_threshold=body.get("supported_threshold"),
+            misattributed_threshold=body.get("misattributed_threshold"),
+            multilingual=MultilingualVerifyConfig(**sub) if sub is not None else None,
+        )
+
+    def to_body(self) -> dict[str, Any]:
+        out = _present(
+            kind=self.kind,
+            model=self.model,
+            supported_threshold=self.supported_threshold,
+            misattributed_threshold=self.misattributed_threshold,
+        )
+        if self.multilingual is not None:
+            m = self.multilingual
+            out["multilingual"] = _present(
+                kind=m.kind,
+                model=m.model,
+                supported_threshold=m.supported_threshold,
+                misattributed_threshold=m.misattributed_threshold,
+            )
+        return out
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -204,6 +318,7 @@ class ChatConfig:
     max_output_tokens: int = 600
     temperature: float = 0.0
     rewrite_enabled: bool | None = None  # None: block absent, no rewrite
+    verify: VerifyConfig | None = None  # None: block absent (chat ignores it; it refuses a block)
 
     @property
     def retrieval_k(self) -> int:
@@ -224,6 +339,8 @@ class ChatConfig:
         }
         if self.rewrite_enabled is not None:
             body["rewrite"] = {"enabled": self.rewrite_enabled}
+        if self.verify is not None:
+            body["verify"] = self.verify.to_body()
         return body
 
     @classmethod
@@ -242,4 +359,5 @@ class ChatConfig:
             max_output_tokens=merged["max_output_tokens"],
             temperature=merged["temperature"],
             rewrite_enabled=merged["rewrite"]["enabled"] if "rewrite" in merged else None,
+            verify=VerifyConfig.from_normalized(merged["verify"]) if "verify" in merged else None,
         )

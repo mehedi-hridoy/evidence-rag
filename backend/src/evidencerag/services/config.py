@@ -10,7 +10,11 @@ from evidencerag.adapters.storage import generations as generations_repo
 from evidencerag.adapters.storage import pipeline_configs as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.domain.pipeline import DEFAULTS, ChatConfig
-from evidencerag.services.errors import InvalidInput, PipelineConfigNotFound
+from evidencerag.services.errors import (
+    InvalidInput,
+    InvalidPipelineConfig,
+    PipelineConfigNotFound,
+)
 from evidencerag.settings import Settings
 
 DEFAULT_CONFIG_NAME = "chat-default"
@@ -67,6 +71,11 @@ async def load_chat_config(conn: AsyncConnection[TupleRow], config_id: UUID) -> 
     if row is None:
         raise PipelineConfigNotFound(f"Pipeline config {config_id} not found")
     try:
-        return ChatConfig.from_body(row.body, row.config_hash)
+        config = ChatConfig.from_body(row.body, row.config_hash)
     except ValueError as exc:
         raise InvalidInput(f"Pipeline config {config_id} is not a chat config: {exc}") from exc
+    if config.verify is not None:  # ADR-0040 §2: chat selects its verifier from env, not config
+        raise InvalidPipelineConfig(
+            f"Pipeline config {config_id} has a 'verify' block, which chat does not honour yet"
+        )
+    return config

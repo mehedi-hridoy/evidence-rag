@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from evidencerag.domain.ids import ChunkId
 
@@ -36,6 +36,9 @@ class Verifier(Protocol):
     """Judges each claim against the chunks it cites and the other retrieved chunks."""
 
     name: str
+    # {verifier, model, revision, thresholds}: what a run records (ADR-0040 §2). Thresholds are
+    # part of it, so two verifiers that differ only in thresholds differ in identity.
+    identity: Mapping[str, Any]
 
     async def verify(
         self, claims: Sequence[Claim], chunks_by_id: Mapping[ChunkId, str]

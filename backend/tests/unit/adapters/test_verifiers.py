@@ -21,6 +21,7 @@ from evidencerag.adapters.verifiers.verifier import EntailmentVerifier
 from evidencerag.core.verification import Thresholds
 from evidencerag.domain.ids import ChunkId
 from evidencerag.domain.verification import Claim
+from evidencerag.model_pins import NLI_MODEL_ID, NLI_REVISION
 
 
 @pytest.mark.parametrize(
@@ -174,3 +175,21 @@ def test_nli_load_fails_loudly_on_unexpected_labels(monkeypatch: pytest.MonkeyPa
     _patch_st(monkeypatch, {0: "LABEL_0", 1: "LABEL_1", 2: "LABEL_2"})
     with pytest.raises(RuntimeError, match="id2label"):
         NliEntailment()("p", "h")
+
+
+def test_identity_includes_thresholds_and_pins() -> None:
+    llm = FakeLLMClient()
+    t = Thresholds(supported=0.7, misattributed=0.2)
+    fake = make_verifier("fake", embedder="fake", llm=llm, llm_model="m", thresholds=t)
+    assert fake.identity == {
+        "verifier": "fake",
+        "model": None,
+        "revision": None,
+        "thresholds": {"supported": 0.7, "misattributed": 0.2},
+    }
+    llm_v = make_verifier("llm", embedder="fake", llm=llm, llm_model="gemma", thresholds=t)
+    assert llm_v.identity["model"] == "gemma"
+    nli = make_verifier("nli", embedder="fake", llm=llm, llm_model="m", thresholds=t)
+    assert (nli.identity["model"], nli.identity["revision"]) == (NLI_MODEL_ID, NLI_REVISION)
+    other = make_verifier("fake", embedder="fake", llm=llm, llm_model="m", thresholds=Thresholds())
+    assert other.identity != fake.identity

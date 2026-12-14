@@ -9,6 +9,7 @@ from evidencerag.adapters.verifiers.verifier import EntailmentVerifier
 from evidencerag.core.llm import LLMClient
 from evidencerag.core.verification import Thresholds
 from evidencerag.domain.verification import Verifier
+from evidencerag.model_pins import NLI_MODEL_ID, NLI_REVISION
 
 logger = logging.getLogger(__name__)
 VerifierKind = Literal["nli", "llm", "fake"]
@@ -31,7 +32,15 @@ def make_verifier(
     kind = resolve_kind(requested, embedder)
     logger.info("claim verifier: %s", kind)
     if kind == "nli":
-        return EntailmentVerifier(NliEntailment(), name="nli", thresholds=thresholds)
+        return EntailmentVerifier(
+            NliEntailment(),
+            name="nli",
+            thresholds=thresholds,
+            model=NLI_MODEL_ID,
+            revision=NLI_REVISION,
+        )
     if kind == "llm":
-        return EntailmentVerifier(LlmEntailment(llm, llm_model), name="llm", thresholds=thresholds)
+        return EntailmentVerifier(
+            LlmEntailment(llm, llm_model), name="llm", thresholds=thresholds, model=llm_model
+        )
     return EntailmentVerifier(FakeEntailment(), name="fake", thresholds=thresholds)

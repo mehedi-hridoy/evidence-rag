@@ -1,6 +1,7 @@
 """The Verifier port over a sync entailment scorer: verdict logic runs in a worker thread."""
 
 from collections.abc import Callable, Mapping, Sequence
+from typing import Any
 
 import anyio.to_thread
 
@@ -16,10 +17,21 @@ class EntailmentVerifier:
         *,
         name: str,
         thresholds: Thresholds = DEFAULT_THRESHOLDS,
+        model: str | None = None,
+        revision: str | None = None,
     ) -> None:
         self._entail = entail
         self._thresholds = thresholds
         self.name = name
+        self.identity: Mapping[str, Any] = {
+            "verifier": name,
+            "model": model,
+            "revision": revision,
+            "thresholds": {
+                "supported": thresholds.supported,
+                "misattributed": thresholds.misattributed,
+            },
+        }
 
     async def verify(
         self, claims: Sequence[Claim], chunks_by_id: Mapping[ChunkId, str]
