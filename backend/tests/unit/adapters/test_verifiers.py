@@ -147,12 +147,17 @@ def _patch_st(monkeypatch: pytest.MonkeyPatch, id2label: dict[int, str]) -> dict
             seen.update(kwargs)
             self.config = types.SimpleNamespace(id2label=id2label)
 
+    class Identity:
+        pass
+
+    torch_mod = types.ModuleType("torch")
+    torch_mod.nn = types.SimpleNamespace(Identity=Identity)  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "torch", torch_mod)
+    seen["Identity"] = Identity
     st_mod = types.ModuleType("sentence_transformers")
     st_mod.CrossEncoder = FakeCE  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "sentence_transformers", st_mod)
-    monkeypatch.setattr(
-        "evidencerag.adapters.embedders.e5._configure_torch", lambda: None, raising=False
-    )
+    monkeypatch.setattr("evidencerag.adapters.embedders.e5._configure_torch", lambda: None)
     return seen
 
 
@@ -162,6 +167,7 @@ def test_nli_load_reads_entailment_index_and_pins_cpu(monkeypatch: pytest.Monkey
     with nli._lock:
         nli._load()
     assert nli._entail_idx == 2 and seen["device"] == "cpu"
+    assert isinstance(seen["activation_fn"], seen["Identity"])  # type: ignore[arg-type]
 
 
 def test_nli_load_fails_loudly_on_unexpected_labels(monkeypatch: pytest.MonkeyPatch) -> None:
