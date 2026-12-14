@@ -16,15 +16,21 @@ With the real e5 model (downloads the model on first use; skipped by default):
 cd backend && uv run pytest -q -m model tests/integration/test_determinism_gate.py
 ```
 
-Against the frozen golden set once it exists (no CLI flag for this yet: run the same config
-twice on the same build, then ask Postgres for questions whose `det_hash` differs):
+Against the frozen golden set once it exists (no CLI flag for this yet). Run the same config
+twice on the same build as **two separate processes**, which is the cross-process check the
+pytest gate cannot make. Then compare only those two runs:
 
 ```
-cd backend && G=../golden/<corpus>/v1.jsonl && B=<BUILD_ID> && C=<cfg>.yaml && \
-  uv run evidencerag run --golden $G --config $C --build $B && \
-  uv run evidencerag run --golden $G --config $C --build $B && \
-  psql "$EVIDENCERAG_DATABASE_URL" -c "SELECT i.question_id FROM run_items i JOIN traces t ON t.id = i.trace_id JOIN runs r ON r.id = i.run_id WHERE r.build_id = '$B' GROUP BY i.question_id HAVING count(DISTINCT t.det_hash) > 1"
+cd backend && G=../golden/<corpus>/v1.jsonl && B=<BUILD_ID> && C=<cfg>.yaml
+R1=$(uv run evidencerag run --golden $G --config $C --build $B | awk '/^run /{print $2}')
+R2=$(uv run evidencerag run --golden $G --config $C --build $B | awk '/^run /{print $2}')
+psql "$EVIDENCERAG_DATABASE_URL" -c "SELECT i.question_id FROM run_items i LEFT JOIN traces t ON t.id = i.trace_id WHERE i.run_id IN ('$R1','$R2') GROUP BY i.question_id HAVING count(t.det_hash) <> 2 OR count(DISTINCT t.det_hash) <> 1"
 ```
 
-The query must return zero rows. `det_hash` ignores `ms`, `*_ms`, `*_at` and `llm_call`. To also
-test a resume, Ctrl-C the second `run` and finish it with `--resume <RUN_ID>`.
+The query must return zero rows. A question appears if its hashes differ **or** if either run
+left it without a trace (failed or unfinished), so a partial run cannot pass by having one
+hash. Each `run` line must also report `failed=0 unfinished=0`. `det_hash` ignores `ms`,
+`*_ms`, `*_at` and `llm_call`.
+
+To also test a resume, Ctrl-C the second `run` and finish it with `--resume <RUN_ID>`,
+passing the same `--golden` and `--config` flags; use that run id as `R2`.
