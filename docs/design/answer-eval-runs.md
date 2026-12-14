@@ -1,6 +1,6 @@
 # Design brief: answer-level evaluation runs (Phase 6 blocker)
 
-Decision records: ADR-0040 (eval runs), ADR-0041 (local LLM runtime and pins), both Proposed. Closes #123, #124, #125. Builds on ADR-0028, -0033, -0038, -0039, ADR-009/010.
+Decision records: ADR-0040 (eval runs), ADR-0041 (local LLM runtime and pins), both Accepted by the user on 2026-12-15. Closes #123, #124, #125. Builds on ADR-0028, -0033, -0038, -0039, ADR-009/010.
 User decisions (2026-12-14): no paid APIs (all LLM roles local, ADR-0041); corpus B = English + Bangla incl. cross-language questions; abstention = whole answer equals the fixed phrase; cap 200 uncached calls per run (about 3 h measured). 2026-12-15: Ollama approved, 4B generator quality-first for chat, thinking off for every role (`reasoning_effort: "none"`).
 
 ## Decisions in one line each
@@ -50,11 +50,11 @@ def build_verify_prompt(claims: Sequence[Claim], chunk_ids: Sequence[ChunkId], t
 def parse_verify_response(text: str, claims: Sequence[Claim], chunk_ids: Sequence[ChunkId]) -> list[Verdict]  # raises VerifyParseError
 # core/evaluation/answer_metrics.py
 def is_abstention(text: str) -> bool  # strip markers, casefold, collapse whitespace, trim quotes/punctuation, in ABSTAIN_PHRASES
-# core/language.py
-def text_language(text: str) -> Literal["en", "bn", "other"]  # Bengali-block letters >= 30% -> bn; route on answer + every context chunk
 def claim_counts(verdicts: Sequence[Mapping[str, Any]]) -> dict[str, int]   # total + one per VERDICT_LABELS
 def citation_counts(text: str, n_context: int) -> tuple[int, int]            # (markers, unresolved)
 def abstention_pr(rows: Sequence[tuple[bool, bool]]) -> AbstentionPR         # (answerable, abstained) -> p, r, tp, fp, fn, n
+# core/language.py
+def text_language(text: str) -> Literal["en", "bn", "other"]  # Bengali-block letters >= 30% -> bn; route on answer + every context chunk
 # services
 async def verify_answer(verifier: Verifier, text: str, chunks: Sequence[ContextChunk], *, timeout_s: float) -> tuple[VerifyStage, LlmCallRecord | None]  # raises VerifierUnavailable on timeout/exception
 async def start_run(..., mode: Literal["retrieval","answer"] = "retrieval", question_ids: Sequence[str] | None = None) -> RunId
@@ -62,7 +62,7 @@ async def execute_run(..., mode=..., engine: EngineDeps | None = None, verifier:
 ```
 
 ## Data flow (answer run, per pending question)
-1. `ChatConfig.from_body(body)`. Check `mode`, the verifier's `identity` against the `verify` block, and the cost estimate (`pending x (1 + [kind=="llm"])` <= cap), else `RunMismatch` / `CostCapExceeded` (CLI exit 2).
+1. `ChatConfig.from_body(body)`. Check `mode`, the verifier's `identity` against the `verify` block, and the cost estimate (`pending x (1 + [top-level or multilingual kind == "llm"])` <= cap, an upper bound), else `RunMismatch` / `CostCapExceeded` (CLI exit 2).
 2. `answer_once(deps, origin="eval", history=())` with `deps.llm = CachedLLMClient(inner, store, namespace=<provider ns>[|variance:T:i])`. Retryable `LLMError`: 2 retries (2 s, 8 s).
 3. If a `verify` block is present and the answer has context chunks: `text_language` over the answer and context chunks picks the verifier, then `verify_answer(..., timeout_s=settings.eval_verify_timeout_s)`. The abstain phrase and `no_context` give `claims=0`, `verdicts=[]` and no call.
 4. `build_trace(origin="eval", ..., generate=<+prompt_hash,text>, verify=...)`. Then one txn: `complete_item(trace, llm_calls=[generate, verify?])`.
@@ -79,14 +79,14 @@ Run report: abstention P/R with tp/fp/fn and n (EVAL-10), verdict distribution m
 Core-list (PRD §3 rule 3; waiver of 2026-12-12 lets agents write them, PR must say so; the user may take any): `core/verification_llm.py` (claim/citation logic), `core/evaluation/answer_metrics.py` (metrics), the executor answer loop in `services/runs.py` (run executor). Agent: everything else (domain types, migration, adapters, factory, shared verify, chat wiring, CLI, report plumbing, fixtures).
 
 ## Issues in build order
-0. **(S) Local LLM runtime (ADR-0041).** AC: compose service `llm` (Ollama pinned by digest); `deploy/llm/models.lock` + Modelfiles; setup script checks bytes + sha256, writes `num_thread` = physical cores, then `ollama create`; `response_format`, `reasoning_effort: "none"` and `LLM_SEED` through port and cache (unit test asserts the request body carries `reasoning_effort`); namespace setting; local timeouts 180/300 s; `max_concurrent_generations=2`, global message rate about 2/min; `llm`-marked smoke test: no `reasoning` content, generator answers with `[cN]` markers, verifier returns schema-valid JSON. **(S) Bake-off** (ADR-0041 §6) right after, which updates the pins.
-1. **(S) #125 `verify` config block + verifier identity.** AC: block normalized and validated (rejects `model` for nli, thresholds for llm, unknown kinds, `bn.kind` other than mnli/llm/fake); absent block keeps every existing hash (test with stored fixture hashes); chat with block -> 422; `identity` on all verifiers includes thresholds; env-built chat verifier reports env thresholds.
+0. **(S) #136 Local LLM runtime (ADR-0041).** AC: compose service `llm` (Ollama pinned by digest); `deploy/llm/models.lock` + Modelfiles; setup script checks bytes + sha256, writes `num_thread` = physical cores, then `ollama create`; `response_format`, `reasoning_effort: "none"` and `LLM_SEED` through port and cache (unit test asserts the request body carries `reasoning_effort`); namespace setting; local timeouts 180/300 s; `max_concurrent_generations=2`, global message rate about 2/min; `llm`-marked smoke test: no `reasoning` content, generator answers with `[cN]` markers, verifier returns schema-valid JSON. **(S) #137 Bake-off** (ADR-0041 §7) right after, which updates the pins.
+1. **(S) #125 `verify` config block + verifier identity.** AC: block normalized and validated (rejects `model` for nli, thresholds for llm, unknown kinds, `multilingual.kind` other than mnli/llm/fake); absent block keeps every existing hash (test with stored fixture hashes); chat with block -> 422; `identity` on all verifiers includes thresholds; env-built chat verifier reports env thresholds.
 2. **(M) #123 single-call LLM verifier.** AC: pure prompt/parser with table tests (valid, wrong id set, bad evidence per label, fenced JSON, non-JSON); `LlmVerifier` makes exactly 1 call per answer (0 when all sentences are uncited) through the cache; chat logs `llm_calls.stage='verify'`; port returns `VerifyOutcome`; prompt-hash pin test with `VERIFY_PROMPT_VERSION`; settings warning removed.
-3. **(S) Shared `verify_answer` + `Answered.cache_hit`.** AC: chat `_verify` delegates; chat SSE/citations behaviour unchanged (existing tests green).
+3. **(S) #138 Shared `verify_answer` + `Answered.cache_hit`.** AC: chat `_verify` delegates; chat SSE/citations behaviour unchanged (existing tests green).
 4. **(M) #124 answer mode in the executor.** AC: migration 0010; `--answer` run over the fake LLM writes `generate{text,prompt_hash}` + `verify{verdicts,...}` + `llm_calls` rows in the item txn; resume after a crash mid-run completes only the missing items; a second identical run is 100% cache hits with equal `det_hash` per question; LLM error -> item failed, retry-failed fixes it; 5 consecutive failures -> `incomplete`; cap refusal and mid-run cap stop; mode/verifier mismatch -> `RunMismatch`; retrieval-only runs and the EVAL-13 gate unchanged.
-5. **(S) Answer metrics + report.** AC: per-trace values as above, idempotent backfill; abstention P/R with n on a fixture of answerable and unanswerable questions; run detail API shows `mode` and the answer block only for answer runs; compare refuses answer metrics against a retrieval run.
-6. **(S) Variance mode (EVAL-14).** AC: N runs over a seeded sample of K; fresh calls on the first execution, replay on re-execution of the same tag/repeat; namespace recorded and checked on resume.
-7. **(M, follow-up) Judges EVAL-7 + kappa tooling EVAL-8**, then **(S) EVAL-9 claim-labelling export** (claims with verdicts to CSV, P/R per outcome from labels). Separate briefs.
+5. **(S) #139 Answer metrics + report.** AC: per-trace values as above, idempotent backfill; abstention P/R with n on a fixture of answerable and unanswerable questions; run detail API shows `mode` and the answer block only for answer runs; compare refuses answer metrics against a retrieval run.
+6. **(S) #140 Variance mode (EVAL-14).** AC: N runs over a seeded sample of K; fresh calls on the first execution, replay on re-execution of the same tag/repeat; namespace recorded and checked on resume.
+7. **(M, follow-up) #141 Judges EVAL-7 + kappa tooling EVAL-8**, then **(S) EVAL-9 claim-labelling export** (claims with verdicts to CSV, P/R per outcome from labels). Separate briefs.
 
 ## Risks and QA focus
 - Hash stability: every existing stored config and trace `det_hash` is unchanged (fixture of current bodies and hashes).
@@ -99,12 +99,12 @@ Core-list (PRD §3 rule 3; waiver of 2026-12-12 lets agents write them, PR must 
 
 ## Bangla support (corpus B is English + Bangla)
 Everything language-dependent, in build order. Core-list items are marked (C); the waiver applies.
-1. **(S, C) #131 BM25 tokenizer.** NFC-normalise, drop ZWJ/ZWNJ, tokens = runs of letters + combining marks (Mn/Mc) + digits; `TOKENIZER_VERSION` bump. AC: `বাংলাদেশের` is one token; English tokens unchanged (fixture).
-2. **(S, C) #132 `split_sentences`.** Danda `।` and `॥` are terminals. AC: Bangla paragraph splits correctly; English cases unchanged; verdict offsets correct.
-3. **(S, C) `core/language.py::text_language`** (script ratio) + `ABSTAIN_PHRASES["bn"]` + a prompt line: "answer in the question's language; if not found reply exactly <phrase in that language>". AC: `is_abstention` true for either phrase, false for mixed text.
-4. **(S) e5 and chunker check.** Smoke test: a Bangla query ranks its Bangla passage above distractors (multilingual-e5 is XLM-R-based; CC100 has `bn`). Chunk boundaries never split a grapheme cluster (snap to whitespace). Record Bangla tokens-per-char for the latency budget.
-5. **(S) Parser guard.** NFC on extracted text; detect legacy Bijoy/SutonnyMJ-encoded PDFs (Latin mojibake where Bangla should be) and reject with a clear error. Corpus B must be Unicode sources.
-6. **(M) Multilingual verifier `kind: mnli`** (mDeBERTa, pinned rev, `id2label` asserted at load) + routing in `verify_answer`. AC: answers or contexts containing Bangla never reach the English NLI; trace records `language` + `context_languages`; EVAL-9 on about 50 hand-labelled Bangla and cross-language claims compares `mnli` with `llm`, and the winner becomes the `bn` default.
+1. **(S, C) #131 BM25 tokenizer, done in #133.** NFKC kept; a token starts with a letter or digit and keeps combining marks (Mn/Mc) and ZWJ/ZWNJ inside; danda splits; `TOKENIZER_VERSION` 2. Follow-up #134 (single-regex speedup, nukta test).
+2. **(S, C) #132 `split_sentences`, done in #133.** Danda `।` and `॥` are terminals. AC: Bangla paragraph splits correctly; English cases unchanged; verdict offsets correct.
+3. **(S, C) #142 `core/language.py::text_language`** (script ratio) + `ABSTAIN_PHRASES["bn"]` + a prompt line: "answer in the question's language; if not found reply exactly <phrase in that language>". AC: `is_abstention` true for either phrase, false for mixed text; `core/verification.py` skips every phrase in `ABSTAIN_PHRASES`, not only the English one.
+4. **(S) #143 e5 and chunker check.** Smoke test: a Bangla query ranks its Bangla passage above distractors (multilingual-e5 is XLM-R-based; CC100 has `bn`). Chunk boundaries never split a grapheme cluster (snap to whitespace). Record Bangla tokens-per-char for the latency budget.
+5. **(S) #144 Parser guard.** NFC on extracted text; detect legacy Bijoy/SutonnyMJ-encoded PDFs (Latin mojibake where Bangla should be) and reject with a clear error. Corpus B must be Unicode sources.
+6. **(M) #145 Multilingual verifier `kind: mnli`** (mDeBERTa, pinned rev, `id2label` asserted at load) + routing in `verify_answer`. AC: answers or contexts containing Bangla never reach the English NLI; trace records `language` + `context_languages`; EVAL-9 on about 50 hand-labelled Bangla and cross-language claims compares `mnli` with `llm`, and the winner becomes the `multilingual` kind in the eval configs. Chat (env-based) gains a multilingual verifier setting, `mnli` for chat (ADR-0041 §8).
 7. **(S) Bangla stopwords** `bm25_stopwords: "bengali"` (pinned MIT list, e.g. stopwords-iso). A new enum value keeps existing hashes. Only if the BM25 bake-off shows a gain.
-8. **(M, user) Golden set B** with `language` (query) and `register: standard|colloquial|dialect` fields; EN, BN and cross-language (EN<->BN) questions; >= 15% unanswerable per query language; colloquial/dialect variants of some standard questions. Golden schema + loader accept the new fields (agent, S). Reports split per query-lang x doc-lang and per register, with n.
-9. **(S) UI.** Bangla-capable font stack (Noto Sans Bengali), `lang` attribute per message, line-height. No RTL. Sentence offsets: Bangla is BMP, so UTF-16 indices equal code points.
+8. **(M, user) #146 Golden set B** with `language` (query) and `register: standard|colloquial|dialect` fields; EN, BN and cross-language (EN<->BN) questions; >= 15% unanswerable per query language; colloquial/dialect variants of some standard questions. Golden schema + loader accept the new fields (agent, S). Reports split per query-lang x doc-lang and per register, with n.
+9. **(S) #147 UI.** Bangla-capable font stack (Noto Sans Bengali), `lang` attribute per message, line-height. No RTL. Sentence offsets: Bangla is BMP, so UTF-16 indices equal code points.

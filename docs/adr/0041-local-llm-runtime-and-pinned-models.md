@@ -1,6 +1,6 @@
 # ADR-0041: Local LLM Runtime and Pinned Models
 
-- **Status:** Proposed
+- **Status:** Accepted (by the user, 2026-12-15)
 - **Date:** 2026-12-14 (revised 2026-12-15 with measurements from the dev box)
 
 ## Context
@@ -98,10 +98,10 @@ There is no reliable published Bangla benchmark for these 2026 models, hence the
 5. **Families (EVAL-7).** `MODEL_FAMILIES` comes from the lock file. A judge refuses a run whose generator is in its family. Default: Qwen generates; Gemma verifies and judges, so no model grades its own answers.
 6. **Language routing for verification (cross-language aware).** The pure `core` function `text_language(text) -> "en" | "bn" | "other"` decides by script (Bengali-block letters at least 30% of the letters means `bn`).
    - An answer goes to the English NLI verifier (ADR-0038) only when the answer **and every context chunk** are `en`.
-   - Any `bn` in the answer or the context, including cross-language EN-over-BN, goes to the `verify.multilingual` sub-block (ADR-0040 §2). Its **default is `kind: "llm"`** (Gemma E4B) until EVAL-9 on about 50 hand-labelled Bangla and cross-language claims shows `mnli` is at least as good.
+   - Any `bn` in the answer or the context, including cross-language EN-over-BN, goes to the `verify.multilingual` sub-block (ADR-0040 §2). There is no implicit default (ADR-0040 §2); the eval configs we run set **`kind: "llm"`** (Gemma E4B) until EVAL-9 on about 50 hand-labelled Bangla and cross-language claims shows `mnli` is at least as good.
    - `other` gets `error: "unsupported_language"`.
    - The trace records the answer language, the context languages and the verifier that ran.
-7. **Bake-off before freezing (S).** 20 EN, 20 BN and 10 cross-language questions through Qwen3.5-4B, Gemma E4B and Qwen3.5-9B. Score with the other family's judge plus a hand check. Measure Gemma E4B speed at `num_thread = 4`. The results update this ADR, which stays Proposed until then.
+7. **Bake-off before freezing (S).** 20 EN, 20 BN and 10 cross-language questions through Qwen3.5-4B, Gemma E4B and Qwen3.5-9B. Score with the other family's judge plus a hand check. Measure Gemma E4B speed at `num_thread = 4`. The pins in §4 are provisional: results go into an "Implementation status" section here, and a changed pin supersedes this ADR (an accepted ADR's decision is not edited).
 8. **Timeouts, derived from the measurements.**
    - Worst-case first token is cold prefill at 38 tok/s of a 4k-token prompt (Bangla tokenizes denser than English), about 105 s. With a 1.5x margin, `llm_first_token_timeout_s = 180` for the local runtime.
    - Total: 105 s plus `max_output_tokens` 600 at 5 tok/s (120 s) is about 225 s, so `llm_total_timeout_s = 300`.
