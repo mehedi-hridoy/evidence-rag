@@ -64,6 +64,36 @@ def _parse_chunk(data: str) -> Delta | None:
     return Delta(text=text, finish_reason=finish, usage=usage)
 
 
+def build_body(
+    messages: list[Message],
+    model: str,
+    *,
+    temperature: float = 0.0,
+    max_tokens: int | None = None,
+    seed: int | None = None,
+    response_format: dict[str, Any] | None = None,
+    reasoning_effort: str | None = None,
+    stream: bool = True,
+) -> dict[str, Any]:
+    """The ``/chat/completions`` request body (also used by the live smoke test)."""
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": m.role, "content": m.content} for m in messages],
+        "temperature": temperature,
+        "stream": stream,
+    }
+    if stream:
+        body["stream_options"] = {"include_usage": True}
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
+    body["seed"] = LLM_SEED if seed is None else seed  # ADR-0041 §3
+    if reasoning_effort is not None:
+        body["reasoning_effort"] = reasoning_effort
+    if response_format is not None:
+        body["response_format"] = response_format
+    return body
+
+
 class OpenAICompatClient:
     def __init__(
         self,
@@ -132,20 +162,15 @@ class OpenAICompatClient:
         seed: int | None = None,
         response_format: dict[str, Any] | None = None,
     ) -> AsyncGenerator[Delta, None]:
-        body: dict[str, Any] = {
-            "model": model,
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
-            "temperature": temperature,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
-        if max_tokens is not None:
-            body["max_tokens"] = max_tokens
-        body["seed"] = LLM_SEED if seed is None else seed  # ADR-0041 §3
-        if self._effort is not None:
-            body["reasoning_effort"] = self._effort
-        if response_format is not None:
-            body["response_format"] = response_format
+        body = build_body(
+            messages,
+            model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            seed=seed,
+            response_format=response_format,
+            reasoning_effort=self._effort,
+        )
         started = time.monotonic()
         usage: Usage | None = None
         finish: str | None = None

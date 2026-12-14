@@ -7,7 +7,6 @@ differ, write ``Modelfile.<name>`` (``num_thread`` = physical cores) next to it,
 """
 
 import hashlib
-import os
 import re
 import shlex
 import subprocess
@@ -71,8 +70,18 @@ def matches(path: Path, model: PinnedModel) -> bool:
     )
 
 
+def in_container() -> bool:
+    return Path("/.dockerenv").exists() or Path("/run/.containerenv").exists()
+
+
 def physical_cores() -> int:
-    """Unique (core, socket) pairs from lscpu; hyperthreads measured worse (ADR-0041)."""
+    """Unique (core, socket) pairs from lscpu; hyperthreads measured worse (ADR-0041).
+
+    Raises ``SetupError`` when the count cannot be trusted (no lscpu, or a container, where
+    lscpu reports the host or a cgroup slice): pass ``--num-thread`` instead.
+    """
+    if in_container():
+        raise SetupError("running in a container: pass --num-thread (physical cores of the host)")
     try:
         out = subprocess.run(
             ["lscpu", "-p=core,socket"], capture_output=True, text=True, check=True, timeout=10
@@ -82,8 +91,7 @@ def physical_cores() -> int:
             return len(pairs)
     except (OSError, subprocess.SubprocessError):
         pass
-    typer.echo("lscpu unavailable: using the logical CPU count for num_thread", err=True)
-    return os.cpu_count() or 1
+    raise SetupError("lscpu unavailable: pass --num-thread (physical cores)")
 
 
 def render_modelfile(template: str, num_thread: int) -> str:
@@ -139,11 +147,11 @@ def register(app: typer.Typer) -> None:
         if not models:
             typer.echo("no matching models in the lock", err=True)
             raise typer.Exit(2)
-        threads = num_thread or physical_cores()
         models_dir.mkdir(parents=True, exist_ok=True)
         try:
             for m in models:
                 require_pinned(m)
+            threads = num_thread or physical_cores()
             for m in models:
                 target = models_dir / m.file
                 if matches(target, m):

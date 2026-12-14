@@ -127,9 +127,13 @@ class RecordingLLM(FakeLLMClient):
     """The fake LLM plus the messages of its last request."""
 
     last_messages: list[Message]
+    seeds: list[int | None]
 
     async def stream(self, messages: list[Message], model: str, **kwargs: Any) -> Any:
         self.last_messages = list(messages)
+        if not hasattr(self, "seeds"):
+            self.seeds = []
+        self.seeds.append(kwargs.get("seed"))
         async for delta in super().stream(messages, model, **kwargs):
             yield delta
 

@@ -15,6 +15,10 @@ services:
     profiles: !override ["prod"]
     ports: !reset []
     restart: unless-stopped
+    environment:
+      # One model resident: all four pinned models are about 14.7 GB. On the prod box run
+      # `evidencerag llm setup --only erag-qwen3.5-4b-q4km` (the generator) and nothing else.
+      OLLAMA_MAX_LOADED_MODELS: "1"
 
   api:
     profiles: !override ["prod"]
@@ -32,8 +36,9 @@ services:
       EVIDENCERAG_LLM_BASE_URL: ${EVIDENCERAG_LLM_BASE_URL:-https://api.openai.com/v1}
       EVIDENCERAG_LLM_MODEL: ${EVIDENCERAG_LLM_MODEL:-gpt-4o-mini}
       # Local runtime (ADR-0041): set the values of deploy/llm/local.env in .env.prod.
+      # Empty reasoning effort = field not sent (the provider may be OpenAI, which rejects "none").
       EVIDENCERAG_LLM_RUNTIME_ID: ${EVIDENCERAG_LLM_RUNTIME_ID:-}
-      EVIDENCERAG_LLM_REASONING_EFFORT: ${EVIDENCERAG_LLM_REASONING_EFFORT:-none}
+      EVIDENCERAG_LLM_REASONING_EFFORT: ${EVIDENCERAG_LLM_REASONING_EFFORT:-}
       EVIDENCERAG_LLM_FIRST_TOKEN_TIMEOUT_S: ${EVIDENCERAG_LLM_FIRST_TOKEN_TIMEOUT_S:-30}
       EVIDENCERAG_LLM_TOTAL_TIMEOUT_S: ${EVIDENCERAG_LLM_TOTAL_TIMEOUT_S:-120}
       EVIDENCERAG_MAX_CONCURRENT_GENERATIONS: ${EVIDENCERAG_MAX_CONCURRENT_GENERATIONS:-8}

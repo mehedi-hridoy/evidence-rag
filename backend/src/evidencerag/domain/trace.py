@@ -133,6 +133,7 @@ class GenerateStage:
     output_chars: int
     first_token_ms: float | None
     total_ms: float
+    seed: int | None = None  # sampling seed sent to the LLM; regenerates differ (CHAT-6)
 
     def __post_init__(self) -> None:
         if self.output_chars < 0:
@@ -237,6 +238,8 @@ class Trace:
                 "first_token_ms": self.generate.first_token_ms,
                 "total_ms": self.generate.total_ms,
             }
+            if self.generate.seed is not None:  # omitted when unset: older hashes stay valid
+                stages["generate"]["seed"] = self.generate.seed
         if self.verify is not None:
             stages["verify"] = {
                 "verifier": self.verify.verifier,
@@ -345,6 +348,7 @@ class Trace:
                 output_chars=g["output_chars"],
                 first_token_ms=None if first is None else float(first),
                 total_ms=float(g["total_ms"]),
+                seed=g.get("seed"),
             )
         verify = None
         if "verify" in stages:

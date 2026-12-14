@@ -5,11 +5,13 @@ import json
 from typing import Any
 
 import httpx
+import pytest
 
 from evidencerag.adapters.llm.cache import CachedLLMClient, request_key
 from evidencerag.adapters.llm.fake import FakeLLMClient
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
 from evidencerag.core.llm import Completion, Message
+from evidencerag.domain import answer
 from evidencerag.domain.answer import LLM_SEED
 
 MSGS = [Message("user", "hi")]
@@ -114,3 +116,40 @@ def test_reasoning_effort_is_part_of_the_cache_identity() -> None:
         return r.text, r.cache_hit
 
     assert asyncio.run(go()) == ("direct", False)
+
+
+def test_cache_key_contains_the_seed_actually_sent(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[int | None] = []
+
+    class Spy(FakeLLMClient):
+        async def complete(self, messages: Any, model: Any, **kw: Any) -> Completion:
+            seen.append(kw.get("seed"))
+            return await super().complete(messages, model, **kw)
+
+    store = _Store()
+    cached = CachedLLMClient(Spy("a"), store)
+
+    async def go() -> None:
+        await cached.complete(MSGS, "m")
+        await cached.complete(MSGS, "m", seed=7)
+
+    asyncio.run(go())
+    assert seen == [LLM_SEED, 7]
+    key42 = request_key(MSGS, "m", 0.0, None, LLM_SEED, "")[0]
+    assert key42 in store.d and request_key(MSGS, "m", 0.0, None, 7, "")[0] in store.d
+
+    monkeypatch.setattr(answer, "LLM_SEED", 43)  # changing LLM_SEED changes the key
+    store2 = _Store()
+    asyncio.run(CachedLLMClient(Spy("a"), store2).complete(MSGS, "m"))
+    assert key42 not in store2.d and seen[-1] == 43
+    assert request_key(MSGS, "m", 0.0, None, 43, "")[0] in store2.d
+
+
+def test_every_cached_request_carries_a_seed() -> None:
+    # CachedLLMClient resolves seed=None before keying, so the seed-less legacy key (the
+    # LEGACY_KEY_MIN pin) can no longer be produced by it; request_key stays pure and the
+    # pins document the pre-ADR-0041 scheme.
+    store = _Store()
+    asyncio.run(CachedLLMClient(FakeLLMClient("a"), store).complete(MSGS, "m"))
+    assert list(store.d) != [LEGACY_KEY_MIN]
+    assert list(store.d) == [request_key(MSGS, "m", 0.0, None, LLM_SEED, "")[0]]

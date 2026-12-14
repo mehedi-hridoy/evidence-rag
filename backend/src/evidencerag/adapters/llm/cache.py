@@ -8,6 +8,7 @@ from typing import Any, Protocol
 import structlog
 
 from evidencerag.core.llm import Completion, Delta, LLMClient, Message, Usage
+from evidencerag.domain import answer
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 
 log = structlog.get_logger("evidencerag.llm")
@@ -87,6 +88,7 @@ class CachedLLMClient:
         seed: int | None = None,
         response_format: dict[str, Any] | None = None,
     ) -> Completion:
+        seed = answer.LLM_SEED if seed is None else seed  # the value sent is the value keyed
         key, req = request_key(
             messages,
             model,
@@ -121,6 +123,7 @@ class CachedLLMClient:
         seed: int | None = None,
         response_format: dict[str, Any] | None = None,
     ) -> AsyncGenerator[Delta, None]:
+        seed = answer.LLM_SEED if seed is None else seed  # the value sent is the value keyed
         key, req = request_key(
             messages,
             model,

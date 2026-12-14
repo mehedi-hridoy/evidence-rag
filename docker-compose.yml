@@ -17,6 +17,9 @@ services:
       retries: 10
 
   # Local LLM runtime (ADR-0041). Models come from `evidencerag llm setup` (deploy/llm/models.lock).
+  # A hand-started container may hold the name and port 11434: `docker rm -f evidencerag-llm`
+  # before the first `docker compose up llm` (the models live in the volume, they survive).
+  # Inside a container or without lscpu, setup needs `--num-thread <physical cores>`.
   llm:
     image: ollama/ollama:0.40.22@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
     container_name: evidencerag-llm
@@ -73,3 +76,4 @@ services:
 volumes:
   pgdata:
   ollama:
+    name: evidencerag-ollama  # reuses the volume already holding the created models

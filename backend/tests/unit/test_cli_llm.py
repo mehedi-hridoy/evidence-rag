@@ -59,3 +59,21 @@ def test_setup_refuses_tbd_lock_before_any_work(tmp_path: Path) -> None:
         app, ["llm", "setup", "--lock", str(lock), "--models-dir", str(tmp_path / "m")]
     )
     assert r.exit_code == 1 and "TBD-bakeoff" in r.output
+
+
+def test_physical_cores_demands_num_thread_without_lscpu_or_in_container(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import evidencerag.interfaces.cli_llm as mod
+
+    monkeypatch.setattr(mod, "in_container", lambda: True)
+    with pytest.raises(SetupError, match="--num-thread"):
+        mod.physical_cores()
+
+    def no_lscpu(*a: object, **k: object) -> None:
+        raise FileNotFoundError("lscpu")
+
+    monkeypatch.setattr(mod, "in_container", lambda: False)
+    monkeypatch.setattr(mod.subprocess, "run", no_lscpu)
+    with pytest.raises(SetupError, match="--num-thread"):
+        mod.physical_cores()

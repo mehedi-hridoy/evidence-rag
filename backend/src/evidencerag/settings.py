@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -28,6 +28,15 @@ class Settings(BaseSettings):
     # Cache namespace is f"{provider}:{llm_runtime_id}" (ADR-0041 §3), e.g. "ollama@0.40.22".
     # Empty falls back to the base URL.
     llm_runtime_id: str = ""
+
+    @field_validator("llm_reasoning_effort", mode="before")
+    @classmethod
+    def _blank_effort_is_unset(cls, v: object) -> object:
+        # Env vars arrive as strings: "" (or "null") is how a deployment turns the field off.
+        if isinstance(v, str) and v.strip().lower() in {"", "null"}:
+            return None
+        return v
+
     llm_price_in_per_mtok: float | None = None
     llm_price_out_per_mtok: float | None = None
     llm_model: str = "gpt-4o-mini"
