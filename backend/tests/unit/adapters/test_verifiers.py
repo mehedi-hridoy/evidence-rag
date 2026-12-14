@@ -1,6 +1,9 @@
 """LLM parser, the fake scorer and the verifier wiring."""
 
 import asyncio
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from uuid import UUID
 
 import anyio.to_thread
@@ -71,7 +74,7 @@ def test_fake_entailment_token_overlap() -> None:
 
 def test_nli_entailment_uses_injected_model_entailment_column() -> None:
     class Model:
-        def predict(self, pairs, apply_softmax):  # type: ignore[no-untyped-def]
+        def predict(self, pairs, apply_softmax, batch_size):  # type: ignore[no-untyped-def]
             assert apply_softmax and pairs == [("p", "h")]
             return [[0.1, 0.7, 0.2]]  # contradiction, entailment, neutral
 
@@ -102,3 +105,32 @@ def test_make_verifier_names() -> None:
         assert (
             make_verifier(kind, embedder="fake", llm=llm, llm_model="m", thresholds=t).name == kind
         )  # type: ignore[arg-type]
+
+
+def test_nli_entailment_serialises_concurrent_inference() -> None:
+    class Model:
+        def __init__(self) -> None:
+            self.guard = threading.Lock()
+            self.inside = 0
+            self.kwargs: dict[str, object] = {}
+
+        def predict(self, pairs, **kwargs):  # type: ignore[no-untyped-def]
+            self.kwargs = kwargs
+            with self.guard:
+                self.inside += 1
+                entered = self.inside
+            try:
+                if entered > 1:
+                    raise RuntimeError("Already borrowed")
+                time.sleep(0.01)
+                return [[0.1, 0.7, 0.2]]
+            finally:
+                with self.guard:
+                    self.inside -= 1
+
+    model = Model()
+    nli = NliEntailment(model)
+    with ThreadPoolExecutor(8) as pool:
+        out = list(pool.map(lambda _: nli("p", "h"), range(16)))
+    assert out == [pytest.approx(0.7)] * 16
+    assert model.kwargs == {"apply_softmax": True, "batch_size": 1}
