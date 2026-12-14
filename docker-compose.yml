@@ -32,14 +32,12 @@ services:
       EVIDENCERAG_DATABASE_URL: postgresql://evidencerag:evidencerag@db:5432/evidencerag
     ports:
       - "127.0.0.1:8000:8000"
-    volumes:
-      - hfcache:/home/app/.cache/huggingface
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 12
-      start_period: 180s  # the e5 model load can take minutes on first start
+      start_period: 180s  # loading the baked models can take a while on first start
 
   web:
     profiles: ["app"]

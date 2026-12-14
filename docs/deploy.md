@@ -29,7 +29,9 @@ rebuild web after changing it).
 
 - Embedder: `WITH_MODEL=true docker compose --profile app build api` (adds torch and
   sentence-transformers, large image), then set `EVIDENCERAG_EMBEDDER=e5` in `backend/.env`.
-  The model downloads on first use.
+  The image bakes the pinned e5, reranker and NLI models (safetensors only) at build time and
+  runs with `HF_HUB_OFFLINE=1`; nothing downloads at runtime. Check offline loading with
+  `docker run --rm --network none --entrypoint python <image> -m evidencerag.adapters.model_cache check`.
 - LLM: in `backend/.env` set `EVIDENCERAG_LLM_PROVIDER=openai`, `EVIDENCERAG_LLM_API_KEY=...`,
   and optionally `EVIDENCERAG_LLM_BASE_URL` / `EVIDENCERAG_LLM_MODEL`.
 
@@ -62,8 +64,8 @@ unchanged. See ADR-0037.
    Check: `curl https://$DOMAIN/api/v1/health`.
 
 Real embedder (e5): set `WITH_MODEL=true` and `EVIDENCERAG_EMBEDDER=e5` in `.env.prod`, then
-`dcp build api && dcp up -d`. The image is large; the model downloads on first use into the
-`hfcache` volume.
+`dcp build api && dcp up -d`. The image is large; it bakes the pinned e5, reranker and NLI models
+and runs offline (`HF_HUB_OFFLINE=1`), so there is no model cache volume.
 
 Backups (host cron, daily 03:15, keep 14 days):
 
