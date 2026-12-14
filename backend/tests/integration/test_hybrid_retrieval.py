@@ -76,7 +76,7 @@ def test_hybrid_run_writes_three_stages_and_is_deterministic(
         r2 = await do_run(pool, world.build_id, golden, HYBRID)
         async with pool.connection() as conn:
             run = await repo.get_run(conn, r1)
-            assert run is not None and run.environment["tokenizer_version"] == 1
+            assert run is not None and run.environment["tokenizer_version"] == 2
             hashes: dict[UUID, list[str | None]] = {r1: [], r2: []}
             for rid in (r1, r2):
                 for _q, tid in await repo.done_items(conn, rid):
@@ -84,7 +84,7 @@ def test_hybrid_run_writes_three_stages_and_is_deterministic(
                     t = await repo.get_trace(conn, tid)
                     assert t is not None
                     assert t.vector is not None and t.bm25 is not None and t.fused is not None
-                    assert t.bm25.tokenizer_version == 1
+                    assert t.bm25.tokenizer_version == 2
                     assert [h.chunk for h in t.bm25.hits] == [world.chunk["a0"]]
                     assert len(t.vector.hits) == 6  # vector_k = 50 > 6 chunks
                     # fused: a0 is rank 1 in bm25 and somewhere in vector, so it leads the

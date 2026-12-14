@@ -102,3 +102,9 @@ def test_empty_index() -> None:
 def test_invalid_parameters(index: Bm25Index, kwargs: dict[str, float]) -> None:
     with pytest.raises(ValueError):
         index.search("apple", **kwargs)  # type: ignore[arg-type]
+
+
+def test_bangla_word_search() -> None:
+    docs = [(cid(0), "ইংরেজি text only"), (cid(1), "বাংলাদেশের রাজধানী ঢাকা। এটি বড় শহর।")]
+    hits = Bm25Index.build(docs, stopwords="none").search("রাজধানী", k=3)
+    assert [h.chunk_id for h in hits] == [cid(1)]

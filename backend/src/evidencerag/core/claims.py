@@ -1,9 +1,10 @@
 """Sentences and ``[cN]`` citations in answer text (ADR-0032 §5). Pure.
 
-Sentence rules: a sentence ends at ``.``/``!``/``?`` (runs allowed) when that is followed, after
-optional closing quotes and ``[cN]`` groups, by whitespace or the end of the text; so ``3.5`` and
-``a.b`` do not split. A newline always ends a sentence. Markers after the terminal punctuation
-belong to that sentence. Offsets are code-point indexes into the original text.
+Sentence rules: a sentence ends at ``.``/``!``/``?`` or the danda ``।``/``॥`` (runs allowed) when
+that is followed, after optional closing quotes and ``[cN]`` groups, by whitespace or the end of
+the text; so ``3.5`` and ``a.b`` do not split. A newline always ends a sentence. Markers after
+the terminal punctuation belong to that sentence. Offsets are code-point indexes into the
+original text.
 """
 
 import re
@@ -20,7 +21,7 @@ _PRE_GROUP_WS_RE = re.compile(r"[ \t]*(" + _GROUP + ")")
 _STRIP_RE = re.compile(r"(?<![ \t])[ \t]*" + _GROUP)
 _NUMBER_RE = re.compile(r"c(\d+)")
 _CLOSERS = "\"')”’"
-_TERMINALS = ".!?"
+_TERMINALS = ".!?\u0964\u0965"  # plus the danda and double danda
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
