@@ -16,6 +16,7 @@ from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
+from evidencerag.core.embedding import Embedder
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import Section
 from evidencerag.domain.ids import ChunkId, DocumentId
@@ -74,7 +75,9 @@ def run_async[T](url: str, scenario: Callable[[Pool], Awaitable[T]]) -> T:
     return asyncio.run(main())
 
 
-async def make_world(pool: Pool, *, tokens_per_chunk: int = 1) -> World:
+async def make_world(
+    pool: Pool, *, tokens_per_chunk: int = 1, embedder: Embedder | None = None
+) -> World:
     async with pool.connection() as conn, conn.transaction():
         coll = await collections_repo.insert(conn, "c")
         for name, text in (("a.md", DOC_A), ("b.md", DOC_B)):
@@ -90,7 +93,7 @@ async def make_world(pool: Pool, *, tokens_per_chunk: int = 1) -> World:
         collection_id=coll.id,
         chunker=windowed_chunker(tokens_per_chunk),
         tokenizer=FakeTokenizer(),
-        embedder=CachedEmbedder(FakeEmbedder(), PgEmbeddingCache(pool)),
+        embedder=CachedEmbedder(embedder or FakeEmbedder(), PgEmbeddingCache(pool)),
         activate=True,
     )
     async with pool.connection() as conn:
