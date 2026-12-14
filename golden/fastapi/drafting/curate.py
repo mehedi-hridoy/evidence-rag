@@ -4,7 +4,9 @@
     (edit review.md: set each `decision:`, rewrite questions, write unanswerables)
     cd backend && uv run python ../golden/fastapi/drafting/curate.py freeze   # -> ../v1.jsonl
 
-`sheet` refuses to overwrite a review.md you have started editing; pass --force to do so.
+`sheet` refuses to overwrite a review.md you have edited; `freeze` refuses to overwrite an
+existing v1.jsonl. Pass --force to either. The sheet parser is strict: a repeated id, a
+second Q:/A:/decision: line, an unknown id or a wrapped line stops the freeze.
 `freeze` validates every record with the project loader, so it runs under `uv run`.
 `edited` is computed, not typed: true when the question or answer differs from the draft.
 """
@@ -35,9 +37,6 @@ def _one_line(text: object) -> str:
 
 
 def sheet(force: bool) -> None:
-    if SHEET.exists() and not force:
-        if re.search(r"^decision: (keep|drop)\s*$", SHEET.read_text(encoding="utf-8"), re.M):
-            sys.exit(f"{SHEET} already has decisions in it; pass --force to regenerate it")
     rows = _load_candidates()
     by_section = Counter(str(r["section"]) for r in rows)
     out = [
@@ -96,33 +95,59 @@ def sheet(force: bool) -> None:
     ]
     for i in range(1, UNANSWERABLE_SLOTS + 1):
         out += [f"## ua-{i:03d} · unanswerable", "Q: ", ""]
-    SHEET.write_text("\n".join(out), encoding="utf-8")
+    text = "\n".join(out)
+    if SHEET.exists() and not force and SHEET.read_text(encoding="utf-8") != text:
+        sys.exit(f"{SHEET} has edits (it differs from a fresh sheet); pass --force to discard them")
+    SHEET.write_text(text, encoding="utf-8")
     print(f"wrote {SHEET} ({len(para)} blind rewrites, {len(plain)} to review)")
 
 
-def _parse_sheet() -> dict[str, dict[str, str]]:
+_UA_ID = re.compile(r"ua-\d{3}")
+_KEYS = (("Q", "Q:"), ("A", "A:"), ("decision", "decision:"))
+
+
+def _parse_sheet(candidate_ids: set[str]) -> dict[str, dict[str, str]]:
+    """Strict: any line it cannot place is an error, so no edit is ever silently dropped."""
     blocks: dict[str, dict[str, str]] = {}
     current: dict[str, str] | None = None
-    for line in SHEET.read_text(encoding="utf-8").splitlines():
+    errors: list[str] = []
+    for n, line in enumerate(SHEET.read_text(encoding="utf-8").splitlines(), start=1):
         if line.startswith("## "):
             qid = line[3:].split("·")[0].strip()
+            if qid in blocks:
+                errors.append(f"line {n}: {qid} appears twice (renumber the copy)")
+            elif qid not in candidate_ids and not _UA_ID.fullmatch(qid):
+                errors.append(f"line {n}: unknown id {qid!r} (candidates or ua-NNN only)")
             current = blocks.setdefault(qid, {})
+            current["_line"] = str(n)
         elif line.startswith("#"):
             current = None
-        elif current is not None:
-            for key, prefix in (("Q", "Q:"), ("A", "A:"), ("decision", "decision:")):
+        elif current is not None and line.strip() and not line.startswith(">"):
+            for key, prefix in _KEYS:
                 if line.startswith(prefix):
+                    if key in current:
+                        errors.append(f"line {n}: second {prefix} in this block")
                     current[key] = line[len(prefix) :].strip()
+                    break
+            else:
+                errors.append(
+                    f"line {n}: unexpected text in a block (keep Q:/A: on one line): {line[:60]!r}"
+                )
+    if errors:
+        sys.exit("review.md has problems, nothing frozen:\n  " + "\n  ".join(errors))
     return blocks
 
 
-def freeze() -> None:
-    from evidencerag.adapters.golden import load_golden  # needs `uv run` from backend/
+def freeze(force: bool) -> None:
+    from evidencerag.adapters.golden import GoldenFormatError, load_golden  # `uv run`, backend/
 
-    blocks = _parse_sheet()
+    if FROZEN.exists() and not force:
+        sys.exit(f"{FROZEN} exists and runs may pin its sha256; bump the version or pass --force")
+    candidates = _load_candidates()
+    blocks = _parse_sheet({str(c["id"]) for c in candidates})
     errors: list[str] = []
     records: list[dict[str, object]] = []
-    for cand in _load_candidates():
+    for cand in candidates:
         qid = str(cand["id"])
         b = blocks.get(qid, {})
         decision = b.get("decision", "")
@@ -154,15 +179,23 @@ def freeze() -> None:
         if qid.startswith("ua-") and b.get("Q")
     ]
     if len(unanswerable) < MIN_UNANSWERABLE:
-        errors.append(f"{len(unanswerable)} unanswerable questions, need at least {MIN_UNANSWERABLE}")
+        errors.append(f"{len(unanswerable)} unanswerable, need at least {MIN_UNANSWERABLE}")
     if errors:
         sys.exit("not frozen:\n  " + "\n  ".join(errors))
     records += unanswerable
     text = "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in records)
     tmp = FROZEN.with_suffix(".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    golden = load_golden(tmp)  # raises on any invalid record
-    tmp.replace(FROZEN)
+    try:
+        tmp.write_text(text, encoding="utf-8")
+        try:
+            golden = load_golden(tmp)
+        except GoldenFormatError as exc:
+            m = re.match(r"line (\d+):", str(exc))  # the line of the tmp file = kept record n
+            qid = records[int(m.group(1)) - 1]["id"] if m else "?"
+            sys.exit(f"not frozen: question {qid}: {exc}")
+        tmp.replace(FROZEN)
+    finally:
+        tmp.unlink(missing_ok=True)
     types = Counter(q.type.value for q in golden.questions)
     print(f"froze {len(golden.questions)} questions to {FROZEN} (sha256 {golden.sha256[:12]})")
     print(f"  types: {dict(types)}; edited: {sum(q.edited for q in golden.questions)}")
@@ -175,6 +208,6 @@ if __name__ == "__main__":
     if cmd == "sheet":
         sheet(force="--force" in sys.argv)
     elif cmd == "freeze":
-        freeze()
+        freeze(force="--force" in sys.argv)
     else:
         sys.exit(__doc__)
