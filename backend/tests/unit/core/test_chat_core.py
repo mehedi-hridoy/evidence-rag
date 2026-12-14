@@ -79,6 +79,16 @@ def test_split_sentences_edge_cases() -> None:
     assert split_sentences("Wait... what?! ok") == [(0, 7), (8, 14), (15, 17)]
 
 
+def test_split_sentences_danda() -> None:
+    text = "বাংলাদেশের রাজধানী ঢাকা। এটি একটি বড় শহর।"
+    spans = split_sentences(text)
+    assert [text[a:b] for a, b in spans] == ["বাংলাদেশের রাজধানী ঢাকা।", "এটি একটি বড় শহর।"]
+    assert split_sentences("এক॥ দুই") == [(0, 3), (4, 7)]  # double danda
+    assert split_sentences("এক।[c1] দুই") == [(0, 7), (8, 11)]  # marker attaches to its sentence
+    assert split_sentences("এক।[c1][c2]\nদুই।") == [(0, 11), (12, 16)]
+    assert split_sentences("৩।৫ ঠিক") == [(0, 7)]  # no whitespace after: no split
+
+
 def test_parse_citations_forms_and_dedupe() -> None:
     refs = parse_citations(TEXT)
     assert [(r.sentence_idx, r.marker) for r in refs] == [
