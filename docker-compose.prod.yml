@@ -19,6 +19,8 @@ services:
       # One model resident: all four pinned models are about 14.7 GB. On the prod box run
       # `evidencerag llm setup --only erag-qwen3.5-4b-q4km` (the generator) and nothing else.
       OLLAMA_MAX_LOADED_MODELS: "1"
+      # Cap the llama-server prompt cache (default 8192 MiB OOM-killed the 4B model, #137).
+      LLAMA_ARG_CACHE_RAM: "512"
 
   api:
     profiles: !override ["prod"]

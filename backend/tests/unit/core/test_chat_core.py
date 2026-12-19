@@ -226,10 +226,38 @@ def test_verification_sentences_carry_verdicts() -> None:
     ]
 
 
-def test_system_prompt_names_language_rule_and_both_abstain_phrases() -> None:
-    from evidencerag.core.context import SYSTEM_PROMPT
+def test_system_prompt_names_only_the_english_phrase_for_english() -> None:
+    from evidencerag.core.context import system_prompt
     from evidencerag.domain.answer import ABSTAIN_PHRASES
 
-    assert "language of the question" in SYSTEM_PROMPT
-    for phrase in ABSTAIN_PHRASES.values():
-        assert phrase in SYSTEM_PROMPT
+    p = system_prompt("What do cats eat?")
+    assert "language of the question" in p
+    assert ABSTAIN_PHRASES["en"] in p
+    assert ABSTAIN_PHRASES["bn"] not in p
+
+
+def test_system_prompt_names_only_the_bangla_phrase_for_bangla() -> None:
+    from evidencerag.core.context import system_prompt
+    from evidencerag.domain.answer import ABSTAIN_PHRASES
+
+    p = system_prompt("বিড়াল কী খায়?")
+    assert ABSTAIN_PHRASES["bn"] in p
+    assert ABSTAIN_PHRASES["en"] not in p
+
+
+def test_system_prompt_falls_back_to_english_for_mixed_or_no_letters() -> None:
+    from evidencerag.core.context import system_prompt
+    from evidencerag.domain.answer import ABSTAIN_PHRASES
+
+    for q in ("12345 ?!", "", "cats কী খায় what do they eat today"):
+        p = system_prompt(q)
+        assert ABSTAIN_PHRASES["en"] in p, q
+        assert ABSTAIN_PHRASES["bn"] not in p, q
+
+
+def test_render_prompt_is_deterministic_and_uses_question_language() -> None:
+    from evidencerag.core.context import render_prompt, system_prompt
+
+    a = render_prompt([], [_chunk(1)], "What do cats eat?")
+    assert a == render_prompt([], [_chunk(1)], "What do cats eat?")
+    assert a[0].content == system_prompt("What do cats eat?")
