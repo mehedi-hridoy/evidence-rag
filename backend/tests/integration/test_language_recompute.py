@@ -3,24 +3,15 @@
 Documents: three rows are given WRONG labels (en text labelled bn, bn text labelled en, a
 letterless text labelled en); recompute fixes all 3 (changed 3, scanned 3), a second call
 changes 0. A correct row is scanned but not changed. Batch size 2 forces two batches.
-Run items: golden B run, then the 8 rows are overwritten with wrong labels; recompute from the
-golden file restores them (changed 8); a second call changes 0; a run of another dataset is
-untouched.
+Run items are deliberately not recomputed (frozen at run start, EVAL-13).
 """
-
-from pathlib import Path
 
 import psycopg
 import pytest
-from run_fixtures import GOLDEN_B_DOCS, golden_b_rows, write_golden
-from test_language_strata import _run  # noqa: PLC2701
+from run_fixtures import GOLDEN_B_DOCS
 from typer.testing import CliRunner
 
-from evidencerag.adapters.golden import load_golden
-from evidencerag.adapters.storage.backfills import (
-    recompute_document_languages,
-    recompute_run_item_languages,
-)
+from evidencerag.adapters.storage.backfills import recompute_document_languages
 from evidencerag.interfaces.cli import app
 
 pytestmark = pytest.mark.integration
@@ -56,48 +47,24 @@ def test_recompute_documents(migrated_db_url: str) -> None:
     assert recompute_document_languages(migrated_db_url, batch=2) == (4, 0)
 
 
-def test_recompute_run_items(migrated_db_url: str, tmp_path: Path) -> None:
-    path = write_golden(tmp_path / "b", golden_b_rows(), dataset="gb")
-    rid = _run(migrated_db_url, path, values={})
-    golden = load_golden(path)
-    other = write_golden(tmp_path / "o", golden_b_rows(), dataset="other")
-    oid = _run(migrated_db_url, other, values={})
-    with psycopg.connect(migrated_db_url) as conn:
-        conn.execute(
-            "UPDATE run_items SET question_language = 'en', question_register = 'dialect',"
-            " evidence_language = 'other'"
-        )
-        conn.commit()
-    sets = {(golden.dataset, golden.version): golden.questions}
-    assert recompute_run_item_languages(migrated_db_url, sets, batch=3) == (8, 8)
-    assert recompute_run_item_languages(migrated_db_url, sets, batch=3) == (8, 0)
-    with psycopg.connect(migrated_db_url) as conn:
-        rows = conn.execute(
-            "SELECT question_id, question_language, question_register, evidence_language"
-            " FROM run_items WHERE run_id = %s ORDER BY question_id",
-            (rid,),
-        ).fetchall()
-        untouched = conn.execute(
-            "SELECT DISTINCT question_language, question_register, evidence_language"
-            " FROM run_items WHERE run_id = %s",
-            (oid,),
-        ).fetchall()
-    assert rows[1] == ("gb-2", "en", "standard", "bn")
-    assert rows[4] == ("gb-5", "bn", "colloquial", "bn")
-    assert rows[6] == ("gb-7", "bn", "standard", None)
-    assert rows[7] == ("gb-8", "en", "standard", "other")
-    assert untouched == [("en", "dialect", "other")]
-
-
-def test_cli(migrated_db_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cli_both_modes(migrated_db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("EVIDENCERAG_DATABASE_URL", migrated_db_url)
     _docs(migrated_db_url)
+    with psycopg.connect(migrated_db_url) as conn:
+        conn.execute("UPDATE documents SET language = NULL WHERE filename = 'n.md'")
+        conn.commit()
     runner = CliRunner()
+    # without --recompute only the NULL row is filled; the 2 wrong labels stay wrong
+    r = runner.invoke(app, ["backfill-language"])
+    assert r.exit_code == 0, r.output
+    assert "documents.language: filled 1" in r.output
+    with psycopg.connect(migrated_db_url) as conn:
+        got = dict(conn.execute("SELECT filename, language FROM documents").fetchall())  # type: ignore[arg-type]
+    assert got == {"en.md": "bn", "bn.md": "en", "n.md": "other", "ok.md": "en"}
     r = runner.invoke(app, ["backfill-language", "--recompute"])
     assert r.exit_code == 0, r.output
-    assert "documents.language: scanned 4, changed 3" in r.output
-    assert "skipped" in r.output
-    golden = write_golden(tmp_path, golden_b_rows(), dataset="gb")
-    r = runner.invoke(app, ["backfill-language", "--recompute", "--golden", str(golden)])
+    assert "documents.language: scanned 4, changed 2" in r.output
+    r = runner.invoke(app, ["backfill-language", "--recompute"])
+    assert r.exit_code == 0, r.output
     assert "documents.language: scanned 4, changed 0" in r.output
-    assert "run_items language fields: scanned 0, changed 0" in r.output
+    assert runner.invoke(app, ["backfill-language", "--golden", "x"]).exit_code == 2
