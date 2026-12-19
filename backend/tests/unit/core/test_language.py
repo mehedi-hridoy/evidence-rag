@@ -1,6 +1,6 @@
 import pytest
 
-from evidencerag.core.language import has_bengali, text_language
+from evidencerag.core.language import evidence_language, has_bengali, text_language
 from evidencerag.domain.answer import ABSTAIN_PHRASE, ABSTAIN_PHRASES, is_abstention
 
 
@@ -88,3 +88,27 @@ ABSTAIN_CASES = [
 @pytest.mark.parametrize(("text", "want"), ABSTAIN_CASES)
 def test_is_abstention_table(text: str, want: bool) -> None:
     assert is_abstention(text) is want
+
+
+@pytest.mark.parametrize(
+    ("quotes", "want"),
+    [
+        (["net income grew"], "en"),
+        (["নিট আয়"], "bn"),
+        # joined text: 21 Latin letters vs 2 Bengali (য়) letters; Bengali share < 30% -> en
+        (["net income grew by twelve", "আয়"], "en"),
+        (["net", "নিট আয় বেড়েছে"], "bn"),  # 3 Latin vs 11 Bengali letters
+        (["2024", "15"], "other"),
+        ([], None),
+    ],
+)
+def test_evidence_language(quotes: list[str], want: str | None) -> None:
+    assert evidence_language(quotes) == want
+
+
+def test_document_dominant_language_rule() -> None:
+    bn = "কখগঘঙ"  # 5 Bengali letters
+    # 10% Bangla: 5 / (5 + 45) -> en
+    assert text_language(bn + " " + "a" * 45) == "en"
+    # 40% Bangla: 5 / (5 + 8) = 38.5% >= 30% -> bn
+    assert text_language(bn + " " + "a" * 8) == "bn"

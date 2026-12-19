@@ -11,6 +11,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
+from evidencerag.core.language import evidence_language
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.ids import IndexBuildId, RunId, TraceId
 from evidencerag.domain.question import Question
@@ -99,10 +100,19 @@ async def create_run(
         run_id = RunId(row[0])
         async with conn.cursor() as c:
             await c.executemany(
-                "INSERT INTO run_items (run_id, question_id, question_type, answerable)"
-                " VALUES (%s, %s, %s, %s)",
+                "INSERT INTO run_items (run_id, question_id, question_type, answerable,"
+                " question_language, question_register, evidence_language)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 [
-                    (run_id, q.id, q.type.value, q.answerable)
+                    (
+                        run_id,
+                        q.id,
+                        q.type.value,
+                        q.answerable,
+                        q.language,
+                        q.register,
+                        evidence_language([e.text for e in q.evidence]),
+                    )
                     for q in sorted(questions, key=lambda q: q.id)
                 ],
             )

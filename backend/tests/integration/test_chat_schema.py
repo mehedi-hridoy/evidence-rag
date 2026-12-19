@@ -162,6 +162,7 @@ def test_sql_substr_equals_python_slice_on_astral_text(migrated_db_url: str) -> 
                     filename="a.md",
                     content_hash=content_hash(text),
                     parsed=fake_parser(text.encode()),
+                    language="en",
                 )
             outcome = await index_service.build_index(
                 pool,

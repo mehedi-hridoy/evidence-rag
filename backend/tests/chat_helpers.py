@@ -82,6 +82,7 @@ def seed_index(
                         filename=f"{content_hash(text)[:6]}.md",
                         content_hash=content_hash(text),
                         parsed=fake_parser(text.encode()),
+                        language="en",
                     )
             embedder = CachedEmbedder(FakeEmbedder(), PgEmbeddingCache(pool))
             await index_service.build_index(

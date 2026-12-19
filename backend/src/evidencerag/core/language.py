@@ -1,5 +1,6 @@
 """Script-based language detection (ADR-0040, ANS-2). Pure. Agent-written core (waiver)."""
 
+from collections.abc import Sequence
 from typing import Literal
 
 Language = Literal["en", "bn", "other"]
@@ -60,3 +61,13 @@ def text_language(text: str) -> Language:
     if latin / letters > LATIN_MAJORITY:
         return "en"
     return "other"
+
+
+def evidence_language(quotes: Sequence[str]) -> Language | None:
+    """Language of a question's gold evidence: ``text_language`` of the quotes joined by
+    newlines, so one rule decides (ADR-0040 §11). ``None`` when there are no quotes
+    (unanswerable question); letterless quotes give ``"other"``.
+    """
+    if not quotes:
+        return None
+    return text_language("\n".join(quotes))
