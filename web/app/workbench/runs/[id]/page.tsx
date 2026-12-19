@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric } from "@/components/workbench/common";
+import { SplitsView } from "@/components/workbench/splits-view";
 import { BUDGETS, THETAS, getRun, getRunItems } from "@/lib/workbench-api";
 
 const COLS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
@@ -104,6 +105,7 @@ export default function RunDetailPage() {
               </table>
             )}
           </section>
+          <SplitsView splits={d.splits} />
           <section>
             <h2 className="mb-1 font-medium">Theta sensitivity</h2>
             <table className={TABLE}>

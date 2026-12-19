@@ -64,11 +64,14 @@ export function TraceDetail({
   onPromote,
   promoting,
   promoted,
+  alreadyPromoted,
 }: {
   trace: TraceView;
   onPromote: () => void;
   promoting?: boolean;
   promoted?: boolean;
+  /** The promote call returned 200: a draft for this trace already existed. */
+  alreadyPromoted?: boolean;
 }) {
   const canPromote = trace.origin === "chat";
   const done = promoted || trace.draft_id != null;
@@ -102,6 +105,11 @@ export function TraceDetail({
           <Button size="sm" onClick={onPromote} disabled={!canPromote || promoting || done}>
             {done ? "Promoted to golden draft" : "Promote to golden draft"}
           </Button>
+          {promoted && (
+            <span role="status" className="text-xs text-neutral-500">
+              {alreadyPromoted ? "Already promoted; showing the existing draft." : "Golden draft created."}
+            </span>
+          )}
           {!canPromote && <span className="text-xs text-neutral-500">Only chat traces can be promoted.</span>}
         </div>
       </section>
