@@ -111,6 +111,12 @@ class RunMismatch(ServiceError):
     code = "run_mismatch"
 
 
+class CostCapExceeded(ServiceError):
+    """The estimated uncached LLM calls of an answer run exceed the cap (ADR-0040 §6)."""
+
+    code = "cost_cap_exceeded"
+
+
 class RunBusy(ServiceError):
     code = "run_busy"
 
