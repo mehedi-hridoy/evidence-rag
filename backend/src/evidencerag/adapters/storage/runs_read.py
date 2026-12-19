@@ -238,6 +238,37 @@ async def done_item_values(
     }
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class StrataRow:
+    question_id: str
+    status: str
+    trace_id: UUID | None
+    question_language: str | None
+    question_register: str | None
+    evidence_language: str | None
+
+
+async def item_strata(conn: Conn, run_id: UUID) -> list[StrataRow]:
+    """Every item of the run with its frozen language strata, ordered by ``question_id``."""
+    cur = await conn.execute(
+        "SELECT question_id, status, trace_id, question_language, question_register,"
+        " evidence_language FROM run_items WHERE run_id = %s"
+        ' ORDER BY question_id COLLATE "C"',
+        (run_id,),
+    )
+    return [
+        StrataRow(
+            question_id=r[0],
+            status=r[1],
+            trace_id=r[2],
+            question_language=r[3],
+            question_register=r[4],
+            evidence_language=r[5],
+        )
+        for r in await cur.fetchall()
+    ]
+
+
 async def list_pipeline_configs(conn: Conn, *, limit: int) -> list[PipelineConfig]:
     """Newest first."""
     cur = await conn.execute(

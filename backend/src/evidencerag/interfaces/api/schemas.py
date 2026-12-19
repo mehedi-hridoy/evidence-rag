@@ -106,6 +106,7 @@ class DocumentOut(BaseModel):
     content_hash: str
     created_at: datetime
     char_count: int
+    language: str | None
 
 
 class DocumentListOut(BaseModel):
@@ -279,12 +280,39 @@ class SensitivityOut(BaseModel):
     hit_at_budget: MetricOut
 
 
+class PairCellOut(BaseModel):
+    query_language: str
+    document_language: str
+    n_questions: int
+    metrics: list[MetricOut]
+
+
+class RegisterCellOut(BaseModel):
+    register: str
+    n_questions: int
+    metrics: list[MetricOut]
+
+
+class QueryLanguageCellOut(BaseModel):
+    language: str
+    n_questions: int
+    metrics: list[MetricOut]
+
+
+class RunSplitsOut(BaseModel):
+    document_language_basis: str
+    by_language_pair: list[PairCellOut]
+    by_register: list[RegisterCellOut]
+    by_query_language: list[QueryLanguageCellOut]
+
+
 class RunDetailOut(_RunBase):
     config: RunDetailConfigOut
     environment: dict[str, Any]
     metric_version: int
     by_type: list[TypeBreakdownOut]
     sensitivity: list[SensitivityOut]
+    splits: RunSplitsOut | None
 
 
 class RunItemOut(BaseModel):
