@@ -92,3 +92,7 @@ torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
 name = "pytorch-cpu"
 url = "https://download.pytorch.org/whl/cpu"
 explicit = true
+
+# The bake-off harness holds long Bangla strings and prints; it is not product code.
+[tool.ruff.lint.per-file-ignores]
+"scripts/bakeoff/*" = ["E501"]
