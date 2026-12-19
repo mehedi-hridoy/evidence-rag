@@ -34,3 +34,36 @@ hash. Each `run` line must also report `failed=0 unfinished=0`. `det_hash` ignor
 
 To also test a resume, Ctrl-C the second `run` and finish it with `--resume <RUN_ID>`,
 passing the same `--golden` and `--config` flags; use that run id as `R2`.
+
+## Retrieval regression gate (WB-8)
+
+CI runs `backend/tests/integration/test_retrieval_gate.py` after the full test suite. It does
+retrieval-only runs (BM25 and hybrid with the fake embedder, no LLM, no network) over the fixture
+corpus and golden of `backend/tests/run_fixtures.py`, then compares the mean `recall_at_budget`
+and `mrr_at_k` (budget 1000, theta 0.5) with `backend/tests/baselines/retrieval_gate.json`.
+The tolerance is 0: BM25 and the fake embedder are deterministic (Phase 2 determinism gate), so
+any change in these numbers is a real behavior change. A drop fails with a per-metric diff
+(`bm25.mrr_at_k: baseline 1.000000 -> measured 0.5...`). A rise also fails, so improvements are
+adopted on purpose rather than by accident.
+
+Run it locally (needs `docker compose up -d db`):
+
+```
+cd backend && uv run pytest -q tests/integration/test_retrieval_gate.py
+```
+
+Update the baseline (rewrites the JSON; review the diff in the PR):
+
+```
+cd backend && UPDATE_RETRIEVAL_BASELINE=1 uv run pytest -q tests/integration/test_retrieval_gate.py -k match_baseline
+```
+
+Updating is legitimate only for an intentional change: an improvement backed by a paired
+comparison (`evidencerag compare`, bootstrap interval and McNemar, on the frozen golden set), or
+a deliberate change to the fixture corpus, golden or gated metrics. Link that comparison in the
+PR. Never update the baseline to make a regression pass.
+
+To gate on the frozen golden set instead of the fixtures, change `fixture_subject` in
+`backend/tests/retrieval_gate.py` to return a `Subject` built from
+`load_golden(golden/fastapi/v1.jsonl)` and a ready build of the ingested corpus, then
+regenerate the baseline with the command above and commit it.

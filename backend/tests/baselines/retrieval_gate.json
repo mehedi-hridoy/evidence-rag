@@ -1,0 +1,15 @@
+{
+  "budget": 1000,
+  "theta": 0.5,
+  "tolerance": 0.0,
+  "cases": {
+    "bm25": {
+      "mrr_at_k": 1.0,
+      "recall_at_budget": 1.0
+    },
+    "hybrid": {
+      "mrr_at_k": 0.9444444444444444,
+      "recall_at_budget": 1.0
+    }
+  }
+}
