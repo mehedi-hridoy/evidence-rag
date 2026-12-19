@@ -88,8 +88,8 @@ export interface RunDetail extends RunBase {
   metric_version: number;
   by_type: Array<{ type: string; n_questions: number; metrics: Metric[] }>;
   sensitivity: Array<{ theta: number; recall_at_budget: Metric; hit_at_budget: Metric }>;
-  /** Absent on an API without #152, null for runs without language/register tags. */
-  splits?: RunSplits | null;
+  /** null for runs without language/register tags (#152). */
+  splits: RunSplits | null;
 }
 /** Generated from the API schema (#152). Empty cells: n_questions 0, mean null, n 0. */
 export type RunSplits = Schema["RunSplitsOut"];

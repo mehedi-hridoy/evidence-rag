@@ -1,15 +1,13 @@
 import type { RunSplits, SplitCell } from "@/lib/workbench-api";
 import { detectLang } from "@/lib/lang";
-import { TABLE, TD, TH } from "./common";
-
-const COLS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
-const EMPTY = "–";
+import { COLS, TABLE, TD, TH, fmtMetric } from "./common";
 
 const LANG_NAMES: Record<string, string> = { en: "English", bn: "বাংলা", other: "other" };
 
 /** Language code with its native name; Bangla text carries lang="bn" so it gets the right font. */
 export function LangLabel({ code }: { code: string }) {
   const name = LANG_NAMES[code] ?? code;
+  if (name === code) return <>{code}</>;
   return (
     <>
       <span lang={detectLang(name)}>{name}</span> ({code})
@@ -17,12 +15,8 @@ export function LangLabel({ code }: { code: string }) {
   );
 }
 
-function cellText(cell: SplitCell, name: string): string {
-  if (cell.n_questions === 0) return EMPTY;
-  const m = cell.metrics.find((x) => x.name === name);
-  if (!m) return EMPTY;
-  return `${m.mean == null ? EMPTY : m.mean.toFixed(3)} (n=${m.n})`;
-}
+const cellText = (cell: SplitCell, name: string) =>
+  cell.n_questions === 0 ? "-" : fmtMetric(cell.metrics.find((x) => x.name === name));
 
 function SplitTable<T extends SplitCell>({
   title,
@@ -39,12 +33,12 @@ function SplitTable<T extends SplitCell>({
 }) {
   return (
     <div data-testid={`split-${title}`}>
-      <h3 className="mb-1 text-sm text-neutral-500">{title}</h3>
       <table className={TABLE}>
+        <caption className="mb-1 text-left text-sm text-neutral-500">{title}</caption>
         <thead>
           <tr>
             {[head, "Questions", ...COLS].map((h) => (
-              <th key={h} className={TH}>
+              <th key={h} scope="col" className={TH}>
                 {h}
               </th>
             ))}
@@ -53,7 +47,9 @@ function SplitTable<T extends SplitCell>({
         <tbody>
           {rows.map((r) => (
             <tr key={rowKey(r)}>
-              <td className={TD}>{label(r)}</td>
+              <th scope="row" className={`${TD} font-normal`}>
+                {label(r)}
+              </th>
               <td className={TD}>{r.n_questions}</td>
               {COLS.map((c) => (
                 <td key={c} className={TD}>
@@ -76,8 +72,8 @@ export function SplitsView({ splits }: { splits: RunSplits | null | undefined })
   const lang = splits.by_query_language ?? [];
   if (pair.length + reg.length + lang.length === 0) return null;
   return (
-    <section className="space-y-4" aria-label="Language and register splits">
-      <h2 className="font-medium">Language and register splits</h2>
+    <section className="space-y-4" aria-labelledby="splits-heading">
+      <h2 id="splits-heading" className="font-medium">Language and register splits</h2>
       {pair.length > 0 && (
         <SplitTable
           title="By question and evidence language"

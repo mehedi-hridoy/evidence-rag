@@ -1,4 +1,5 @@
 import { expect, test } from "./helpers";
+import type { GoldenDraft, TraceView } from "../lib/workbench-api";
 
 const PAGES: [string, string, RegExp][] = [
   ["/workbench/runs", "Runs", /No runs yet|Created/],
@@ -43,12 +44,12 @@ test("unknown run and trace show an error notice, not a crash", async ({ page })
 
 test("promote button on a chat trace shows created (201) then already-promoted (200)", async ({ page }) => {
   const id = "00000000-0000-0000-0000-0000000000aa";
-  const trace = {
+  const trace: TraceView = {
     id, origin: "chat", query: "q", rewritten_query: null, config_hash: "abcdef123456", schema_version: 1,
     draft_id: null, stages: {}, chunks: {}, llm_calls: [], links: { run: null, chat: null },
     created_at: "2026-12-19T00:00:00Z", build_id: "b1",
   };
-  const draft = { id: "d1", source_trace_id: id, question: "q", original_query: "q", answer: null, status: "draft", created_at: "2026-12-19T00:00:00Z" };
+  const draft: GoldenDraft = { id: "d1", source_trace_id: id, question: "q", original_query: "q", answer: null, status: "draft", created_at: "2026-12-19T00:00:00Z" };
   await page.route(`**/api/v1/traces/${id}`, (r) => r.fulfill({ json: trace }));
   let calls = 0;
   await page.route(`**/api/v1/traces/${id}/promote`, (r) => r.fulfill({ status: calls++ === 0 ? 201 : 200, json: draft }));

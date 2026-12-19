@@ -123,9 +123,14 @@ describe("SplitsView", () => {
     );
     const pair = screen.getByTestId("split-By question and evidence language");
     const rows = within(pair).getAllByRole("row");
-    expect(within(rows[1]).getAllByRole("cell")[2].textContent).toBe("0.620 (n=6)");
-    expect(within(rows[2]).getAllByRole("cell")[2].textContent).toBe("\u2013");
-    expect(within(screen.getByTestId("split-By register")).getAllByRole("cell")[2].textContent).toBe("\u2013 (n=0)");
+    expect(within(rows[1]).getAllByRole("cell")[1].textContent).toBe("0.620 (n=6)");
+    expect(within(rows[2]).getAllByRole("cell")[1].textContent).toBe("-");
+    expect(within(screen.getByTestId("split-By register")).getAllByRole("cell")[1].textContent).toBe("- (n=0)");
     expect(document.querySelectorAll('span[lang="bn"]').length).toBe(2);
+    expect(within(pair).getAllByRole("rowheader")[0].textContent).toBe("English (en) / English (en)");
+  });
+  it("does not render other as other (other)", () => {
+    render(<SplitsView splits={{ document_language_basis: "evidence", by_language_pair: [{ query_language: "en", document_language: "other", n_questions: 1, metrics: ALL(0.1, 1) }], by_register: [], by_query_language: [] }} />);
+    expect(screen.getByRole("rowheader").textContent).toBe("English (en) / other");
   });
 });
