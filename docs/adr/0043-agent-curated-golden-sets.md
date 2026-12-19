@@ -1,6 +1,6 @@
 # ADR-0043: Golden Sets Are Agent-Curated Under User Delegation
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-19)
 - **Date:** 2026-12-19
 - **Supersedes:** ADR-0023 rules 1 (unanswerables are user-only), 2 (the user rewrites paraphrases blind), 6 (the user verifies every reference answer) and 8 (the full provenance bias check). Rules 3, 4, 5 and 7 and the taxonomy still stand.
 
