@@ -43,10 +43,14 @@ def _cell_comparison(
 ) -> dict[str, Any]:
     """Paired comparison over the questions ``ids`` (all paired on the main metric)."""
     n = len(ids)
-    if n < MIN_CELL_N:
-        return {"n": n, "status": "skipped", "reason": SKIP_TOO_FEW, "comparison": None}
     a = [va[q] for q in ids]
     b = [vb[q] for q in ids]
+    means: dict[str, Any] = {
+        "mean_a": float(np.mean(a)) if n else None,
+        "mean_b": float(np.mean(b)) if n else None,
+    }
+    if n < MIN_CELL_N:
+        return {"n": n, "status": "skipped", "reason": SKIP_TOO_FEW, **means, "comparison": None}
     interval = stats.paired_bootstrap(a, b)
     wins, losses, ties = stats.wins_losses_ties(a, b)
     hit_ids = [q for q in ids if q in hits]
@@ -55,9 +59,8 @@ def _cell_comparison(
         "n": n,
         "status": "ok",
         "reason": None,
+        **means,
         "comparison": {
-            "mean_a": float(np.mean(a)),
-            "mean_b": float(np.mean(b)),
             "mean_diff": interval.mean_diff,
             "interval": {
                 "low": interval.low,
@@ -81,6 +84,14 @@ def _cell_comparison(
     }
 
 
+def _labels(r: read.StrataRow) -> tuple[str | None, str | None, str | None]:
+    return (r.question_language, r.question_register, r.evidence_language)
+
+
+def _labels_of(i: StratumItem | None) -> tuple[str | None, str | None, str | None] | None:
+    return None if i is None else (i.query_language, i.register, i.evidence_language)
+
+
 def build_compare_splits(
     strata_a: list[read.StrataRow],
     strata_b: list[read.StrataRow],
@@ -93,7 +104,9 @@ def build_compare_splits(
 
     None unless both runs have strata. Cell membership comes from run A's frozen labels
     (questions are the same in both runs: dataset, version and split must match). The same
-    grid and order as the run-detail splits, empty cells included.
+    grid and order as the run-detail splits, empty cells included. ``strata_mismatch`` counts
+    paired questions whose labels differ between the runs (0 when the golden file is the same).
+    Per-cell verdicts are exploratory (ADR-0044).
     """
     items_a = {
         r.question_id: StratumItem(
@@ -129,9 +142,13 @@ def build_compare_splits(
             for k in ordered_keys(grid, members)
         ]
 
+    labels_b = {r.question_id: _labels(r) for r in strata_b}
+    mismatch = sum(1 for q in paired if _labels_of(items_a.get(q)) != labels_b.get(q))
     return {
         "document_language_basis": "evidence",
+        "inference": "exploratory",
         "min_n": MIN_CELL_N,
+        "strata_mismatch": mismatch,
         "by_language_pair": [
             {"query_language": k[0], "document_language": k[1], **c}
             for k, c in table(pair_key, PAIR_GRID)

@@ -66,7 +66,8 @@ def test_cells_compared_or_skipped(
     ok = pairs[("en", "en")]
     assert (ok["n"], ok["status"], ok["reason"]) == (12, "ok", None)
     c = ok["comparison"]
-    assert (c["mean_a"], c["mean_b"], c["mean_diff"]) == (0.0, 1.0, 1.0)
+    assert (ok["mean_a"], ok["mean_b"], c["mean_diff"]) == (0.0, 1.0, 1.0)
+    assert s["inference"] == "exploratory" and s["strata_mismatch"] == 0
     assert (c["wins"], c["losses"], c["ties"]) == (12, 0, 0)
     assert (c["interval"]["low"], c["interval"]["high"]) == (1.0, 1.0)
     assert c["verdict"] == "b_better"
@@ -85,6 +86,8 @@ def test_cells_compared_or_skipped(
             "too_few_questions",
             None,
         )
+        # skipped cells still show both means (null when empty)
+        assert (cell["mean_a"], cell["mean_b"]) == ((0.0, 1.0) if n else (None, None))
     regs = {c["register"]: c for c in s["by_register"]}
     assert list(regs) == ["standard", "colloquial", "dialect"]
     assert (regs["standard"]["n"], regs["standard"]["status"]) == (14, "ok")

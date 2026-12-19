@@ -1,6 +1,6 @@
 # ADR-0040: Answer-Level Evaluation Runs
 
-- **Status:** Accepted (by the user, 2026-12-15)
+- **Status:** Accepted (by the user, 2026-12-15); §11 partially superseded by ADR-0044 for run compare
 - **Date:** 2026-12-14
 
 ## Context
