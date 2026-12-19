@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from evidencerag.core.language import Language
+
 
 def has_control_chars(value: str) -> bool:
     return any(unicodedata.category(ch) == "Cc" for ch in value)
@@ -167,6 +169,8 @@ class GenerationOut(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     citations: list[CitationOut]
+    # Computed at read time from `text` (core.language.text_language); not stored.
+    language: Language = "other"
 
 
 class MessageOut(BaseModel):
@@ -177,6 +181,8 @@ class MessageOut(BaseModel):
     created_at: datetime
     generation: GenerationOut | None
     generation_count: int = 0
+    # Computed at read time from the shown text (core.language.text_language); not stored.
+    language: Language = "other"
 
 
 class GenerationListOut(BaseModel):

@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Header, Query, Request
 
+from evidencerag.core.language import text_language
 from evidencerag.domain.conversation import Citation, Conversation, Generation, Message
 from evidencerag.interfaces.api.cursor import InvalidCursor, decode_keyset, encode_keyset
 from evidencerag.interfaces.api.errors import ValidationFailed
@@ -55,6 +56,7 @@ def generation_out(g: Generation, citations: Sequence[Citation]) -> GenerationOu
         trace_id=g.trace_id,
         started_at=g.started_at,
         finished_at=g.finished_at,
+        language=text_language(g.text or ""),
         citations=[
             CitationOut(
                 sentence_idx=c.sentence_idx,
@@ -75,6 +77,8 @@ def generation_out(g: Generation, citations: Sequence[Citation]) -> GenerationOu
 
 def message_out(m: Message) -> MessageOut:
     generation = None if m.generation is None else generation_out(m.generation, m.citations)
+    # The text the UI shows: the user's content, or the assistant's generation text.
+    shown = m.content if m.role == "user" else (m.generation.text if m.generation else m.content)
     return MessageOut(
         id=m.id,
         seq=m.seq,
@@ -83,6 +87,7 @@ def message_out(m: Message) -> MessageOut:
         created_at=m.created_at,
         generation=generation,
         generation_count=m.generation_count,
+        language=text_language(shown or ""),
     )
 
 

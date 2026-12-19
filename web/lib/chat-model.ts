@@ -1,5 +1,5 @@
 /** Pure chat state logic: SSE event reducer, REST->view mapping, citation text splitting. */
-import type { ApiCitation, ApiMessage, GenerationStatus } from "./api";
+import type { ApiCitation, ApiLanguage, ApiMessage, GenerationStatus } from "./api";
 
 export interface Source {
   marker: string;
@@ -34,6 +34,8 @@ export interface ChatMessage {
   unsupported: Array<{ start: number; end: number; verdict?: string }>;
   /** Generations kept for this message (regenerate keeps the older ones). */
   generationCount?: number;
+  /** Server-computed language of `text`; absent while streaming (the UI then falls back to detectLang). */
+  language?: ApiLanguage;
 }
 
 export const TERMINAL_EVENTS = new Set([
@@ -263,6 +265,8 @@ export function fromApiMessage(m: ApiMessage): ChatMessage {
     traceId: g?.trace_id ?? null,
     unsupported: g ? flaggedFromCitations(g.citations ?? []) : [],
     generationCount: m.generation_count ?? (g ? 1 : 0),
+    // Omit (not undefined) when the server sent none, so deep-equality merges stay stable.
+    ...((g?.language ?? m.language) ? { language: (g?.language ?? m.language) as ApiLanguage } : {}),
   };
 }
 
