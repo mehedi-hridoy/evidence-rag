@@ -46,7 +46,7 @@ from evidencerag.domain.index_build import IndexBuild
 from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import ContextChunk
 from evidencerag.domain.trace import GenerateStage
-from evidencerag.domain.verification import Verdict
+from evidencerag.domain.verification import LlmCallRecord, Verdict, VerifyOutcome
 from evidencerag.services.config import ChatSetup, load_chat_config
 from evidencerag.services.engine import (
     Answered,
@@ -626,19 +626,31 @@ class _Final:
     verifier_error: bool = False
 
 
-async def _verify(deps: EngineDeps, text: str, prepared: Prepared) -> list[Verdict] | None:
+async def _verify(
+    deps: EngineDeps, text: str, prepared: Prepared, generation_id: UUID
+) -> VerifyOutcome | None:
     """Run the verifier over the finished answer. None: it failed or timed out (never raises)."""
     verifier = deps.verifier
     assert verifier is not None
+    extra = {"generation_id": str(generation_id)}
     try:
         async with asyncio.timeout(deps.verify_timeout_s):
-            return await verifier.verify(
+            outcome = await verifier.verify(
                 build_claims(text, prepared.chunks),
                 {c.chunk_id: c.text for c in prepared.chunks},
             )
-    except Exception:
-        logger.exception("claim verification failed")
+    except TimeoutError:
+        logger.warning("claim verification timed out", extra=extra)
         return None
+    except asyncio.CancelledError:
+        logger.warning("claim verification cancelled", extra=extra)
+        raise
+    except Exception:
+        logger.exception("claim verification failed", extra=extra)
+        return None
+    if outcome.error is not None:
+        logger.warning("claim verification failed: %s", outcome.error, extra=extra)
+    return outcome
 
 
 async def _finalize(
@@ -715,7 +727,8 @@ async def _terminal_transaction(
                 total_ms=(time.perf_counter() - started) * 1000.0,
                 seed=progress.seed,
             )
-    verdicts: list[Verdict] | None = None
+    verdicts: tuple[Verdict, ...] | None = None
+    verify_call: LlmCallRecord | None = None
     verifier_error = False
     if (
         answered is not None
@@ -724,7 +737,9 @@ async def _terminal_transaction(
         and prepared.chunks
         and text
     ):
-        verdicts = await _verify(deps, text, prepared)
+        verified = await _verify(deps, text, prepared, generation_id)
+        if verified is not None:
+            verdicts, verify_call = verified.verdicts, verified.call
         verifier_error = verdicts is None
     trace = build_trace(
         origin="chat",
@@ -775,6 +790,23 @@ async def _terminal_transaction(
             )
         if llm_call is not None:
             await gen_repo.insert_llm_call(conn, trace_id, llm_call)
+        if verify_call is not None:
+            await gen_repo.insert_llm_call(
+                conn,
+                trace_id,
+                gen_repo.LlmCall(
+                    stage=verify_call.stage,
+                    provider=deps.llm_provider,
+                    model=verify_call.model,
+                    prompt_hash=verify_call.prompt_hash,
+                    input_tokens=verify_call.input_tokens,
+                    output_tokens=verify_call.output_tokens,
+                    first_token_ms=None,
+                    ms=verify_call.ms,
+                    cost_usd=verify_call.cost_usd,
+                    cache_hit=verify_call.cache_hit,
+                ),
+            )
         done = await gen_repo.finish(
             conn,
             generation_id,

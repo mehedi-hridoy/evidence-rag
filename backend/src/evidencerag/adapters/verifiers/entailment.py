@@ -4,17 +4,11 @@ They are synchronous and called from a worker thread (see ``EntailmentVerifier``
 are lazy so tests never load torch.
 """
 
-import logging
 import re
 import threading
 from typing import Any
 
-import anyio.from_thread
-
-from evidencerag.core.llm import LLMClient, Message
 from evidencerag.model_pins import NLI_MODEL_ID, NLI_REVISION
-
-logger = logging.getLogger(__name__)
 
 
 class NliEntailment:
@@ -63,56 +57,6 @@ class NliEntailment:
             model = self._load()
             probs = model.predict([(premise, hypothesis)], apply_softmax=True, batch_size=1)
             return float(probs[0][self._entail_idx])
-
-
-_RUBRIC = (
-    "You check whether a claim is supported by a passage. Answer with exactly one word: "
-    "yes if the passage states or directly implies the whole claim, otherwise no. "
-    "Do not explain."
-)
-
-
-def parse_yes_no(text: str) -> bool | None:
-    """Strict: the whole reply must be yes or no (case, surrounding space and a final period
-    ignored). Anything else is None."""
-    word = text.strip().lower().rstrip(".").strip()
-    if word == "yes":
-        return True
-    if word == "no":
-        return False
-    return None
-
-
-class LlmEntailment:
-    """LLM judge: temperature 0, fixed rubric, yes/no. Unparseable replies count as not entailed.
-
-    ``__call__`` must run in a worker thread started by ``anyio.to_thread``.
-    """
-
-    name = "llm"
-
-    def __init__(self, llm: LLMClient, model: str) -> None:
-        self._llm = llm
-        self._model = model
-
-    @staticmethod
-    def messages(premise: str, hypothesis: str) -> list[Message]:
-        return [
-            Message("system", _RUBRIC),
-            Message("user", f"Passage:\n{premise}\n\nClaim:\n{hypothesis}\n\nAnswer (yes or no):"),
-        ]
-
-    async def ask(self, premise: str, hypothesis: str) -> float:
-        done = await self._llm.complete(
-            self.messages(premise, hypothesis), self._model, temperature=0.0, max_tokens=5
-        )
-        verdict = parse_yes_no(done.text)
-        if verdict is None:
-            logger.warning("unparseable verifier reply; treated as not entailed")
-        return 1.0 if verdict else 0.0
-
-    def __call__(self, premise: str, hypothesis: str) -> float:
-        return anyio.from_thread.run(self.ask, premise, hypothesis)
 
 
 _TOKEN_RE = re.compile(r"\w+")

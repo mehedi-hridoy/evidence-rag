@@ -32,14 +32,37 @@ class Verdict:
     end: int = 0
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LlmCallRecord:
+    """One LLM call made by a verifier, for ``llm_calls`` (stage ``verify``)."""
+
+    stage: str
+    model: str
+    prompt_hash: str
+    input_tokens: int | None
+    output_tokens: int | None
+    ms: float
+    cost_usd: float | None
+    cache_hit: bool
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class VerifyOutcome:
+    """``verdicts`` is None exactly when ``error`` is set (for example ``parse_error``)."""
+
+    verdicts: tuple[Verdict, ...] | None
+    error: str | None = None
+    call: LlmCallRecord | None = None
+
+
 class Verifier(Protocol):
     """Judges each claim against the chunks it cites and the other retrieved chunks."""
 
     name: str
-    # {verifier, model, revision, thresholds}: what a run records (ADR-0040 §2). Thresholds are
-    # part of it, so two verifiers that differ only in thresholds differ in identity.
+    # {verifier, model, revision, thresholds | prompt_version}: what a run records (ADR-0040 §2).
+    # Thresholds (nli/fake) or the prompt version (llm) are part of it. Immutable.
     identity: Mapping[str, Any]
 
     async def verify(
         self, claims: Sequence[Claim], chunks_by_id: Mapping[ChunkId, str]
-    ) -> list[Verdict]: ...
+    ) -> VerifyOutcome: ...

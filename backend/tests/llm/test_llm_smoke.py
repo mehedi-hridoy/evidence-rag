@@ -90,3 +90,29 @@ def test_json_schema_response_is_valid() -> None:
 
     obj = json.loads(asyncio.run(go()))
     assert set(obj) == {"verdict"} and obj["verdict"] in {"yes", "no"}
+
+
+def test_llm_verifier_judges_supported_and_unsupported() -> None:
+    from uuid import UUID
+
+    from evidencerag.adapters.verifiers.llm_verifier import LlmVerifier
+    from evidencerag.domain.ids import ChunkId
+    from evidencerag.domain.verification import Claim
+
+    a, b = ChunkId(UUID(int=1)), ChunkId(UUID(int=2))
+    texts = {a: "The Nile is about 6,650 km long.", b: "Mount Everest is 8,849 m high."}
+    claims = [
+        Claim(sentence_idx=0, text="The Nile is about 6,650 km long.", cited=(a,), marker_count=1),
+        Claim(sentence_idx=1, text="The Moon is made of cheese.", cited=(b,), marker_count=1),
+    ]
+
+    async def go():  # type: ignore[no-untyped-def]
+        c = _client()
+        try:
+            return await LlmVerifier(c, MODEL).verify(claims, texts)
+        finally:
+            await c.aclose()
+
+    out = asyncio.run(go())
+    assert out.error is None and out.verdicts is not None, out
+    assert [v.verdict for v in out.verdicts] == ["supported", "unsupported"]
