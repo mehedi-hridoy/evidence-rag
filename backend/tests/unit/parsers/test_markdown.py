@@ -250,7 +250,7 @@ def test_invariants_tile_and_start_with_heading(name: str) -> None:
 
 
 def test_parser_version_constant() -> None:
-    assert PARSER_VERSION == "md-0.1.0"
+    assert PARSER_VERSION == "md-0.1.1"
 
 
 def test_snapshot_changes_require_version_bump() -> None:

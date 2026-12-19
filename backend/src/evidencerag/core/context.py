@@ -3,7 +3,7 @@
 from collections.abc import Callable, Sequence
 
 from evidencerag.core.llm import Message
-from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.domain.answer import ABSTAIN_PHRASES
 from evidencerag.domain.conversation import Turn
 from evidencerag.domain.retrieval import ContextChunk
 
@@ -12,7 +12,10 @@ SYSTEM_PROMPT = (
     "After every sentence that relies on a block, cite it with its label in square brackets, "
     "for example [c1], placed after the sentence's final punctuation. "
     "Do not use knowledge from outside the context. "
-    f'If the context does not contain the answer, reply exactly: "{ABSTAIN_PHRASE}"'
+    "Answer in the language of the question. "
+    "If the context does not contain the answer, reply with exactly this phrase and nothing "
+    f'else: "{ABSTAIN_PHRASES["en"]}" when the question is in English, '
+    f'"{ABSTAIN_PHRASES["bn"]}" when the question is in Bangla.'
 )
 
 

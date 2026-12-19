@@ -132,6 +132,19 @@ def test_resume_refuses_other_build_split_or_golden_contents(
     run_async(migrated_db_url, scenario)
 
 
+def test_resume_refuses_other_tokenizer_version(
+    migrated_db_url: str, golden: GoldenSet, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def scenario(pool: Pool) -> None:
+        world = await make_world(pool)
+        rid = await start(pool, world.build_id, golden)
+        monkeypatch.setattr("evidencerag.services.runs.TOKENIZER_VERSION", 99)
+        with pytest.raises(RunMismatch, match="tokenizer_version"):
+            await execute(pool, rid, golden, FakeEmbedder())
+
+    run_async(migrated_db_url, scenario)
+
+
 def test_completed_run_with_nothing_to_do_is_left_untouched(
     migrated_db_url: str, golden: GoldenSet
 ) -> None:

@@ -9,7 +9,7 @@ from evidencerag.interfaces.parsers import PARSERS
 def test_txt_normalises_newlines_and_bom() -> None:
     doc = text.parse(b"\xef\xbb\xbfa\r\nb\rc")
     assert doc.text == "a\nb\nc"
-    assert doc.parser_version == "txt-0.1.0"
+    assert doc.parser_version == "txt-0.1.1"
     assert [(s.heading_path, s.start, s.end) for s in doc.sections] == [((), 0, 5)]
 
 
@@ -24,7 +24,7 @@ def test_txt_rejects_bad_utf8_empty_andmake_pdf() -> None:
 
 def test_pdf_pages_become_sections() -> None:
     doc = pdf.parse(make_pdf(["Hello one", None, "Second page"]))
-    assert doc.parser_version == "pdf-0.1.0"
+    assert doc.parser_version == "pdf-0.1.1"
     assert doc.text == "Hello one\n\nSecond page"
     assert [s.heading_path for s in doc.sections] == [("Page 1",), ("Page 3",)]
     assert doc.text[doc.sections[0].start : doc.sections[0].end] == "Hello one\n\n"

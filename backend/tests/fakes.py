@@ -3,7 +3,7 @@ import io
 from collections.abc import Sequence
 
 from pypdf import PdfWriter
-from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
 
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import ParsedDocument, Section
@@ -73,16 +73,26 @@ def content_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def make_pdf(pages: list[str | None]) -> bytes:
+def make_pdf(pages: list[str | None], base_font: str = "Helvetica") -> bytes:
     """Hand-built text PDF: one Helvetica content stream per page (None = blank page)."""
     w = PdfWriter()
     font = DictionaryObject(
         {
             NameObject("/Type"): NameObject("/Font"),
             NameObject("/Subtype"): NameObject("/Type1"),
-            NameObject("/BaseFont"): NameObject("/Helvetica"),
+            NameObject("/BaseFont"): NameObject(f"/{base_font}"),
         }
     )
+    if base_font != "Helvetica":  # pdfminer reads the font name from the descriptor
+        font[NameObject("/FontDescriptor")] = w._add_object(
+            DictionaryObject(
+                {
+                    NameObject("/Type"): NameObject("/FontDescriptor"),
+                    NameObject("/FontName"): NameObject(f"/{base_font}"),
+                    NameObject("/Flags"): NumberObject(32),
+                }
+            )
+        )
     font_ref = w._add_object(font)
     for content in pages:
         page = w.add_blank_page(width=200, height=200)

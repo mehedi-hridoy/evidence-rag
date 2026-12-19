@@ -1,6 +1,7 @@
 """Load a golden set from ``golden/<corpus>/v<N>.jsonl`` (PRD EVAL-4)."""
 
 import json
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -28,6 +29,11 @@ class GoldenSet:
         return [q for q in self.questions if assigned[q.id] == split]
 
 
+def _nfc(text: str) -> str:
+    """Parsers store NFC text (it decomposes য়, ড়, ঢ়), so quotes must be NFC to match."""
+    return unicodedata.normalize("NFC", text)
+
+
 def _question(line_no: int, raw: dict[str, Any]) -> Question:
     try:
         for key in ("id", "question", "type"):
@@ -40,6 +46,11 @@ def _question(line_no: int, raw: dict[str, Any]) -> Question:
         edited = raw.get("edited", False)
         if not isinstance(drafted_by, str) or not isinstance(edited, bool):
             raise TypeError("drafted_by must be a string and edited true or false")
+        language = raw.get("language")
+        register = raw.get("register")
+        for key, value in (("language", language), ("register", register)):
+            if value is not None and not isinstance(value, str):
+                raise TypeError(f"{key} must be a string")
         reference = raw.get("reference_answer", "")
         evidence = raw.get("evidence", [])
         if not isinstance(reference, str) or not isinstance(evidence, list):
@@ -51,14 +62,16 @@ def _question(line_no: int, raw: dict[str, Any]) -> Question:
             raise TypeError("each evidence item needs string doc and text")
         return Question(
             id=QuestionId(raw["id"]),
-            text=raw["question"],
+            text=_nfc(raw["question"]),
             type=QuestionType(raw["type"]),
             paraphrased=raw["paraphrased"],
             answerable=raw["answerable"],
             reference_answer=reference,
-            evidence=tuple(EvidenceQuote(doc=e["doc"], text=e["text"]) for e in evidence),
+            evidence=tuple(EvidenceQuote(doc=e["doc"], text=_nfc(e["text"])) for e in evidence),
             drafted_by=drafted_by,
             edited=edited,
+            language=language,
+            register=register,
         )
     except (KeyError, TypeError, ValueError) as exc:
         raise GoldenFormatError(f"line {line_no}: invalid question: {exc!r}") from exc

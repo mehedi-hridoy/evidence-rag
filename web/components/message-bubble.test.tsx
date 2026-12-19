@@ -172,3 +172,18 @@ describe("Regenerate button", () => {
     expect((screen.getByRole("button", { name: "Next answer" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
+
+describe("lang attribute", () => {
+  it("tags a Bangla message and leaves English untagged", () => {
+    render(
+      <Thread
+        messages={[msg("b1", 2, "আমি তোমাকে ভালোবাসি।"), msg("e1", 3, "plain english")]}
+        active={null}
+        onOpenSource={() => {}}
+      />,
+    );
+    const [bn, en] = screen.getAllByTestId("message-assistant");
+    expect(bn.getAttribute("lang")).toBe("bn");
+    expect(en.hasAttribute("lang")).toBe(false);
+  });
+});

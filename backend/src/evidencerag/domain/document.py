@@ -66,6 +66,10 @@ class ParseRejected(ValueError):
     """Bad input whose message is safe to show the client (no internals)."""
 
 
+class LegacyBangla(ParseRejected):
+    """The Bangla text is in a legacy ASCII-mapped encoding (Bijoy/SutonnyMJ), not Unicode."""
+
+
 Parser = Callable[[bytes], ParsedDocument]
 
 
