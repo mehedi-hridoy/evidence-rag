@@ -170,6 +170,25 @@ async def put_metric_value(
     return cur.rowcount == 1
 
 
+async def has_metric_value(
+    conn: Conn, *, trace_id: UUID, metric: str, metric_version: int, params: dict[str, Any]
+) -> bool:
+    """Whether the metric row exists (a NULL value counts: it records "not applicable")."""
+    cur = await conn.execute(
+        "SELECT 1 FROM metric_values WHERE trace_id = %s AND metric = %s"
+        " AND metric_version = %s AND params_hash = %s",
+        (trace_id, metric, metric_version, sha256_hex(canonical_json(params))),
+    )
+    return await cur.fetchone() is not None
+
+
+async def get_trace_stages(conn: Conn, trace_id: UUID) -> dict[str, Any] | None:
+    """The raw ``stages`` JSON of a trace, for readers that need fields newer than ``Trace``."""
+    cur = await conn.execute("SELECT stages FROM traces WHERE id = %s", (trace_id,))
+    row = await cur.fetchone()
+    return None if row is None else dict(row[0])
+
+
 async def get_metric_values(conn: Conn, trace_id: UUID) -> list[tuple[str, int, str, float | None]]:
     cur = await conn.execute(
         "SELECT metric, metric_version, params_hash, value FROM metric_values"
