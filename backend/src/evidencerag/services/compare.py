@@ -11,14 +11,22 @@ import numpy as np
 
 from evidencerag.adapters.storage import runs_read as read
 from evidencerag.adapters.storage.db import Pool
+from evidencerag.core.evaluation import answer_metrics as am
 from evidencerag.core.evaluation import retrieval_metrics as rm
 from evidencerag.core.evaluation import stats
 from evidencerag.core.evaluation.strata import StratumItem, has_strata, ordered_keys
-from evidencerag.services.errors import NothingToCompare, RunNotFound, RunsNotComparable
+from evidencerag.services.answer_report import ANSWER_METRIC_KEYS
+from evidencerag.services.errors import (
+    InvalidInput,
+    NothingToCompare,
+    RunNotFound,
+    RunsNotComparable,
+)
 from evidencerag.services.run_reports import (
     LANGUAGE_GRID,
     PAIR_GRID,
     REGISTER_GRID,
+    MetricRef,
     language_key,
     metric_ref,
     pair_key,
@@ -40,8 +48,16 @@ def _cell_comparison(
     va: dict[str, float],
     vb: dict[str, float],
     hits: dict[str, tuple[bool, bool]],
+    *,
+    higher: bool = True,
+    mcnemar_metric: str | None = "hit_at_budget",
 ) -> dict[str, Any]:
-    """Paired comparison over the questions ``ids`` (all paired on the main metric)."""
+    """Paired comparison over the questions ``ids`` (all paired on the main metric).
+
+    Same convention as the main comparison: means are raw; the interval, verdict and
+    wins/losses use values negated for lower-is-better metrics, so "B wins" is right.
+    McNemar is reported only when ``mcnemar_metric`` is set (else ``None``).
+    """
     n = len(ids)
     a = [va[q] for q in ids]
     b = [vb[q] for q in ids]
@@ -51,10 +67,20 @@ def _cell_comparison(
     }
     if n < MIN_CELL_N:
         return {"n": n, "status": "skipped", "reason": SKIP_TOO_FEW, **means, "comparison": None}
-    interval = stats.paired_bootstrap(a, b)
-    wins, losses, ties = stats.wins_losses_ties(a, b)
+    sa, sb = (a, b) if higher else ([-x for x in a], [-x for x in b])
+    interval = stats.paired_bootstrap(sa, sb)
+    wins, losses, ties = stats.wins_losses_ties(sa, sb)
     hit_ids = [q for q in ids if q in hits]
-    mc = stats.mcnemar_exact([hits[q][0] for q in hit_ids], [hits[q][1] for q in hit_ids])
+    mcnemar: dict[str, Any] | None = None
+    if mcnemar_metric is not None:
+        mc = stats.mcnemar_exact([hits[q][0] for q in hit_ids], [hits[q][1] for q in hit_ids])
+        mcnemar = {
+            "metric": mcnemar_metric,
+            "n": len(hit_ids),
+            "a_only": mc.a_only,
+            "b_only": mc.b_only,
+            "p_value": mc.p_value,
+        }
     return {
         "n": n,
         "status": "ok",
@@ -73,13 +99,7 @@ def _cell_comparison(
             "wins": wins,
             "losses": losses,
             "ties": ties,
-            "mcnemar": {
-                "metric": "hit_at_budget",
-                "n": len(hit_ids),
-                "a_only": mc.a_only,
-                "b_only": mc.b_only,
-                "p_value": mc.p_value,
-            },
+            "mcnemar": mcnemar,
         },
     }
 
@@ -99,6 +119,9 @@ def build_compare_splits(
     va: dict[str, float],
     vb: dict[str, float],
     hits: dict[str, tuple[bool, bool]],
+    *,
+    higher: bool = True,
+    mcnemar_metric: str | None = "hit_at_budget",
 ) -> dict[str, Any] | None:
     """Per language/register cell, the paired comparison of the questions in the cell.
 
@@ -138,7 +161,17 @@ def build_compare_splits(
             if k is not None:
                 members.setdefault(k, []).append(q)
         return [
-            (k, _cell_comparison(members.get(k, []), va, vb, hits))
+            (
+                k,
+                _cell_comparison(
+                    members.get(k, []),
+                    va,
+                    vb,
+                    hits,
+                    higher=higher,
+                    mcnemar_metric=mcnemar_metric,
+                ),
+            )
             for k in ordered_keys(grid, members)
         ]
 
@@ -181,10 +214,30 @@ async def compare_runs(
                 f"{rb.dataset}/{rb.dataset_version}/{rb.split}"
             )
         ds = {"dataset": ra.dataset, "dataset_version": ra.dataset_version}
-        main = metric_ref(metric, budget=budget, theta=theta, **ds)
-        hit = metric_ref("hit_at_budget", budget=budget, theta=theta, **ds)
+        if metric in am.ANSWER_METRICS:
+            # Answer metrics exist only for answer runs, under their own metric version.
+            if ra.mode != "answer" or rb.mode != "answer":
+                raise RunsNotComparable(
+                    f"{metric} is an answer metric; both runs must be answer runs "
+                    f"(got {ra.mode} and {rb.mode})"
+                )
+            if metric not in am.ANSWER_METRIC_DIRECTION:
+                raise InvalidInput(
+                    f"{metric} has no better/worse direction and cannot be compared; "
+                    f"choose one of {sorted(am.ANSWER_METRIC_DIRECTION)}"
+                )
+            higher = am.ANSWER_METRIC_DIRECTION[metric] == "higher"
+            main = MetricRef(metric, {}, ANSWER_METRIC_KEYS[metric])
+            hit = main  # McNemar on "value > 0", offered only for binary metrics
+            use_mcnemar = metric in am.BINARY_ANSWER_METRICS
+            version = am.ANSWER_METRIC_VERSION
+        else:
+            main = metric_ref(metric, budget=budget, theta=theta, **ds)
+            hit = metric_ref("hit_at_budget", budget=budget, theta=theta, **ds)
+            higher = True
+            use_mcnemar = True
+            version = rm.METRIC_VERSION
         keys = list({main.key, hit.key})
-        version = rm.METRIC_VERSION
         items_a = await read.done_item_values(conn, run_a, keys, metric_version=version)
         items_b = await read.done_item_values(conn, run_b, keys, metric_version=version)
         strata_a = await read.item_strata(conn, run_a)
@@ -198,8 +251,10 @@ async def compare_runs(
     va = [float(items_a[q].values[main.key] or 0.0) for q in paired]
     vb = [float(items_b[q].values[main.key] or 0.0) for q in paired]
 
-    interval = stats.paired_bootstrap(va, vb)
-    wins, losses, ties = stats.wins_losses_ties(va, vb)
+    # The stats assume higher is better: negate lower-is-better metrics so "B wins" is right.
+    sa, sb = (va, vb) if higher else ([-x for x in va], [-x for x in vb])
+    interval = stats.paired_bootstrap(sa, sb)
+    wins, losses, ties = stats.wins_losses_ties(sa, sb)
 
     hit_ids = [
         q
@@ -208,7 +263,7 @@ async def compare_runs(
     ]
     hit_a = [(items_a[q].values[hit.key] or 0.0) > 0 for q in hit_ids]
     hit_b = [(items_b[q].values[hit.key] or 0.0) > 0 for q in hit_ids]
-    mc = stats.mcnemar_exact(hit_a, hit_b)
+    mc = stats.mcnemar_exact(hit_a, hit_b) if use_mcnemar else None
 
     def hit_of(items: dict[str, read.DoneItem], q: str) -> bool | None:
         v = items[q].values[hit.key]
@@ -221,6 +276,8 @@ async def compare_runs(
         dict(zip(paired, va, strict=True)),
         dict(zip(paired, vb, strict=True)),
         dict(zip(hit_ids, zip(hit_a, hit_b, strict=True), strict=True)),
+        higher=higher,
+        mcnemar_metric=hit.name if use_mcnemar else None,
     )
     questions = [
         {
@@ -230,7 +287,7 @@ async def compare_runs(
             or read.UNKNOWN_TYPE,
             "value_a": x,
             "value_b": y,
-            "diff": y - x,
+            "diff": (y - x) if higher else (x - y),
             "hit_a": hit_of(items_a, q),
             "hit_b": hit_of(items_b, q),
             "trace_a": items_a[q].trace_id,
@@ -259,8 +316,11 @@ async def compare_runs(
         "wins": wins,
         "losses": losses,
         "ties": ties,
-        "mcnemar": {
-            "metric": "hit_at_budget",
+        "higher_is_better": higher,
+        "mcnemar": None
+        if mc is None
+        else {
+            "metric": hit.name,
             "n": len(hit_ids),
             "a_only": mc.a_only,
             "b_only": mc.b_only,

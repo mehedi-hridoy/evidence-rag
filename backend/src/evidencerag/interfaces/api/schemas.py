@@ -246,6 +246,7 @@ class RunDetailConfigOut(BaseModel):
 
 class _RunBase(BaseModel):
     id: UUID
+    mode: Literal["retrieval", "answer"]
     status: str
     created_at: datetime
     finished_at: datetime | None
@@ -307,7 +308,54 @@ class RunSplitsOut(BaseModel):
     by_query_language: list[QueryLanguageCellOut]
 
 
+class AbstentionOut(BaseModel):
+    n_unanswerable: int
+    n_answerable: int
+    tp: int
+    fp: int
+    fn: int
+    precision: float | None
+    recall: float | None
+
+
+class MeanOut(BaseModel):
+    mean: float | None
+    n: int
+
+
+class VerdictsOut(BaseModel):
+    n_questions: int
+    claims_total: int
+    supported: int
+    misattributed: int
+    unsupported: int
+    uncited: int
+    micro: dict[str, float | None]
+    macro_supported_share: MeanOut
+
+
+class ParseErrorOut(BaseModel):
+    rate: float | None
+    n: int
+
+
+class CitationsOut(BaseModel):
+    total: int
+    unresolved: int
+
+
+class AnswerReportOut(BaseModel):
+    metric_version: int
+    n_items: int
+    abstention: AbstentionOut
+    verdicts: VerdictsOut
+    verify_parse_error: ParseErrorOut
+    length_count: int
+    citations: CitationsOut
+
+
 class RunDetailOut(_RunBase):
+    answer: AnswerReportOut | None  # only answer runs
     config: RunDetailConfigOut
     environment: dict[str, Any]
     metric_version: int
@@ -432,7 +480,9 @@ class ComparisonOut(BaseModel):
     wins: int
     losses: int
     ties: int
-    mcnemar: McNemarOut
+    higher_is_better: bool  # False: values were negated for the stats; diff and interval are
+    # on the "improvement" scale, so a positive diff always means B is better
+    mcnemar: McNemarOut | None  # only for binary metrics, where "value > 0" is meaningful
     excluded: ExcludedOut
     stats_version: int
     questions: list[ComparedQuestionOut]

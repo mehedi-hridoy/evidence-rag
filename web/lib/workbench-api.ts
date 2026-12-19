@@ -37,11 +37,18 @@ const enc = encodeURIComponent;
 const post = (body?: unknown): RequestInit =>
   body === undefined
     ? { method: "POST" }
-    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    : {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      };
 
-function qs(params: Record<string, string | number | null | undefined>): string {
+function qs(
+  params: Record<string, string | number | null | undefined>,
+): string {
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v != null && v !== "") q.set(k, String(v));
+  for (const [k, v] of Object.entries(params))
+    if (v != null && v !== "") q.set(k, String(v));
   const s = q.toString();
   return s ? `?${s}` : "";
 }
@@ -83,7 +90,11 @@ export interface RunList {
   next_cursor: string | null;
 }
 export interface RunDetail extends RunBase {
-  config: { hash: string; name: string | null; body: Record<string, unknown> | null };
+  config: {
+    hash: string;
+    name: string | null;
+    body: Record<string, unknown> | null;
+  };
   environment: Record<string, unknown>;
   metric_version: number;
   by_type: Array<{ type: string; n_questions: number; metrics: Metric[] }>;
@@ -124,12 +135,25 @@ export interface Comparison {
   mean_a: number;
   mean_b: number;
   mean_diff: number;
-  interval: { low: number; high: number; confidence: number; resamples: number; seed: number };
+  interval: {
+    low: number;
+    high: number;
+    confidence: number;
+    resamples: number;
+    seed: number;
+  };
   verdict: Verdict;
   wins: number;
   losses: number;
   ties: number;
-  mcnemar: { metric: string; n: number; a_only: number; b_only: number; p_value: number };
+  higher_is_better?: boolean;
+  mcnemar: {
+    metric: string;
+    n: number;
+    a_only: number;
+    b_only: number;
+    p_value: number;
+  } | null;
   excluded: { missing_a: number; missing_b: number };
   stats_version: number;
   questions: Array<{
@@ -181,7 +205,11 @@ export interface TraceView {
   }>;
   links: {
     run: { run_id: string; question_id: string } | null;
-    chat: { conversation_id: string; message_id: string; generation_id: string } | null;
+    chat: {
+      conversation_id: string;
+      message_id: string;
+      generation_id: string;
+    } | null;
   };
   draft_id: string | null;
 }
@@ -201,7 +229,12 @@ export const listRuns = (cursor?: string | null, limit = 50) =>
   request<RunList>(`/runs${qs({ cursor, limit })}`);
 export const getRun = (id: string, p: SelectorParams = {}) =>
   request<RunDetail>(`/runs/${enc(id)}${qs({ ...p })}`);
-export const getRunItems = (id: string, p: SelectorParams = {}, cursor?: string | null, limit = 200) =>
+export const getRunItems = (
+  id: string,
+  p: SelectorParams = {},
+  cursor?: string | null,
+  limit = 200,
+) =>
   request<RunItemPage>(`/runs/${enc(id)}/items${qs({ ...p, cursor, limit })}`);
 export const getComparison = (a: string, b: string, p: SelectorParams & { metric?: string } = {}) =>
   request<Comparison>(`/comparisons${qs({ a, b, ...p })}`);

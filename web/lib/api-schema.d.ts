@@ -389,6 +389,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AbstentionOut */
+        AbstentionOut: {
+            /** Fn */
+            fn: number;
+            /** Fp */
+            fp: number;
+            /** N Answerable */
+            n_answerable: number;
+            /** N Unanswerable */
+            n_unanswerable: number;
+            /** Precision */
+            precision: number | null;
+            /** Recall */
+            recall: number | null;
+            /** Tp */
+            tp: number;
+        };
+        /** AnswerReportOut */
+        AnswerReportOut: {
+            abstention: components["schemas"]["AbstentionOut"];
+            citations: components["schemas"]["CitationsOut"];
+            /** Length Count */
+            length_count: number;
+            /** Metric Version */
+            metric_version: number;
+            /** N Items */
+            n_items: number;
+            verdicts: components["schemas"]["VerdictsOut"];
+            verify_parse_error: components["schemas"]["ParseErrorOut"];
+        };
         /** Body_upload_documents_api_v1_collections__collection_id__documents_post */
         Body_upload_documents_api_v1_collections__collection_id__documents_post: {
             /** Files */
@@ -444,6 +474,13 @@ export interface components {
             start_char: number | null;
             /** Verdict */
             verdict: string | null;
+        };
+        /** CitationsOut */
+        CitationsOut: {
+            /** Total */
+            total: number;
+            /** Unresolved */
+            unresolved: number;
         };
         /** CollectionListOut */
         CollectionListOut: {
@@ -547,10 +584,12 @@ export interface components {
             a: components["schemas"]["RunRefOut"];
             b: components["schemas"]["RunRefOut"];
             excluded: components["schemas"]["ExcludedOut"];
+            /** Higher Is Better */
+            higher_is_better: boolean;
             interval: components["schemas"]["IntervalOut"];
             /** Losses */
             losses: number;
-            mcnemar: components["schemas"]["McNemarOut"];
+            mcnemar: components["schemas"]["McNemarOut"] | null;
             /** Mean A */
             mean_a: number;
             /** Mean B */
@@ -820,6 +859,13 @@ export interface components {
             /** P Value */
             p_value: number;
         };
+        /** MeanOut */
+        MeanOut: {
+            /** Mean */
+            mean: number | null;
+            /** N */
+            n: number;
+        };
         /** MessageListOut */
         MessageListOut: {
             /** Items */
@@ -896,6 +942,13 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "skipped";
+        };
+        /** ParseErrorOut */
+        ParseErrorOut: {
+            /** N */
+            n: number;
+            /** Rate */
+            rate: number | null;
         };
         /** PassageOut */
         PassageOut: {
@@ -1038,6 +1091,7 @@ export interface components {
         };
         /** RunDetailOut */
         RunDetailOut: {
+            answer: components["schemas"]["AnswerReportOut"] | null;
             /**
              * Build Id
              * Format: uuid
@@ -1074,6 +1128,11 @@ export interface components {
             metric_version: number;
             /** Metrics */
             metrics: components["schemas"]["MetricOut"][];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "retrieval" | "answer";
             /** Sensitivity */
             sensitivity: components["schemas"]["SensitivityOut"][];
             /** Split */
@@ -1186,6 +1245,11 @@ export interface components {
             id: string;
             /** Metrics */
             metrics: components["schemas"]["MetricOut"][];
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "retrieval" | "answer";
             /** Split */
             split: string;
             /** Status */
@@ -1380,6 +1444,26 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VerdictsOut */
+        VerdictsOut: {
+            /** Claims Total */
+            claims_total: number;
+            macro_supported_share: components["schemas"]["MeanOut"];
+            /** Micro */
+            micro: {
+                [key: string]: number | null;
+            };
+            /** Misattributed */
+            misattributed: number;
+            /** N Questions */
+            n_questions: number;
+            /** Supported */
+            supported: number;
+            /** Uncited */
+            uncited: number;
+            /** Unsupported */
+            unsupported: number;
         };
     };
     responses: never;

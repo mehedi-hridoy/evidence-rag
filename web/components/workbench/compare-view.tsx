@@ -52,17 +52,37 @@ export function CompareView({ data }: { data: Comparison }) {
         <p>
           Wins {data.wins} / losses {data.losses} / ties {data.ties} (B vs A)
         </p>
-        <p>
-          McNemar ({data.mcnemar.metric}, n={data.mcnemar.n}): A only {data.mcnemar.a_only}, B only{" "}
-          {data.mcnemar.b_only}, p = {fmt(data.mcnemar.p_value)}
-        </p>
+        {data.mcnemar ? (
+          <p>
+            McNemar ({data.mcnemar.metric}, n={data.mcnemar.n}): A only{" "}
+            {data.mcnemar.a_only}, B only {data.mcnemar.b_only}, p ={" "}
+            {fmt(data.mcnemar.p_value)}
+          </p>
+        ) : null}
+        {data.higher_is_better === false ? (
+          <p>
+            Lower is better for this metric: differences are shown as
+            improvement (B vs A).
+          </p>
+        ) : null}
       </section>
       <section>
-        <h2 className="mb-1 text-sm font-medium">Questions (regressions first)</h2>
+        <h2 className="mb-1 text-sm font-medium">
+          Questions (regressions first)
+        </h2>
         <table className={TABLE}>
           <thead>
             <tr>
-              {["Question", "Type", "A", "B", "Diff", "Hit A", "Hit B", "Traces"].map((h) => (
+              {[
+                "Question",
+                "Type",
+                "A",
+                "B",
+                "Diff",
+                "Hit A",
+                "Hit B",
+                "Traces",
+              ].map((h) => (
                 <th key={h} className={TH}>
                   {h}
                 </th>
@@ -76,17 +96,31 @@ export function CompareView({ data }: { data: Comparison }) {
                 <td className={TD}>{q.question_type}</td>
                 <td className={TD}>{fmt(q.value_a)}</td>
                 <td className={TD}>{fmt(q.value_b)}</td>
-                <td className={TD}>{q.diff == null ? "-" : `${q.diff > 0 ? "+" : ""}${q.diff.toFixed(3)}`}</td>
-                <td className={TD}>{q.hit_a == null ? "-" : q.hit_a ? "yes" : "no"}</td>
-                <td className={TD}>{q.hit_b == null ? "-" : q.hit_b ? "yes" : "no"}</td>
+                <td className={TD}>
+                  {q.diff == null
+                    ? "-"
+                    : `${q.diff > 0 ? "+" : ""}${q.diff.toFixed(3)}`}
+                </td>
+                <td className={TD}>
+                  {q.hit_a == null ? "-" : q.hit_a ? "yes" : "no"}
+                </td>
+                <td className={TD}>
+                  {q.hit_b == null ? "-" : q.hit_b ? "yes" : "no"}
+                </td>
                 <td className={TD}>
                   {q.trace_a && (
-                    <Link className="underline" href={`/workbench/traces/${q.trace_a}`}>
+                    <Link
+                      className="underline"
+                      href={`/workbench/traces/${q.trace_a}`}
+                    >
                       A
                     </Link>
                   )}{" "}
                   {q.trace_b && (
-                    <Link className="underline" href={`/workbench/traces/${q.trace_b}`}>
+                    <Link
+                      className="underline"
+                      href={`/workbench/traces/${q.trace_b}`}
+                    >
                       B
                     </Link>
                   )}
