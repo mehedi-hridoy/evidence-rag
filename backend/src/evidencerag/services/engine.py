@@ -19,7 +19,7 @@ from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.llm import LLMClient, Message, Usage
 from evidencerag.core.rewrite import build_rewrite_prompt, parse_rewrite
-from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.domain.answer import ABSTAIN_PHRASE, LLM_SEED
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.conversation import Turn
 from evidencerag.domain.index_build import IndexBuild
@@ -163,8 +163,11 @@ async def answer_question(
     build: IndexBuild,
     question: str,
     history: Sequence[Turn],
+    seed: int = LLM_SEED,
 ) -> AsyncGenerator[EngineEvent, None]:
-    """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions."""
+    """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions.
+
+    ``seed`` is sent to the LLM and recorded in the trace; regenerates pass a distinct one."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
     shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
              for t in history]  # fmt: skip
@@ -237,6 +240,7 @@ async def answer_question(
                 output_chars=len(ABSTAIN_PHRASE),
                 first_token_ms=None,
                 total_ms=0.0,
+                seed=seed,
             ),
         )
         return
@@ -250,6 +254,7 @@ async def answer_question(
         config.model,
         temperature=config.temperature,
         max_tokens=config.max_output_tokens,
+        seed=seed,
     )
     try:
         async for delta in stream:
@@ -276,6 +281,7 @@ async def answer_question(
             output_chars=len(text),
             first_token_ms=first_token_ms,
             total_ms=_ms(started),
+            seed=seed,
         ),
     )
 

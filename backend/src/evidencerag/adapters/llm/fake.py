@@ -9,6 +9,7 @@ word by word. With no blocks it emits the abstain phrase. ``fail_after_tokens`` 
 import asyncio
 import re
 from collections.abc import AsyncGenerator
+from typing import Any
 
 from evidencerag.core.llm import Completion, Delta, LLMError, LLMProviderError, Message, Usage
 from evidencerag.core.rewrite import REWRITE_SYSTEM_PROMPT
@@ -67,6 +68,7 @@ class FakeLLMClient:
         temperature: float = 0.0,
         max_tokens: int | None = None,
         seed: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> AsyncGenerator[Delta, None]:
         self.calls += 1
         answer = self._answer if self._answer is not None else _answer_from_prompt(messages)
@@ -90,6 +92,7 @@ class FakeLLMClient:
         temperature: float = 0.0,
         max_tokens: int | None = None,
         seed: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> Completion:
         rewrite = _rewrite_from_prompt(messages)
         if rewrite is not None:  # non-streaming rewrite call (ADR-015)

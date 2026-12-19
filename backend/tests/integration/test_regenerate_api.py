@@ -125,3 +125,31 @@ def test_regenerate_counts_against_the_global_generation_cap(migrated_db_url: st
         r = _regen(client, first["assistant_message_id"])  # slot released: allowed now
         assert r.status_code == 202, r.text
         wait_status(migrated_db_url, r.json()["generation_id"], {"completed"})
+
+
+def test_regenerates_send_distinct_seeds_and_record_them(migrated_db_url: str) -> None:
+    from evidencerag.domain.answer import LLM_SEED
+
+    coll = seed_index(migrated_db_url)
+    with running(migrated_db_url) as srv:
+        client = srv.client()
+        conv = new_conversation(client, coll)
+        first = send(client, conv).json()
+        wait_status(migrated_db_url, first["generation_id"], {"completed"})
+        aid = first["assistant_message_id"]
+        gens = [first["generation_id"]]
+        for _ in range(2):
+            body = _regen(client, aid).json()
+            wait_status(migrated_db_url, body["generation_id"], {"completed"})
+            gens.append(body["generation_id"])
+        assert srv.llm.seeds == [LLM_SEED, LLM_SEED + 1, LLM_SEED + 2]
+        recorded = [
+            scalar(
+                migrated_db_url,
+                "SELECT (t.stages->'generate'->>'seed')::int FROM generations g"
+                " JOIN traces t ON t.id = g.trace_id WHERE g.id = %s",
+                g,
+            )
+            for g in gens
+        ]
+        assert recorded == [LLM_SEED, LLM_SEED + 1, LLM_SEED + 2]

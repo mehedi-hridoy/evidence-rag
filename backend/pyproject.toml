@@ -61,9 +61,10 @@ testpaths = ["tests"]
 markers = [
   "integration: needs a running Postgres",
   "model: loads the real embedding model (skipped by default)",
+  "llm: needs the local Ollama runtime at llm_base_url (skipped by default)",
   "corpus: needs the downloaded corpus under corpus/",
 ]
-addopts = "-m \"not model\""
+addopts = "-m \"not model and not llm\""
 
 [tool.importlinter]
 root_package = "evidencerag"

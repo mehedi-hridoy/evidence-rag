@@ -34,6 +34,7 @@ from evidencerag.core.events import (
 )
 from evidencerag.core.llm import LLMError
 from evidencerag.core.verification import apply_verdicts, build_claims, verdict_json
+from evidencerag.domain.answer import LLM_SEED, attempt_seed
 from evidencerag.domain.conversation import (
     Citation,
     Conversation,
@@ -381,6 +382,9 @@ async def _regenerate_message(
             # last-answer check, so requests that end in 409 or a replay never hold one.
             slot.reserve()
             config = await load_chat_config(conn, conversation.pipeline_config_id)
+            # The conversation row is locked, so the count is race-free: the first answer used
+            # attempt 0, this regenerate gets the next seed (recorded in the trace).
+            seed = attempt_seed(len(await gen_repo.list_for_message(conn, turn.id)))
             generation_id = await gen_repo.insert_streaming(
                 conn,
                 message_id=turn.id,
@@ -411,6 +415,7 @@ async def _regenerate_message(
             build=build,
             config=config,
             question=question,
+            seed=seed,
         ),
     )
     slot.started()
@@ -432,6 +437,7 @@ class _Progress:
     parts: list[str] | None = None
     llm_started: float | None = None
     first_token_ms: float | None = None
+    seed: int = LLM_SEED
 
     @property
     def text(self) -> str:
@@ -482,9 +488,10 @@ async def run_generation(
     build: IndexBuild,
     config: ChatConfig,
     question: str,
+    seed: int = LLM_SEED,
 ) -> None:
     """Drive the engine, stream events, then run T3 exactly once (ADR-0031)."""
-    progress = _Progress(parts=[])
+    progress = _Progress(parts=[], seed=seed)
     live.emit(GenerationStarted(generation_id=str(generation_id), message_id=str(message_id)))
     outcome: _Outcome
     # No deadline during embedding/retrieval (a cold embedder load is not an LLM timeout); it is
@@ -505,6 +512,7 @@ async def run_generation(
                 build=build,
                 question=question,
                 history=history,
+                seed=seed,
             )
             try:
                 async for ev in events:
@@ -705,6 +713,7 @@ async def _terminal_transaction(
                 output_chars=len(text),
                 first_token_ms=progress.first_token_ms,
                 total_ms=(time.perf_counter() - started) * 1000.0,
+                seed=progress.seed,
             )
     verdicts: list[Verdict] | None = None
     verifier_error = False
