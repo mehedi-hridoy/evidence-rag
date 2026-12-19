@@ -21,10 +21,10 @@ def backfill_document_languages(database_url: str, *, batch: int = 50) -> int:
                 ).fetchall()
                 if not rows:
                     return total
-                conn.execute(
+                cur = conn.execute(
                     "UPDATE documents SET language = v.lang"
                     " FROM unnest(%s::uuid[], %s::text[]) v(id, lang)"
                     " WHERE documents.id = v.id AND documents.language IS NULL",
                     ([r[0] for r in rows], [text_language(r[1]) for r in rows]),
                 )
-            total += len(rows)
+            total += cur.rowcount

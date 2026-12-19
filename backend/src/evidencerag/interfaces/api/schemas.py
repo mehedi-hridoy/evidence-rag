@@ -288,7 +288,8 @@ class PairCellOut(BaseModel):
 
 
 class RegisterCellOut(BaseModel):
-    register: str
+    # "register" shadows a BaseModel attribute, so the field is renamed and aliased.
+    register_: str = Field(alias="register")
     n_questions: int
     metrics: list[MetricOut]
 

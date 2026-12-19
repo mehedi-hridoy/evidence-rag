@@ -52,7 +52,8 @@ def stratify(
         k = key(item)
         if k is not None:
             buckets[k].append(item)
-    extra = sorted(k for k in buckets if k not in set(grid))
+    in_grid = set(grid)
+    extra = sorted(k for k in buckets if k not in in_grid)
     cells = []
     for k in [*grid, *extra]:
         members = buckets.get(k, [])

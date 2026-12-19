@@ -275,3 +275,8 @@ def test_ingest_writes_language_and_list_returns_it(client: TestClient) -> None:
         "bn.md": "bn",
         "mixed.md": "en",  # 11 Bangla letters among ~60 Latin: under 30%
     }
+
+
+def test_register_key_is_not_renamed_in_json_or_openapi(client: TestClient) -> None:
+    schema = client.get("/openapi.json").json()["components"]["schemas"]["RegisterCellOut"]
+    assert set(schema["properties"]) == {"register", "n_questions", "metrics"}
