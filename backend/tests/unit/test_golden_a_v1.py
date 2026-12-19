@@ -32,6 +32,13 @@ def test_v1_meets_the_evaluation_strata() -> None:
     assert all(not q.evidence for q in qs if not q.answerable)
 
 
+def test_v1_hash_is_pinned() -> None:
+    # Any edit is a new version (EVAL-4): bump v2 instead of changing this.
+    assert load_golden(V1).sha256 == (
+        "d31713637a64b386ef32716583bce1142ceaa276e5033587b73ef6262a5bc77a"
+    )
+
+
 def test_v1_provenance_is_honestly_agent() -> None:
     assert {q.drafted_by for q in load_golden(V1).questions} == {"agent"}
 
@@ -43,7 +50,7 @@ def test_v1_split_is_exact_per_type_and_order_independent() -> None:
     dev = Counter(q.type for q in qs if a[q.id] == Split.DEV)
     assert dev == {
         QuestionType.DIRECT: 17,
-        QuestionType.MULTI_PASSAGE: 6,
+        QuestionType.MULTI_PASSAGE: 5,
         QuestionType.CONDITION: 7,
         QuestionType.UNANSWERABLE: 6,
     }

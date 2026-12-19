@@ -1,6 +1,6 @@
 # Golden set A v1 (`v1.jsonl`)
 
-Frozen 2026-12-19. 60 questions over corpus A (FastAPI docs `0.165.0`, commit `05e6df7e906c3decba377c37548019973f40bf15`, `docs/corpus/fastapi.md`). Any edit means a new version (EVAL-4).
+Frozen 2026-12-19, refrozen after PR review (sha256 `d31713637a64b386ef32716583bce1142ceaa276e5033587b73ef6262a5bc77a`, pinned by a test). 60 questions over corpus A (FastAPI docs `0.165.0`, commit `05e6df7e906c3decba377c37548019973f40bf15`, `docs/corpus/fastapi.md`). Any edit means a new version (EVAL-4).
 
 ## Provenance (read this first)
 
@@ -25,13 +25,13 @@ Limits this puts on the set (ADR-0023 "Core risk" applies in full):
 
 | Type | Total | dev | test | paraphrased |
 |---|---|---|---|---|
-| direct | 28 | 17 | 11 | 9 |
-| multi_passage | 10 | 6 | 4 | 4 |
+| direct | 29 | 17 | 12 | 9 |
+| multi_passage | 9 | 5 | 4 | 4 |
 | condition | 12 | 7 | 5 | 7 |
 | unanswerable | 10 | 6 | 4 | 0 |
-| **all** | **60** | **36** | **24** | **20** |
+| **all** | **60** | **35** | **25** | **20** |
 
-Unanswerable is 16.7% (at least 15% required), paraphrased 33% (at least 20% required). Split per ADR-0024 (`assign_splits`): exact 60/40 within each type, identical when the question order is reversed (checked). Answerable questions by section: tutorial 20, advanced 13, how-to 6, root 6, deployment 4, reference 1. The stub sections (about, learn, resources) have no question: they hold almost no facts.
+Unanswerable is 16.7% (at least 15% required), paraphrased 33% (at least 20% required). Split per ADR-0024 (`assign_splits`): exact 60/40 within each type, identical when the question order is reversed (checked). fa-005 was retyped from multi_passage to direct on review, because its second quote alone answers it. Multi-passage weakness: 8 of the 9 multi_passage items take both quotes from one document, 5 of them within 130 characters of each other (fa-014, 028, 034, 045, 050), and only fa-086 spans two documents, so the stratum barely tests retrieval across documents. Answerable questions by section: tutorial 20, advanced 13, how-to 6, root 6, deployment 4, reference 1. The stub sections (about, learn, resources) have no question: they hold almost no facts.
 
 ## Unanswerable method
 
@@ -39,12 +39,12 @@ Ten questions a FastAPI user could plausibly ask whose answer is not in the pinn
 
 | id | Topic | Terms searched |
 |---|---|---|
-| ua-001 | gRPC service | `grpc` (0), `protobuf` (1, only the OTLP telemetry endpoint) |
-| ua-002 | SAML single sign-on | `saml` (0) |
-| ua-003 | HTTP/3 and QUIC | `http/3` (0), `http3` (0), `\bquic\b` (0) |
+| ua-001 | gRPC service | `grpc` (0), `protobuf` (1, only the OTLP telemetry endpoint). Near-miss: OTLP in `advanced/opentelemetry.md` |
+| ua-002 | SAML single sign-on | `saml` (0). Near-miss: OpenID Connect, OAuth2 (`tutorial/security/index.md`) |
+| ua-003 | HTTP/3 and QUIC | `http/3` (0), `http3` (0), `\bquic\b` (0). Near-miss: Hypercorn HTTP/2 and Trio (`deployment/manually.md`) |
 | ua-004 | multi-tenancy, schema per customer | `tenan` (0) |
-| ua-005 | circuit breaker or retries on downstream calls | `circuit.breaker` (0), `tenacity` (0) |
-| ua-006 | Memcached response caching | `memcache` (0) |
+| ua-005 | circuit breaker or retries on downstream calls | `circuit.breaker` (0), `tenacity` (0). Near-miss: the SSE `retry` field (`tutorial/server-sent-events.md`), a client reconnect interval, not downstream retries |
+| ua-006 | Memcached response caching | `memcache` (0). Near-miss: CORS preflight cache and dependency `use_cache` |
 | ua-007 | load testing with Locust | `locust` (0), `load.test` (0) |
 | ua-008 | Elasticsearch indexing and search | `elasticsearch` (0), `opensearch` (0) |
 | ua-009 | fastapi-users registration | `fastapi-users` (0) |
@@ -55,7 +55,8 @@ Topics that looked unanswerable but were not used because the corpus does mentio
 ## Validation done
 
 - `curate.py freeze` parsed the sheet and loaded every record with the project loader.
-- Every evidence quote (62 quotes on 50 answerable questions) is verbatim in its corpus file, and resolves to exactly one span in the output of the markdown parser through `core.evaluation.resolve.resolve` (no `EvidenceNotFound`, no `AmbiguousEvidence`).
+- Reference answers were checked against their quotes on review: where an answer said more than its quote, the quote was extended verbatim (fa-002, 012, 028, 030, 042, 052, 055, 065, 068; `drafting/candidates.jsonl` evidence updated) or the answer trimmed (fa-072).
+- Every evidence quote (68 quotes on 50 answerable questions) is verbatim in its corpus file, and resolves to exactly one span in the output of the markdown parser through `core.evaluation.resolve.resolve` (no `EvidenceNotFound`, no `AmbiguousEvidence`).
 - `tests/unit/test_golden_drafting_candidates.py` confirms the candidate quotes are verbatim; the golden loader tests pass.
 
 ## Rejected candidates (40 of 90)

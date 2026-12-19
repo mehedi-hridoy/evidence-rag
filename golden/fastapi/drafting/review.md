@@ -16,7 +16,7 @@ question that is still identical to the draft.
 
 ## fa-002 · tutorial · direct · paraphrased
 Q: My endpoint takes an integer id and I called it with 4.2. What comes back?
-A: The same validation error as for a non-integer such as foo.
+A: The same validation error as for a non-integer such as foo (Input should be a valid integer).
 decision: keep
 
 ## fa-006 · tutorial · direct · paraphrased
@@ -26,7 +26,7 @@ decision: keep
 
 ## fa-012 · tutorial · direct · paraphrased
 Q: If I add the CORS middleware without any arguments, can a browser app on another domain call my API?
-A: No, its defaults are restrictive; origins, methods or headers must be enabled explicitly.
+A: No, its defaults are restrictive; origins, methods or headers must be explicitly enabled.
 decision: keep
 
 ## fa-014 · tutorial · multi_passage · paraphrased
@@ -46,12 +46,12 @@ decision: keep
 
 ## fa-028 · tutorial · multi_passage · paraphrased
 Q: With a dependency that uses yield, does its cleanup code run before or after my middleware, and what about background tasks?
-A: Both run after the middleware.
+A: Both run after the middleware: the exit code of yield dependencies and any background tasks.
 decision: keep
 
 ## fa-030 · tutorial · condition · paraphrased
 Q: Can I send a JSON body with a GET request?
-A: Yes, only for extreme use cases; behaviour is undefined by the specs and Swagger UI will not document it.
+A: Yes, only for very complex or extreme use cases; behaviour is undefined by the specs, and Swagger UI will not show the body documentation.
 decision: keep
 
 ## fa-034 · tutorial · multi_passage · paraphrased
@@ -66,7 +66,7 @@ decision: keep
 
 ## fa-042 · advanced · condition · paraphrased
 Q: My app sits behind a proxy and the server ignores the X-Forwarded-* headers. How do I make it honour them?
-A: No, it does not trust them by default; pass trusted IPs with --forwarded-allow-ips.
+A: Start FastAPI CLI with --forwarded-allow-ips and pass the IP addresses that should be trusted; by default the server does not interpret those headers.
 decision: keep
 
 ## fa-047 · advanced · direct · paraphrased
@@ -76,7 +76,7 @@ decision: keep
 
 ## fa-052 · advanced · condition · paraphrased
 Q: If I return a response with an unusual status code directly, will it appear in the generated API docs?
-A: No, FastAPI cannot know beforehand; document them with additional responses.
+A: No, FastAPI cannot know beforehand what you will return; document them with Additional Responses.
 decision: keep
 
 ## fa-053 · advanced · direct · paraphrased
@@ -96,7 +96,7 @@ decision: drop
 
 ## fa-065 · how-to · condition · paraphrased
 Q: Is turning off /docs and /redoc in production enough to protect my API?
-A: No, the path operations remain available; it only adds obscurity.
+A: No, the path operations remain available and a flaw in your code still exists; hiding the docs is only security through obscurity.
 decision: keep
 
 ## fa-067 · how-to · condition · paraphrased
@@ -468,7 +468,7 @@ decision: drop
 
 ## fa-072 · reference · direct
 Q: What does the fastapi.status module contain?
-A: Named constants for integer HTTP and WebSocket status codes.
+A: A group of named constants with integer status codes.
 > (reference/status.md) It contains a group of named constants (variables) with integer status codes.
 decision: keep
 
