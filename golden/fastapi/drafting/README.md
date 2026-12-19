@@ -1,6 +1,6 @@
 # Corpus A golden candidates (agent-drafted, ADR-0023)
 
-Status: **candidates only**, not the golden set. The frozen set (`golden/fastapi/v1.jsonl`) is issue #18 and belongs to the user.
+Status: raw candidates. The frozen set is `golden/fastapi/v1.jsonl`, curated by an agent under the user's 2026-12-19 delegation; see `golden/fastapi/README.md` for provenance, counts and rejected items. The "for the user" steps below were done by the agent, and `review.md` is the filled sheet.
 
 | Field | Value |
 |---|---|

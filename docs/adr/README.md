@@ -10,7 +10,7 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0020: Database IDs, Timestamps, and Duplicate Detection](0020-ids-timestamps-and-duplicates.md)
 - [ADR-0021: Work Tracking with GitHub Issues and Projects](0021-work-tracking-with-github-issues.md)
 - [ADR-0022: Branching and Promotion with dev, qa and main](0022-branching-and-promotion.md)
-- [ADR-0023: Agent-Drafted, User-Curated Golden Questions](0023-golden-set-drafting.md)
+- [ADR-0023: Agent-Drafted, User-Curated Golden Questions](0023-golden-set-drafting.md) (superseded in part by ADR-0043)
 - [ADR-0024: Stratified Dev/Test Split by Hash Rank on Question ID](0024-stratified-dev-test-split.md)
 - [ADR-0025: Duplicate Uploads Are Idempotent; Request Validation Returns 422](0025-duplicate-uploads-are-idempotent.md)
 - [ADR-0026: Pinned Embedding Model, Chunk Tokenizer and CPU Determinism](0026-embedding-model-pin.md)
@@ -30,3 +30,4 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0040: Answer-Level Evaluation Runs](0040-answer-level-evaluation-runs.md)
 - [ADR-0041: Local LLM Runtime and Pinned Models](0041-local-llm-runtime-and-pinned-models.md)
 - [ADR-0042: Bake-off Outcome: Generator, Abstain Prompt, LLM Memory and Regenerate Seed](0042-bakeoff-outcome-generator-prompt-and-llm-memory.md)
+- [ADR-0043: Golden Sets Are Agent-Curated Under User Delegation](0043-agent-curated-golden-sets.md)
