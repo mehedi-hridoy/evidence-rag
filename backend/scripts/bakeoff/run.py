@@ -22,13 +22,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from _compat import (
-    PROMPT_SOURCE,
-    apply_prompt_variant,
-    fix_system_prompt,
-    is_abstention,
-    text_language,
-)
+from _compat import apply_prompt_variant, is_abstention, text_language
 
 from evidencerag.adapters.llm.openai_compat import DEFAULT_TIMEOUT, OpenAICompatClient
 from evidencerag.core.context import render_prompt
@@ -62,9 +56,7 @@ def build_messages(item: dict[str, Any]) -> tuple[Message, ...]:
         )
         for i, c in enumerate(item["contexts"], 1)
     ]
-    return apply_prompt_variant(
-        fix_system_prompt(render_prompt([], chunks, item["question"])), PROMPT_VARIANT
-    )
+    return apply_prompt_variant(render_prompt([], chunks, item["question"]), PROMPT_VARIANT)
 
 
 def citation_info(answer: str, n_contexts: int) -> tuple[bool, bool]:
@@ -111,12 +103,15 @@ async def generate_native(
             if obj.get("done"):
                 final = obj
     total = time.perf_counter() - started
+    # A stream that ends without Ollama's final `done` message is cut off: not an answer.
+    error = None if final else "truncated_stream"
 
     def ns(key: str) -> float:
         return float(final.get(key) or 0) / 1e9
 
     pe, ev = ns("prompt_eval_duration"), ns("eval_duration")
     return {
+        "error": error,
         "text": "".join(parts),
         "thinking_seen": thinking,
         "finish_reason": final.get("done_reason"),
@@ -154,6 +149,7 @@ async def generate_adapter(
     ctok = usage.completion_tokens if usage else None
     decode_s = total - (first - started) if first else None
     return {
+        "error": None if finish else "truncated_stream",
         "text": "".join(parts),
         "thinking_seen": False,
         "finish_reason": finish,
@@ -183,7 +179,8 @@ def score(item: dict[str, Any], gen: dict[str, Any]) -> dict[str, Any]:
 def done_ids(path: Path) -> set[str]:
     if not path.exists():
         return set()
-    return {json.loads(ln)["id"] for ln in path.read_text("utf-8").splitlines() if ln.strip()}
+    rows = (json.loads(ln) for ln in path.read_text("utf-8").splitlines() if ln.strip())
+    return {r["id"] for r in rows if not r.get("error")}  # errored rows are rerun
 
 
 async def main_async(args: argparse.Namespace) -> int:
@@ -227,7 +224,6 @@ async def main_async(args: argparse.Namespace) -> int:
                 "id": item["id"],
                 "model": args.model,
                 "path": args.path,
-                "prompt_source": PROMPT_SOURCE,
                 "prompt_variant": PROMPT_VARIANT,
                 "lang": item["lang"],
                 "register": item["register"],
@@ -252,7 +248,7 @@ async def main_async(args: argparse.Namespace) -> int:
             with out.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
             print(
-                f"[{n}/{len(todo)}] {item['id']} total={gen['total_s']}s ttft={gen['first_token_s']}s "
+                f"[{n}/{len(todo)}] {item['id']} total={gen['total_s']}s ttft={gen['first_token_s']}s "  # noqa: E501
                 f"decode={gen['decode_tok_s']} tok/s abstained={row['abstained']}",
                 flush=True,
             )

@@ -13,15 +13,18 @@ requirements (English + Bangla, cross-language, dialect input, exact abstain phr
   dialect items still need native-speaker review.
 - Harness: `backend/scripts/bakeoff/` (README there has the commands). Raw rows are git-ignored.
 
+Errored rows (stream cut off before Ollama's final message) are excluded from every figure. Gemma
+bn-07 was truncated in both runs, so Gemma figures cover 39 items.
+
 ## Result 1: current chat prompt (`core/context.py` on dev after #150)
 
 | | Qwen3.5 2B | Qwen3.5 4B | Gemma 4 E4B | Qwen3.5 9B |
 |---|---|---|---|---|
-| total s, median / p90 | 5.7 / 8.4 | 13.3 / 17.3 | 8.2 / 16.8 | 28.6 / 30.1 (2 items) |
+| total s, median / p90 | 5.7 / 8.4 | 13.3 / 17.3 | 8.2 / 16.8 | 27.1 / 30.1 (3 items) |
 | abstention recall | 38% (3/8) | 62% (5/8) | 100% (8/8) | - |
 | abstention precision | 100% | 100% | 80% (8/10) | - |
-| language match | 95% | 100% | 82% | - |
-| citation on answers | 100% | 100% | 93% | - |
+| language match | 95% | 100% | 82% (32/39) | 100% (3/3) |
+| citation on answers | 100% | 100% | 97% (28/29) | 100% (3/3) |
 
 The 4B "misses" were all prompt-caused. The model abstained but added an explanation
 sentence, and twice used the Bangla phrase for an English question. The prompt names both
@@ -38,11 +41,11 @@ The run used `BAKEOFF_PROMPT=single-phrase`.
 | prompt tok/s, median | 146 | 60 | 56 |
 | decode tok/s, median | 14.5 | 7.0 | 5.9 |
 | first token s, median / p90 | 2.5 / 4.0 | 6.2 / 9.7 | 4.8 / 7.0 |
-| total s, median / p90 | 5.2 / 7.3 | 11.7 / 13.9 | 7.9 / 13.6 |
+| total s, median / p90 | 5.2 / 7.3 | 11.7 / 13.9 | 7.9 / 13.7 |
 | abstention recall | 88% (7/8) | **100% (8/8)** | 100% (8/8) |
 | abstention precision | 88% (7/8) | **100% (8/8)** | 80% (8/10) |
-| language match | 100% | **100%** | 95% |
-| citation on answers (valid markers) | 100% | **100%** | 97% |
+| language match | 100% | **100%** | 95% (37/39) |
+| citation on answers (valid markers) | 100% | **100%** | 100% (29/29) |
 | correct, manual (answerable) | ungraded | **94% (30/32)** | ungraded |
 
 Failures:
@@ -50,8 +53,12 @@ Failures:
 - **2B:** answered unanswerable en-15 with an invented fact (cited), and abstained on
   answerable dialect item bn-12.
 - **Gemma:**
-  - answered English questions en-19 and en-20 in Bangla;
-  - abstained on answerable en-11 and bn-19.
+  - answered English questions en-19 and en-20 in Bangla. Both are cross-language items
+    (English question over Bangla context);
+  - abstained on answerable en-11 and bn-19 (bn-19 is also cross-language);
+  - so it got 3 of the 4 cross-language items wrong, which is its failure mode: it follows
+    the context language, not the question language;
+  - bn-07 was cut off (truncated stream) and is excluded.
 - **4B:**
   - wrong on en-11 (says "yes", then contradicts itself);
   - muddled on bn-20 (route ordering);
@@ -75,11 +82,23 @@ Setting `LLAMA_ARG_CACHE_RAM=512` on the Ollama container caps it; the log then 
 ## Recommendation
 
 1. Generator: **Qwen3.5 4B Q4_K_M** (pin unchanged). It is the only model with 100% language
-   match, 100% abstention precision and recall, and no false abstentions. Its cost is about
-   12 s per answer on this CPU.
+   match, 100% abstention precision and recall, and no false abstentions. Its cost on this CPU is
+   about 12 s per answer on short prompts (median about 363 prompt tokens, about 26 answer
+   tokens), and about 27-30 s to the first token on real chat prompts of about 2.5k tokens
+   (earlier measurement). Both figures matter for the chat budget.
 2. Change the chat prompt to name a single abstain phrase, picked by `text_language(question)`.
 3. Compose: add `LLAMA_ARG_CACHE_RAM=512` and set `OLLAMA_MAX_LOADED_MODELS=1`, or document the
    RAM a second resident model needs.
 4. Not measured here: Gemma as the LLM verifier/judge (JSON validity, ADR-0040). PR #153 merged
-   after this run; measure it with the verifier prompt before choosing the judge.
+   after the harness was built; measure it with the verifier prompt before choosing the judge.
 5. Before Phase 9, have a native speaker review the dialect items.
+
+## Limits
+
+- Only 8 unanswerable items (4 per language): abstention rates move 12.5 points per item.
+- The single-phrase prompt was designed and scored on the same 40 questions. There is no
+  held-out set, so its gain is optimistic.
+- The Bangla passages are synthetic (written for this test), not real documents.
+- The dialect and colloquial items were LLM-written and need native-speaker review.
+- One machine (4 cores, 5.6 GB VM), one seed; speed and the 9B memory failure do not transfer.
+- Manual correctness grading exists for the 4B only.

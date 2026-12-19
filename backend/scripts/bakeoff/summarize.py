@@ -43,6 +43,14 @@ def load_grades(path: Path) -> dict[tuple[str, str], int]:
         }
 
 
+def is_error(r: dict[str, Any]) -> bool:
+    """Errored rows are excluded from every metric. Older native rows lack an ``error`` field:
+    a native row with no finish reason never saw Ollama's final message (truncated stream)."""
+    if r.get("error"):
+        return True
+    return r.get("path") == "native" and r.get("finish_reason") is None
+
+
 def metrics(rows: list[dict[str, Any]], grades: dict[tuple[str, str], int]) -> dict[str, str]:
     abst = [r for r in rows if r["abstained"]]
     unans = [r for r in rows if not r["answerable"]]
@@ -71,10 +79,19 @@ def main() -> int:
     grades = load_grades(args.out / "grades.csv")
     by_model: dict[str, list[dict[str, Any]]] = {}
     for p in files:
-        by_model[p.stem] = [json.loads(ln) for ln in p.read_text("utf-8").splitlines() if ln]
+        latest: dict[str, dict[str, Any]] = {}  # a rerun appends; the last row per id wins
+        for ln in p.read_text("utf-8").splitlines():
+            if ln:
+                r = json.loads(ln)
+                latest[r["id"]] = r
+        by_model[p.stem] = list(latest.values())
+    errors = {m: [r["id"] for r in rows if is_error(r)] for m, rows in by_model.items()}
+    all_rows = by_model
+    by_model = {m: [r for r in rows if not is_error(r)] for m, rows in all_rows.items()}
     lines = ["# Bake-off summary (#137)", ""]
     for model, rows in by_model.items():
         lines += [f"## {model}", "", "| metric | value |", "|---|---|"]
+        lines.append(f"| errors (excluded) | {len(errors[model])} {errors[model] or ''} |")
         lines += [f"| {k} | {v} |" for k, v in metrics(rows, grades).items()]
         lines += [
             "",
@@ -105,6 +122,9 @@ def main() -> int:
         lines += ["|---|" + "---|" * len(by_model)]
         table = {m: metrics(rows, grades) for m, rows in by_model.items()}
         lines += [f"| {k} | " + " | ".join(table[m][k] for m in by_model) + " |" for k in keys]
+        lines.append(
+            "| errors (excluded) | " + " | ".join(str(len(errors[m])) for m in by_model) + " |"
+        )
         lines.append("")
     (args.out / "summary.md").write_text("\n".join(lines), "utf-8")
     with (args.out / "grading-sheet.csv").open("w", encoding="utf-8", newline="") as f:

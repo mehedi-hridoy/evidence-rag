@@ -188,7 +188,7 @@ BN_OVER_EN: list[tuple[str, str, str, str]] = [
     (
         "bn-19",
         "fa-001",
-        "item_id যদি int হিসেবে ঘোষণা করা হয় এবং অনুরোধ /items/3 হয়, তাহলে ফাংশনের ভেতরে item_id-র পাইথন টাইপ কী?",
+        "item_id যদি int হিসেবে ঘোষণা করা হয় এবং অনুরোধ /items/3 হয়, তাহলে ফাংশনের ভেতরে item_id-র পাইথন টাইপ কী?",  # noqa: E501
         'পাইথন int (3), স্ট্রিং "3" নয়।',
     ),
     (
@@ -254,7 +254,7 @@ def build() -> list[dict[str, Any]]:
                     "question": c["question"],
                     "contexts": ctx(texts, rng),
                     "expected": c["reference_answer"] if answerable else ABSTAIN["en"],
-                    "source": f"golden/fastapi/drafting/candidates.jsonl:{c['id']} (FastAPI docs, MIT)",
+                    "source": f"golden/fastapi/drafting/candidates.jsonl:{c['id']} (FastAPI docs, MIT)",  # noqa: E501
                 }
             )
     keys = sorted(PASSAGES)
