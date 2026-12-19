@@ -13,8 +13,13 @@ from evidencerag.adapters.corpus.fastapi_docs import (
 )
 from evidencerag.adapters.embedders.cache import CachedEmbedder
 from evidencerag.adapters.embedders.factory import make_embedder_pair
+from evidencerag.adapters.golden import GoldenFormatError, load_golden
 from evidencerag.adapters.storage import collections as collections_repo
-from evidencerag.adapters.storage.backfills import backfill_document_languages
+from evidencerag.adapters.storage.backfills import (
+    backfill_document_languages,
+    recompute_document_languages,
+    recompute_run_item_languages,
+)
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
 from evidencerag.adapters.storage.migrate import run_migrations
@@ -49,6 +54,43 @@ def migrate() -> None:
     for result in run_migrations(url):
         typer.echo(f"{result.status:>8}  {result.version:04d}_{result.name}")
     typer.echo(f"backfill  documents.language: {backfill_document_languages(url)}")
+
+
+@app.command("backfill-language")
+def backfill_language(
+    recompute: Annotated[
+        bool, typer.Option("--recompute", help="Recompute ALL rows, not only NULL ones.")
+    ] = False,
+    golden: Annotated[
+        list[Path] | None,
+        typer.Option("--golden", help="Golden file(s) used to recompute run_items strata."),
+    ] = None,
+) -> None:
+    """Recompute stored language labels after the ``text_language`` rule changes (#161).
+
+    Without ``--recompute`` this only fills NULL document languages (what ``migrate`` does).
+    ``--recompute`` relabels every document, and with ``--golden`` every run item of a run
+    whose dataset and version match a given file. Idempotent; a second run changes 0 rows.
+    """
+    url = Settings().database_url
+    if not recompute:
+        typer.echo(f"documents.language: filled {backfill_document_languages(url)}")
+        return
+    scanned, changed = recompute_document_languages(url)
+    typer.echo(f"documents.language: scanned {scanned}, changed {changed}")
+    sets = {}
+    for path in golden or []:
+        try:
+            g = load_golden(path)
+        except GoldenFormatError as exc:
+            typer.echo(f"error: golden file {path}: {exc}", err=True)
+            raise typer.Exit(1) from exc
+        sets[(g.dataset, g.version)] = g.questions
+    if sets:
+        scanned, changed = recompute_run_item_languages(url, sets)
+        typer.echo(f"run_items language fields: scanned {scanned}, changed {changed}")
+    else:
+        typer.echo("run_items language fields: skipped (pass --golden to recompute them)")
 
 
 INGEST_BATCH = 50
