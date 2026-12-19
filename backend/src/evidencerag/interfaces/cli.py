@@ -14,6 +14,7 @@ from evidencerag.adapters.corpus.fastapi_docs import (
 from evidencerag.adapters.embedders.cache import CachedEmbedder
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.storage import collections as collections_repo
+from evidencerag.adapters.storage.backfills import backfill_document_languages
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
 from evidencerag.adapters.storage.migrate import run_migrations
@@ -42,8 +43,10 @@ def main() -> None:
 @app.command()
 def migrate() -> None:
     """Apply pending SQL migrations."""
-    for result in run_migrations(Settings().database_url):
+    url = Settings().database_url
+    for result in run_migrations(url):
         typer.echo(f"{result.status:>8}  {result.version:04d}_{result.name}")
+    typer.echo(f"backfill  documents.language: {backfill_document_languages(url)}")
 
 
 INGEST_BATCH = 50

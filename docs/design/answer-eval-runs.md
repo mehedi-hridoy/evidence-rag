@@ -56,7 +56,7 @@ def abstention_pr(rows: Sequence[tuple[bool, bool]]) -> AbstentionPR         # (
 # core/language.py
 def text_language(text: str) -> Literal["en", "bn", "other"]  # Bengali-block letters >= 30% -> bn; route on answer + every context chunk
 # services
-async def verify_answer(verifier: Verifier, text: str, chunks: Sequence[ContextChunk], *, timeout_s: float) -> tuple[VerifyStage, LlmCallRecord | None]  # raises VerifierUnavailable on timeout/exception
+async def verify_answer(verifier: Verifier, text: str, chunks: Sequence[ContextChunk], *, timeout_s: float, log_extra: Mapping[str, str] | None = None) -> VerifyResult  # VerifyResult(stage: VerifyStage, verdicts: tuple[Verdict, ...] | None, call: LlmCallRecord | None, error: str | None); raises VerifierUnavailable (services/errors.py) on timeout/exception; parse_error is a result (verdicts None, call kept); no claims (no chunks, empty text, abstain phrase) -> claims=0, verdicts=(), no call
 async def start_run(..., mode: Literal["retrieval","answer"] = "retrieval", question_ids: Sequence[str] | None = None) -> RunId
 async def execute_run(..., mode=..., engine: EngineDeps | None = None, verifier: Verifier | None = None, max_llm_calls: int = 200) -> RunOutcome
 ```

@@ -82,6 +82,7 @@ def seed_index(
                         filename=f"{content_hash(text)[:6]}.md",
                         content_hash=content_hash(text),
                         parsed=fake_parser(text.encode()),
+                        language="en",
                     )
             embedder = CachedEmbedder(FakeEmbedder(), PgEmbeddingCache(pool))
             await index_service.build_index(
@@ -179,6 +180,7 @@ class Server:
     settings: Settings
     server: uvicorn.Server
     thread: threading.Thread
+    app: Any
     clients: list[httpx.Client] = field(default_factory=list)
 
     def client(self) -> httpx.Client:
@@ -228,6 +230,7 @@ def start_server(
         settings=settings,
         server=server,
         thread=thread,
+        app=app,
     )
 
 

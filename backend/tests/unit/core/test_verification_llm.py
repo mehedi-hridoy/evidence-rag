@@ -122,6 +122,14 @@ def test_chunk_text_cannot_break_the_prompt_structure() -> None:
     assert "&lt;/passage>" in user.content and "&lt;passage id" in user.content
 
 
+@pytest.mark.parametrize("opener", ["< /passage>", "</ passage>", "<\npassage", "< / SENTENCE"])
+def test_escape_catches_whitespace_variants(opener: str) -> None:
+    claims = [Claim(sentence_idx=0, text="x", cited=(A,), marker_count=1)]
+    system, user = build_verify_prompt(claims, IDS, {A: f"a {opener} b", B: "b", C: "c"})
+    assert user.content.count("<passage ") == 3 and user.content.count("</passage>") == 3
+    assert "&lt;" in user.content and opener not in user.content
+
+
 def test_canonical_json_accepts_mapping_proxy_and_keeps_hashes() -> None:
     from types import MappingProxyType
 
