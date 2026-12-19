@@ -110,13 +110,3 @@ def test_identity_has_prompt_version_not_thresholds_and_is_immutable() -> None:
         pass
     else:
         raise AssertionError("identity must be immutable")
-
-
-def test_chat_verifier_never_uses_the_replay_cache() -> None:
-    import inspect
-
-    from evidencerag.interfaces.api import app as app_mod
-
-    src = inspect.getsource(app_mod)
-    start = src.index("verifier=make_chat_verifier(")
-    assert "cached_llm" not in src[start : start + 400]

@@ -179,6 +179,7 @@ class Server:
     settings: Settings
     server: uvicorn.Server
     thread: threading.Thread
+    app: Any
     clients: list[httpx.Client] = field(default_factory=list)
 
     def client(self) -> httpx.Client:
@@ -228,6 +229,7 @@ def start_server(
         settings=settings,
         server=server,
         thread=thread,
+        app=app,
     )
 
 
