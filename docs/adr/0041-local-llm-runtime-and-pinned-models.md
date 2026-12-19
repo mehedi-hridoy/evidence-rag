@@ -1,6 +1,6 @@
 # ADR-0041: Local LLM Runtime and Pinned Models
 
-- **Status:** Accepted (by the user, 2026-12-15)
+- **Status:** Accepted (by the user, 2026-12-15); §1 `OLLAMA_MAX_LOADED_MODELS`, the §3 single fixed seed, and the §4 Gemma pin and `max_loaded_models` superseded by ADR-0042
 - **Date:** 2026-12-14 (revised 2026-12-15 with measurements from the dev box)
 
 ## Context
