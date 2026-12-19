@@ -8,8 +8,8 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-geist-sans), var(--font-noto-bengali);
+  --font-mono: var(--font-geist-mono), var(--font-noto-bengali);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -22,5 +22,10 @@
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: Arial, Helvetica, var(--font-noto-bengali), sans-serif;
+}
+
+/* Bangla stacks vowel signs above and below the line; the default leading clips them. LTR only. */
+[lang="bn"] {
+  line-height: 1.75;
 }

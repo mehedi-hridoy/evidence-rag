@@ -13,8 +13,13 @@ import psycopg.errors
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool
-from evidencerag.domain.document import ParsedDocument, Parser, ParseRejected
-from evidencerag.services.errors import CollectionNotFound, ParseFailed, UnsupportedMediaType
+from evidencerag.domain.document import LegacyBangla, ParsedDocument, Parser, ParseRejected
+from evidencerag.services.errors import (
+    CollectionNotFound,
+    LegacyBanglaEncoding,
+    ParseFailed,
+    UnsupportedMediaType,
+)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -50,6 +55,8 @@ def _prepare(files: Sequence[IncomingFile], parsers: Mapping[str, Parser]) -> li
         parser = parsers[_suffix(file.filename)]
         try:
             parsed = parser(file.data)
+        except LegacyBangla as exc:
+            raise LegacyBanglaEncoding(f"Could not parse {file.filename!r}: {exc}") from exc
         except ParseRejected as exc:
             raise ParseFailed(f"Could not parse {file.filename!r}: {exc}") from exc
         except ValueError as exc:  # parser contract: bad input raises ValueError

@@ -33,7 +33,7 @@ def test_heading_cleaning_parity() -> None:
     assert parse(b"# Title ##\n").sections[0].heading_path == ("Title",)
     assert parse(b"## Title {#slug}\n").sections[0].heading_path == ("Title",)
     assert parse(b"# C#\n").sections[0].heading_path == ("C#",)
-    assert PARSER_VERSION == "md-0.1.0"
+    assert PARSER_VERSION == "md-0.1.1"
 
 
 def test_strip_markers_is_fast_on_space_runs() -> None:

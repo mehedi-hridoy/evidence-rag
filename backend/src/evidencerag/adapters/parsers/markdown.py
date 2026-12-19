@@ -30,7 +30,7 @@ tests together with the code if you decide otherwise, and bump PARSER_VERSION)
 
 1. Normalisation. DEFAULT: decode UTF-8, strip a leading BOM, convert CRLF and lone CR
    to LF. Trailing whitespace is NOT stripped (keeps offsets simple and lossless
-   apart from line endings). Decide whether to also apply NFC; tests do not cover it.
+   apart from line endings). NFC is applied (md-0.1.1), before any offset is computed.
 2. What ``text`` is. DEFAULT: the raw Markdown source after normalisation, markup kept
    (``**``, links, code fences, front matter all stay). Stripping markup would make
    offsets depend on a renderer and break span resolution against the source.
@@ -62,9 +62,10 @@ Known gap: ``#`` lines inside HTML comments or ``<div>`` blocks still count as h
 
 import re
 
+from evidencerag.adapters.parsers.common import check_text, nfc
 from evidencerag.domain.document import ParsedDocument, Section
 
-PARSER_VERSION: str = "md-0.1.0"
+PARSER_VERSION: str = "md-0.1.1"
 
 _ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*))?$")
 _FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
@@ -115,10 +116,11 @@ def _clean(title: str) -> str:
 
 def _normalise(data: bytes) -> str:
     text = data.decode("utf-8")  # strict; UnicodeDecodeError is a ValueError
-    text = text.removeprefix("\ufeff")
+    text = nfc(text.removeprefix("\ufeff"))
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     if not text:
         raise ValueError("document is empty")
+    check_text(text)
     return text
 
 
