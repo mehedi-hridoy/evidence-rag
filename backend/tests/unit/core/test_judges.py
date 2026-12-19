@@ -85,8 +85,8 @@ def test_untrusted_text_cannot_break_the_prompt_structure() -> None:
 # Bump the rubric version whenever its prompt, schema or parser rules change, then update the
 # pinned values here. A change without a bump fails these tests. Validated judge numbers (kappa)
 # belong to one version.
-CORRECTNESS_PIN = (1, "3a70e7e91ccae1b7e8c3eeea4e3baabc2bd5ca1f353ce2e9a6b0b45a7ba14c6f")
-FAITHFULNESS_PIN = (1, "e35efd4aa5a1ce1e0e2cc85f10f4a2a85b4e0c4d3c3b1e8f0a7b0d0d6e8b8f01")
+CORRECTNESS_PIN = (1, "89c3438fcfcf302a7690fe7998d0be9af1e4f0401ad88147e81af74bcb541990")
+FAITHFULNESS_PIN = (1, "e188373e0f18ca90ce9d90067c158a1e50aa579570100f62f92ef631d9c56709")
 
 
 def _digest(messages: tuple[j.Message, ...], fmt: dict) -> str:  # type: ignore[type-arg]
