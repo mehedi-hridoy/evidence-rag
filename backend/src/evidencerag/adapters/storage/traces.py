@@ -11,6 +11,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
+from evidencerag.adapters.storage.generations import LlmCall, insert_llm_call
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.ids import IndexBuildId, RunId, TraceId
 from evidencerag.domain.question import Question
@@ -77,13 +78,14 @@ async def create_run(
     git_commit: str,
     environment: dict[str, Any],
     questions: Sequence[Question],
+    mode: str = "retrieval",
 ) -> RunId:
     """Insert the run and all its pending items atomically (freezes the question list)."""
     async with conn.transaction():
         cur = await conn.execute(
             "INSERT INTO runs"
-            " (build_id, config_hash, dataset, dataset_version, split, git_commit, environment)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            " (build_id, config_hash, dataset, dataset_version, split, git_commit, environment,"
+            " mode) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (
                 build_id,
                 config_hash,
@@ -92,6 +94,7 @@ async def create_run(
                 split,
                 git_commit,
                 Jsonb(environment),
+                mode,
             ),
         )
         row = await cur.fetchone()
@@ -119,10 +122,18 @@ async def pending_question_ids(conn: Conn, run_id: RunId, *, include_failed: boo
     return [r[0] for r in await cur.fetchall()]
 
 
-async def complete_item(conn: Conn, run_id: RunId, question_id: str, trace: Trace) -> TraceId:
-    """One transaction: insert the trace and mark the item done (ADR-0028 §6)."""
+async def complete_item(
+    conn: Conn,
+    run_id: RunId,
+    question_id: str,
+    trace: Trace,
+    llm_calls: Sequence[LlmCall] = (),
+) -> TraceId:
+    """One transaction: insert the trace, its ``llm_calls`` and mark the item done (ADR-0028 §6)."""
     async with conn.transaction():
         trace_id = await insert_trace(conn, trace)
+        for call in llm_calls:
+            await insert_llm_call(conn, trace_id, call)
         cur = await conn.execute(
             "UPDATE run_items SET status = 'done', trace_id = %s, error = NULL"
             " WHERE run_id = %s AND question_id = %s AND status <> 'done'",
@@ -190,12 +201,13 @@ class StoredRun:
     git_commit: str
     status: str
     environment: dict[str, Any]
+    mode: str = "retrieval"
 
 
 async def get_run(conn: Conn, run_id: UUID) -> StoredRun | None:
     cur = await conn.execute(
         "SELECT id, build_id, config_hash, dataset, dataset_version, split, git_commit, status,"
-        " environment FROM runs WHERE id = %s",
+        " environment, mode FROM runs WHERE id = %s",
         (run_id,),
     )
     r = await cur.fetchone()
@@ -211,6 +223,7 @@ async def get_run(conn: Conn, run_id: UUID) -> StoredRun | None:
         git_commit=r[6],
         status=r[7],
         environment=r[8],
+        mode=r[9],
     )
 
 
