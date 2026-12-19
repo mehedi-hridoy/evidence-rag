@@ -117,6 +117,26 @@ def answer_refs(row: read.RunRow) -> list[MetricRef]:
     return []
 
 
+PAIR_GRID = [(q, d) for q in LANGUAGES for d in LANGUAGES]
+REGISTER_GRID = [(r,) for r in REGISTERS]
+LANGUAGE_GRID = [(q,) for q in LANGUAGES]
+
+
+def pair_key(i: StratumItem) -> tuple[str, ...] | None:
+    """(question language, evidence language); None if either is unknown (e.g. unanswerable)."""
+    if i.query_language is None or i.evidence_language is None:
+        return None
+    return (i.query_language, i.evidence_language)
+
+
+def register_key(i: StratumItem) -> tuple[str, ...] | None:
+    return None if i.register is None else (i.register,)
+
+
+def language_key(i: StratumItem) -> tuple[str, ...] | None:
+    return None if i.query_language is None else (i.query_language,)
+
+
 def _cell_metrics(cell: Cell, refs: list[MetricRef]) -> list[dict[str, Any]]:
     out = []
     for ref in refs:
@@ -153,22 +173,9 @@ def build_splits(
     if not has_strata(items):
         return None
 
-    def pair(i: StratumItem) -> tuple[str, ...] | None:
-        if i.query_language is None or i.evidence_language is None:
-            return None
-        return (i.query_language, i.evidence_language)
-
-    def register(i: StratumItem) -> tuple[str, ...] | None:
-        return None if i.register is None else (i.register,)
-
-    def language(i: StratumItem) -> tuple[str, ...] | None:
-        return None if i.query_language is None else (i.query_language,)
-
-    pairs = stratify(
-        items, pair, [(q, d) for q in LANGUAGES for d in LANGUAGES], [r.key for r in head]
-    )
-    regs = stratify(items, register, [(r,) for r in REGISTERS], [r.key for r in head])
-    langs = stratify(items, language, [(q,) for q in LANGUAGES], keys)
+    pairs = stratify(items, pair_key, PAIR_GRID, [r.key for r in head])
+    regs = stratify(items, register_key, REGISTER_GRID, [r.key for r in head])
+    langs = stratify(items, language_key, LANGUAGE_GRID, keys)
     return {
         "document_language_basis": "evidence",
         "by_language_pair": [

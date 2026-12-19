@@ -377,6 +377,46 @@ class ComparedQuestionOut(BaseModel):
     trace_b: UUID
 
 
+class CellComparisonOut(BaseModel):
+    mean_a: float
+    mean_b: float
+    mean_diff: float
+    interval: IntervalOut
+    verdict: Literal["b_better", "a_better", "no_detectable_difference"]
+    wins: int
+    losses: int
+    ties: int
+    mcnemar: McNemarOut
+
+
+class _CompareCell(BaseModel):
+    n: int  # paired questions with a value in both runs
+    status: Literal["ok", "skipped"]
+    reason: str | None  # "too_few_questions" when skipped
+    comparison: CellComparisonOut | None  # null when skipped
+
+
+class PairCompareCellOut(_CompareCell):
+    query_language: str
+    document_language: str
+
+
+class RegisterCompareCellOut(_CompareCell):
+    register_: str = Field(alias="register")
+
+
+class QueryLanguageCompareCellOut(_CompareCell):
+    language: str
+
+
+class CompareSplitsOut(BaseModel):
+    document_language_basis: str
+    min_n: int
+    by_language_pair: list[PairCompareCellOut]
+    by_register: list[RegisterCompareCellOut]
+    by_query_language: list[QueryLanguageCompareCellOut]
+
+
 class ComparisonOut(BaseModel):
     a: RunRefOut
     b: RunRefOut
@@ -394,6 +434,7 @@ class ComparisonOut(BaseModel):
     excluded: ExcludedOut
     stats_version: int
     questions: list[ComparedQuestionOut]
+    splits: CompareSplitsOut | None
 
 
 class TraceChunkOut(BaseModel):
