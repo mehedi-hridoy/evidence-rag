@@ -100,7 +100,7 @@ def main() -> int:
             )
         lines.append("")
     if len(by_model) > 1:
-        keys = list(next(iter(metrics(next(iter(by_model.values())), grades))))
+        keys = list(metrics(next(iter(by_model.values())), grades))
         lines += ["## Side by side", "", "| metric | " + " | ".join(by_model) + " |"]
         lines += ["|---|" + "---|" * len(by_model)]
         table = {m: metrics(rows, grades) for m, rows in by_model.items()}

@@ -14,6 +14,7 @@ chat code path, and records only client-side timings and usage.
 import argparse
 import asyncio
 import json
+import os
 import re
 import time
 import uuid
@@ -21,7 +22,13 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from _compat import PROMPT_SOURCE, fix_system_prompt, is_abstention, text_language
+from _compat import (
+    PROMPT_SOURCE,
+    apply_prompt_variant,
+    fix_system_prompt,
+    is_abstention,
+    text_language,
+)
 
 from evidencerag.adapters.llm.openai_compat import DEFAULT_TIMEOUT, OpenAICompatClient
 from evidencerag.core.context import render_prompt
@@ -33,6 +40,9 @@ from evidencerag.domain.retrieval import ContextChunk
 HERE = Path(__file__).resolve().parent
 MARKER = re.compile(r"\[c(\d+)\]")
 NIL = uuid.UUID(int=0)
+
+
+PROMPT_VARIANT = os.environ.get("BAKEOFF_PROMPT", "project")
 
 
 def build_messages(item: dict[str, Any]) -> tuple[Message, ...]:
@@ -52,7 +62,9 @@ def build_messages(item: dict[str, Any]) -> tuple[Message, ...]:
         )
         for i, c in enumerate(item["contexts"], 1)
     ]
-    return fix_system_prompt(render_prompt([], chunks, item["question"]))
+    return apply_prompt_variant(
+        fix_system_prompt(render_prompt([], chunks, item["question"])), PROMPT_VARIANT
+    )
 
 
 def citation_info(answer: str, n_contexts: int) -> tuple[bool, bool]:
@@ -216,6 +228,7 @@ async def main_async(args: argparse.Namespace) -> int:
                 "model": args.model,
                 "path": args.path,
                 "prompt_source": PROMPT_SOURCE,
+                "prompt_variant": PROMPT_VARIANT,
                 "lang": item["lang"],
                 "register": item["register"],
                 "cross_language": item["cross_language"],
