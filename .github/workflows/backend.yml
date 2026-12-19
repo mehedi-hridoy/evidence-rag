@@ -30,5 +30,6 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy src
       - run: uv run lint-imports
-      - run: uv run pytest      - name: Retrieval regression gate (WB-8, no LLM calls)
+      - run: uv run pytest -q --ignore=tests/integration/test_retrieval_gate.py
+      - name: Retrieval regression gate (WB-8, no LLM calls)
         run: uv run pytest -q tests/integration/test_retrieval_gate.py

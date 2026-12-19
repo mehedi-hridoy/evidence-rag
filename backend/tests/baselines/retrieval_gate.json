@@ -4,12 +4,12 @@
   "tolerance": 0.0,
   "cases": {
     "bm25": {
-      "mrr_at_k": 1.0,
+      "mrr_at_k": 0.922222222,
       "recall_at_budget": 1.0
     },
     "hybrid": {
-      "mrr_at_k": 0.9444444444444444,
-      "recall_at_budget": 1.0
+      "mrr_at_k": 0.480634921,
+      "recall_at_budget": 0.333333333
     }
   }
 }

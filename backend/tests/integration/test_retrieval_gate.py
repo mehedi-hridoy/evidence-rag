@@ -33,7 +33,7 @@ def test_retrieval_metrics_match_baseline(migrated_db_url: str, tmp_path: Path) 
     measured = run_async(migrated_db_url, scenario)
     if os.environ.get("UPDATE_RETRIEVAL_BASELINE") == "1":
         write_baseline(measured)
-        return
+        pytest.skip("baseline rewritten; review the diff of retrieval_gate.json and commit it")
     baseline = load_baseline()
     diff = compare(baseline, measured)
     assert not diff, "retrieval regression:\n" + "\n".join(diff)
@@ -51,6 +51,21 @@ def test_gate_fails_on_seeded_regression_k_reduced(migrated_db_url: str, tmp_pat
 
     diff = compare(load_baseline(), run_async(migrated_db_url, scenario))
     assert diff and any("recall_at_budget" in line and "baseline" in line for line in diff)
+
+
+@pytest.mark.parametrize(
+    "change", [{"retrieval_k": 2}, {"bm25_b": 0.0}, {"bm25_k1": 0.01, "bm25_b": 0.0}]
+)
+def test_gate_fails_on_subtle_regression(
+    migrated_db_url: str, tmp_path: Path, change: dict[str, Any]
+) -> None:
+    degraded = {"bm25": {**CONFIGS["bm25"], **change}}
+
+    async def scenario(pool: Pool) -> dict[str, dict[str, float]]:
+        return await measure_all(pool, await fixture_subject(pool, tmp_path), degraded)
+
+    diff = compare(load_baseline(), run_async(migrated_db_url, scenario))
+    assert any(line.startswith("bm25.") for line in diff), diff
 
 
 def test_gate_fails_on_seeded_regression_reversed_ranking(
