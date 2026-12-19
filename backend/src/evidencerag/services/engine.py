@@ -97,6 +97,7 @@ class Answered:
     usage: Usage | None
     cost_usd: float | None
     generate: GenerateStage
+    cache_hit: bool = False  # the generate call was replayed from the LLM cache (eval only)
 
 
 EngineEvent = Prepared | TextDelta | Answered
@@ -276,6 +277,7 @@ async def answer_question(
         finish_reason=final.finish_reason,
         usage=final.usage,
         cost_usd=final.cost_usd,
+        cache_hit=final.cache_hit,
         generate=GenerateStage(
             model=config.model,
             finish_reason=final.finish_reason,
