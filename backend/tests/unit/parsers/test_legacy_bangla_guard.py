@@ -21,7 +21,7 @@ REPO = Path(__file__).resolve().parents[4]
 
 
 def test_bijoy_sample_is_detected_and_english_unicode_bangla_are_not() -> None:
-    assert looks_like_legacy_text(BIJOY)
+    assert looks_like_legacy_text(BIJOY * 2)
     assert not looks_like_legacy_text(UNICODE_BN)
     assert not looks_like_legacy_text(ENGLISH)
     assert not looks_like_legacy_text("")
@@ -126,7 +126,42 @@ def test_mj_named_latin_font_with_english_is_accepted() -> None:
 
 def test_short_page_with_footnote_daggers_is_not_rejected_per_page() -> None:
     title = "Report \u2020\u2021\u2020\u2021\u2020\u2021\u2020"  # 7 marks in a short page
-    assert looks_like_legacy_text(title)
+    assert not looks_like_legacy_text(title)  # no Bijoy words, so not legacy even alone
     body = " ".join(["ordinary english words about retrieval"] * 40)
     doc = pdf.parse(make_pdf([title, body]))
     assert "retrieval" in doc.text
+
+
+_ACCEPT = {
+    "footnotes": "Results are shown in Table 2.\nSmith\u2020 and Jones\u2021 agree.\n"
+    "\u2020 See appendix. \u2021 Fig. 2\u2021 omitted. \u2020Note: preliminary. "
+    "\u2021Revised. Brown\u2020, Lee\u2021, Kim\u2020, Roe\u2021, Wu\u2020.",
+    "authors": "Ann Lee\u2020, Bo Kim\u2021, Cy Roe\u2020\u2021\n\u2020 MIT \u2021 Stanford\n"
+    "\u2020\u2020 Equal contribution\n",
+    "french": "Le c\u0153ur et l\u2019\u0153uvre: \u0153il, s\u0153ur, b\u0153uf, m\u0153urs, "
+    "v\u0153ux, \u0153uf, man\u0153uvre, ch\u0153ur.",
+    "czech": "\u0160koda \u0160kolsk\u00fd \u0160\u00e1rka \u0160pan\u011blsko "
+    "\u0160tefan \u0160ibenice \u0160umava \u0160peky.",
+    "table": "a \u2030 b \u2030 c \u2030 d \u2030 e \u2030 f \u2030 g \u2030\n12\u2030 5\u2030 "
+    "3\u2030 7\u2030 9\u2030 1\u2030",
+}
+
+
+@pytest.mark.parametrize("name", list(_ACCEPT))
+@pytest.mark.parametrize("parse", [text.parse, markdown.parse])
+def test_short_documents_with_symbols_are_accepted(name: str, parse) -> None:  # type: ignore[no-untyped-def]
+    assert not looks_like_legacy_text(_ACCEPT[name])
+    parse(_ACCEPT[name].encode())
+
+
+def test_bijoy_paragraph_inside_english_document_is_rejected() -> None:
+    english = "\n".join(["This is an ordinary English sentence about retrieval."] * 30)
+    doc = english + "\n" + BIJOY + "\n" + BIJOY + "\n" + english
+    assert looks_like_legacy_text(doc)
+    with pytest.raises(LegacyBangla):
+        text.parse(doc.encode())
+
+
+def test_bengali_glyphs_in_legacy_font_below_one_percent_rule() -> None:
+    mixed = [("SutonnyMJ", c) for c in "Avgvi evsjv"] + [("SutonnyMJ", c) for c in UNICODE_BN]
+    check_fonts(mixed)  # >1% real Bengali: not legacy
