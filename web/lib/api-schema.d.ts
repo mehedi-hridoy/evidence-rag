@@ -651,6 +651,12 @@ export interface components {
              */
             id: string;
             /**
+             * Language
+             * @default other
+             * @enum {string}
+             */
+            language: "en" | "bn" | "other";
+            /**
              * Started At
              * Format: date-time
              */
@@ -806,6 +812,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Language
+             * @default other
+             * @enum {string}
+             */
+            language: "en" | "bn" | "other";
             /** Role */
             role: string;
             /** Seq */
