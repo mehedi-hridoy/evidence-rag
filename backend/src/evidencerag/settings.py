@@ -47,8 +47,7 @@ class Settings(BaseSettings):
     reranker: Literal["cross_encoder", "fake"] = "cross_encoder"
     # Claim verifier (ANS-4). None follows the embedder: nli with e5, fake otherwise.
     # The local NLI model (nli-deberta-v3-xsmall) is English-only (ADR-0038); llm is the
-    # multilingual option. WARNING: llm makes about one call per (claim, chunk) pair, about 50
-    # per answer, none logged in llm_calls or cached: for experiments only.
+    # multilingual option (one cached call per answer, logged in llm_calls).
     verifier: Literal["nli", "llm", "fake"] | None = None
     verifier_supported_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     verifier_misattributed_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
