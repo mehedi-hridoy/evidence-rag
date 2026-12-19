@@ -14,14 +14,21 @@ Reads the trace shape of the answer-run design (docs/design/answer-eval-runs.md 
 ``stages.generate.text`` and the context ``stages.context.chunks`` (chunk ids). Traces without
 answer text (retrieval runs, failed generations) are counted as ``no_answer`` and skipped.
 
+Every call writes an ``llm_calls`` row with stage ``judge`` (ADR-0040 §9); with a verdict it is
+in the same transaction as the ``metric_values`` row. A reply that fails the strict parser is
+cached like any other, so a rerun replays the same parse error: bypass the cache (EVAL-14) to
+ask again.
+
 ``max_llm_calls`` is the local copy of the cap pattern of #124: it counts cache misses only and
 is checked before every call, so a run never exceeds it; a stopped run resumes by running again.
 Five consecutive provider errors stop the run (the same rule as the executor).
 """
 
-import re
-from collections.abc import Sequence
+import time
+import tomllib
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -29,12 +36,14 @@ import structlog
 
 from evidencerag.adapters.golden import GoldenSet
 from evidencerag.adapters.storage import build_content
+from evidencerag.adapters.storage import generations as generations_repo
 from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core import judges as j
 from evidencerag.core.llm import LLMClient, LLMError, Message
-from evidencerag.domain.answer import is_abstention
-from evidencerag.domain.ids import ChunkId, QuestionId, RunId
+from evidencerag.domain.answer import LLM_SEED, is_abstention
+from evidencerag.domain.canonical import canonical_json, sha256_hex
+from evidencerag.domain.ids import ChunkId, QuestionId, RunId, TraceId
 from evidencerag.domain.question import Question
 from evidencerag.services.errors import JudgeRefused, RunMismatch, RunNotFound
 
@@ -45,7 +54,17 @@ DEFAULT_MAX_LLM_CALLS = 200  # ADR-0040 §6
 MAX_CONSECUTIVE_ERRORS = 5
 MAX_TOKENS = 64  # a reply is {"label": "..."}
 ALL_JUDGES = ("correctness", "faithfulness")
-_MARKER = re.compile(r"\[c(\d+)\]")
+MODELS_LOCK = Path(__file__).resolve().parents[4] / "deploy" / "llm" / "models.lock"
+
+
+def lock_families(path: Path = MODELS_LOCK) -> dict[str, str]:
+    """Model name -> family from ``deploy/llm/models.lock`` (ADR-0040 §9); empty when absent
+    (an installed wheel), which leaves the name-based fallback."""
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return {}
+    return {m["name"]: m["family"] for m in data.get("model", []) if "family" in m}
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -66,8 +85,7 @@ class JudgeOutcome:
 @dataclass(frozen=True, slots=True)
 class _Item:
     question_id: str
-    trace_id: UUID
-    query: str
+    trace_id: TraceId
     answer: str | None
     generator: str | None
     chunk_ids: tuple[str, ...]
@@ -86,16 +104,6 @@ def _answer_of(stages: dict[str, Any]) -> tuple[str | None, str | None]:
     return (text if isinstance(text, str) else None), (model if isinstance(model, str) else None)
 
 
-def cited_passages(answer: str, chunk_texts: Sequence[str]) -> list[tuple[str, str]]:
-    """``(label, text)`` of the context chunks the answer cites (``[cN]``, N = 1-based position),
-    in context order; all chunks when the answer cites none that exist."""
-    cited = {int(n) for n in _MARKER.findall(answer)}
-    chosen = [i for i in range(1, len(chunk_texts) + 1) if i in cited]
-    if not chosen:
-        chosen = list(range(1, len(chunk_texts) + 1))
-    return [(f"c{i}", chunk_texts[i - 1]) for i in chosen]
-
-
 async def judge_run(
     pool: Pool,
     *,
@@ -105,6 +113,8 @@ async def judge_run(
     judge_model: str,
     which: Sequence[str] = ALL_JUDGES,
     max_llm_calls: int = DEFAULT_MAX_LLM_CALLS,
+    provider: str = "openai",
+    families: Mapping[str, str] | None = None,
 ) -> JudgeOutcome:
     """Judge every finished item of an answer run. Idempotent; see the module docstring."""
     unknown = [w for w in which if w not in ALL_JUDGES]
@@ -128,13 +138,10 @@ async def judge_run(
             answer, generator = _answer_of(stages)
             ctx = stages.get("context")
             chunks = ctx.get("chunks", []) if isinstance(ctx, dict) else []
-            cur = await conn.execute("SELECT query FROM traces WHERE id = %s", (tid,))
-            row = await cur.fetchone()
             items.append(
                 _Item(
                     question_id=qid,
                     trace_id=tid,
-                    query=row[0] if row else "",
                     answer=answer,
                     generator=generator,
                     chunk_ids=tuple(str(c) for c in chunks),
@@ -147,11 +154,15 @@ async def judge_run(
             " generate.text); judges need an answer run"
         )
     try:
-        j.check_judge_family(judge_model, sorted({i.generator for i in answered if i.generator}))
+        j.check_judge_family(
+            judge_model,
+            sorted({i.generator for i in answered if i.generator}),
+            lock_families() if families is None else families,
+        )
     except j.JudgeFamilyError as exc:
         raise JudgeRefused(str(exc)) from exc
 
-    st = _State(max_llm_calls)
+    st = _State(max_llm_calls, provider)
     st.no_answer = len(items) - len(answered)
     for item in answered:
         question = by_id[QuestionId(item.question_id)]
@@ -180,26 +191,19 @@ async def judge_run(
 
 
 class _State:
-    def __init__(self, cap: int) -> None:
+    def __init__(self, cap: int, provider: str) -> None:
         self.cap = cap
+        self.provider = provider
         self.written = self.existing = self.not_applicable = self.no_answer = 0
         self.parse_errors = self.llm_errors = self.calls = self.cache_hits = 0
         self.consecutive_errors = 0
         self.stopped: str | None = None
 
 
-async def _put(
-    pool: Pool, item: _Item, metric: str, version: int, judge_model: str, value: float | None
-) -> bool:
-    async with pool.connection() as conn, conn.transaction():
-        return await repo.put_metric_value(
-            conn,
-            trace_id=item.trace_id,  # type: ignore[arg-type]
-            metric=metric,
-            metric_version=JUDGE_METRIC_VERSION,
-            params=_params(judge_model, version),
-            value=value,
-        )
+@dataclass(frozen=True, slots=True)
+class _Call:
+    text: str
+    row: generations_repo.LlmCall
 
 
 async def _exists(pool: Pool, item: _Item, metric: str, version: int, judge_model: str) -> bool:
@@ -219,18 +223,20 @@ async def _call(
     messages: tuple[Message, ...],
     response_format: dict[str, Any],
     st: _State,
-) -> str | None:
-    """One judge call, or None (and ``st.stopped`` / the error counters set) when it did not
-    produce a complete reply."""
+) -> _Call | None:
+    """One judge call, or None (and ``st.stopped`` / the error counters set) when the call
+    failed. A reply cut off at the token limit counts as a parse error and returns None."""
     if st.calls >= st.cap:
         st.stopped = "call_cap"
         return None
+    started = time.perf_counter()
     try:
         done = await llm.complete(
             list(messages),
             judge_model,
             temperature=0.0,
             max_tokens=MAX_TOKENS,
+            seed=LLM_SEED,
             response_format=response_format,
         )
     except LLMError as exc:
@@ -245,16 +251,55 @@ async def _call(
         st.cache_hits += 1
     else:
         st.calls += 1
-    if done.finish_reason == "length":  # a cut-off reply is never a verdict
-        st.parse_errors += 1
-        return None
-    return done.text
+    usage = done.usage
+    row = generations_repo.LlmCall(
+        stage="judge",
+        provider=st.provider,
+        model=judge_model,
+        prompt_hash=sha256_hex(
+            canonical_json(
+                {
+                    "model": judge_model,
+                    "messages": [{"role": m.role, "content": m.content} for m in messages],
+                }
+            )
+        ),
+        input_tokens=None if usage is None else usage.prompt_tokens,
+        output_tokens=None if usage is None else usage.completion_tokens,
+        first_token_ms=None,
+        ms=(time.perf_counter() - started) * 1000.0,
+        cost_usd=done.cost_usd,
+        cache_hit=done.cache_hit,
+    )
+    return _Call(done.text, row)
 
 
-async def _store(
-    pool: Pool, item: _Item, metric: str, version: int, model: str, value: float | None, st: _State
+async def _finish(
+    pool: Pool,
+    item: _Item,
+    metric: str,
+    version: int,
+    model: str,
+    value: float | None,
+    st: _State,
+    call: _Call | None = None,
 ) -> None:
-    if await _put(pool, item, metric, version, model, value):
+    """Write the metric row and, when a call was made, its ``llm_calls`` row in one transaction.
+    ``value=None`` with a call means the reply was unusable: only the call is recorded."""
+    async with pool.connection() as conn, conn.transaction():
+        if call is not None:
+            await generations_repo.insert_llm_call(conn, item.trace_id, call.row)
+        if call is not None and value is None:
+            return
+        new = await repo.put_metric_value(
+            conn,
+            trace_id=item.trace_id,
+            metric=metric,
+            metric_version=JUDGE_METRIC_VERSION,
+            params=_params(model, version),
+            value=value,
+        )
+    if new:
         st.written += 1
         if value is None:
             st.not_applicable += 1
@@ -271,18 +316,18 @@ async def _judge_correctness(
         return
     assert item.answer is not None
     if not question.answerable:  # abstention on unanswerable questions is EVAL-10's metric
-        await _store(pool, item, metric, version, model, None, st)
+        await _finish(pool, item, metric, version, model, None, st)
         return
     messages = j.build_correctness_prompt(question.text, question.reference_answer, item.answer)
-    text = await _call(llm, model, messages, j.CORRECTNESS_RESPONSE_FORMAT, st)
-    if text is None:
+    call = await _call(llm, model, messages, j.CORRECTNESS_RESPONSE_FORMAT, st)
+    if call is None:
         return
     try:
-        value = j.parse_correctness_response(text)
+        value: float | None = j.parse_correctness_response(call.text)
     except j.JudgeParseError:
         st.parse_errors += 1
-        return
-    await _store(pool, item, metric, version, model, value, st)
+        value = None
+    await _finish(pool, item, metric, version, model, value, st, call)
 
 
 async def _judge_faithfulness(
@@ -294,18 +339,23 @@ async def _judge_faithfulness(
         return
     assert item.answer is not None
     if is_abstention(item.answer) or not item.chunk_ids:  # nothing to be faithful about
-        await _store(pool, item, metric, version, model, None, st)
+        await _finish(pool, item, metric, version, model, None, st)
         return
     async with pool.connection() as conn:
         found = await build_content.texts_of_chunks(conn, [UUID(c) for c in item.chunk_ids])
-    texts = [found.get(ChunkId(UUID(c)), "") for c in item.chunk_ids]
-    messages = j.build_faithfulness_prompt(item.answer, cited_passages(item.answer, texts))
-    text = await _call(llm, model, messages, j.FAITHFULNESS_RESPONSE_FORMAT, st)
-    if text is None:
+    passages: list[tuple[str, str]] = []
+    for n, c in enumerate(item.chunk_ids, start=1):
+        text = found.get(ChunkId(UUID(c)))
+        if text is None:  # as chunks.load_context: a retrieved chunk must exist
+            raise LookupError(f"retrieved chunk {c} is missing from the database")
+        passages.append((f"c{n}", text))
+    messages = j.build_faithfulness_prompt(item.answer, passages)
+    call = await _call(llm, model, messages, j.FAITHFULNESS_RESPONSE_FORMAT, st)
+    if call is None:
         return
     try:
-        value = j.parse_faithfulness_response(text)
+        value: float | None = j.parse_faithfulness_response(call.text)
     except j.JudgeParseError:
         st.parse_errors += 1
-        return
-    await _store(pool, item, metric, version, model, value, st)
+        value = None
+    await _finish(pool, item, metric, version, model, value, st, call)

@@ -6,14 +6,14 @@
 ``labels.csv`` has the columns ``trace_id,label`` (correctness: 1, 0.5, 0 or
 correct/partial/incorrect; faithfulness: 1, 0 or faithful/unfaithful). ``--labeller`` is
 required and printed: ``human`` or ``agent``. The judge's values come from ``metric_values``
-(run ``evidencerag judge`` first). Rule: kappa >= 0.6, else the report says UNTRUSTED (exit 3).
-Correctness reports linear-weighted kappa (primary) and unweighted kappa; faithfulness plain
-kappa. Percentile bootstrap CI, fixed seed.
+(run ``evidencerag judge`` first). The gate is the unweighted Cohen's kappa >= 0.6, else the report
+says UNTRUSTED. Correctness also shows linear and quadratic weighted kappa (not gated).
+Percentile bootstrap CI, fixed seed. Exit codes: 0 trusted, 3 untrusted, 4 provisional (agent
+labels never count as "trusted").
 """
 
 import argparse
 import asyncio
-import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -41,11 +41,10 @@ async def main(args: argparse.Namespace) -> int:
     finally:
         await pool.close()
     if args.json:
-        doc = dataclasses.asdict(report) | {"warnings": report.warnings}
-        print(json.dumps(doc, indent=2, sort_keys=True, default=str))
+        print(json.dumps(ja.report_json(report), indent=2, sort_keys=True, default=str))
     else:
         print(ja.format_report(report))
-    return 0 if report.trusted else 3
+    return ja.exit_code(report)
 
 
 if __name__ == "__main__":

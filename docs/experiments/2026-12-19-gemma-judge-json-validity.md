@@ -6,7 +6,7 @@ ADR-0042 §2 left open: before Gemma E4B is chosen as a judge or verifier, measu
 
 - Model: `erag-gemma4-e4b-q4km` (Q4_K_M, pin in `deploy/llm/models.lock`) on Ollama 0.40.22, `num_thread=4`, `num_ctx=8192`, temperature 0, seed 42, thinking off (`reasoning_effort: "none"`), `response_format` json_schema (constrained decoding), through `OpenAICompatClient` (`/v1`).
 - Inputs: 7 answerable items of `backend/scripts/bakeoff/questions.jsonl` (en-01..en-04, bn-01..bn-03), with the answers of Qwen3.5-4B under the single-phrase prompt (`results-single-phrase`). Their context blocks and the golden `expected` answer are the judge inputs.
-- Prompts: correctness judge v1, faithfulness judge v1 (`core/judges.py`) and the claim verifier v1 (`core/verification_llm.py`, #123). 21 calls, one model resident, run by `backend/scripts/bakeoff/judge_validity.py`.
+- Prompts (measured on rubric v1; v2 only adds one correctness sentence and says "retrieved passages", structure and schema unchanged): correctness judge v1, faithfulness judge v1 (`core/judges.py`) and the claim verifier v1 (`core/verification_llm.py`, #123). 21 calls, one model resident, run by `backend/scripts/bakeoff/judge_validity.py`.
 - Valid = the production strict parser accepts the reply and the finish reason is not `length`.
 
 ## Result

@@ -15,7 +15,7 @@ from evidencerag.adapters.llm.cache import CachedLLMClient
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
-from evidencerag.interfaces.cli_runs import _with_pool
+from evidencerag.interfaces.cli_runs import with_pool
 from evidencerag.services import judges
 from evidencerag.settings import Settings
 
@@ -77,11 +77,12 @@ def register(app: typer.Typer) -> None:
                     judge_model=model,
                     which=which,
                     max_llm_calls=max_llm_calls,
+                    provider=settings.llm_provider,
                 )
             finally:
                 await http.aclose()
 
-        out = _with_pool(go)
+        out = with_pool(go)
         typer.echo(
             f"judge {out.judge_model} on run {out.run_id}: written={out.written}"
             f" existing={out.existing} not_applicable={out.not_applicable}"

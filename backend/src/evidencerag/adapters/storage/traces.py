@@ -182,6 +182,25 @@ async def has_metric_value(
     return await cur.fetchone() is not None
 
 
+async def judge_values(
+    conn: Conn,
+    *,
+    metric: str,
+    metric_version: int,
+    judge_model: str,
+    rubric_version: int,
+    trace_ids: Sequence[UUID],
+) -> dict[UUID, float]:
+    """Non-NULL judge values of the given traces for one judge model and rubric version."""
+    cur = await conn.execute(
+        "SELECT trace_id, value FROM metric_values WHERE metric = %s AND metric_version = %s"
+        " AND params->>'judge_model' = %s AND (params->>'rubric_version')::int = %s"
+        " AND trace_id = ANY(%s) AND value IS NOT NULL",
+        (metric, metric_version, judge_model, rubric_version, list(trace_ids)),
+    )
+    return {r[0]: float(r[1]) for r in await cur.fetchall()}
+
+
 async def get_trace_stages(conn: Conn, trace_id: UUID) -> dict[str, Any] | None:
     """The raw ``stages`` JSON of a trace, for readers that need fields newer than ``Trace``."""
     cur = await conn.execute("SELECT stages FROM traces WHERE id = %s", (trace_id,))

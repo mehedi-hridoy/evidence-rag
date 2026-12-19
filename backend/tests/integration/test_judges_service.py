@@ -3,7 +3,7 @@
 World (run_fixtures): chunks a0 = "alpha_0001", a1 = "beta__0002". Traces carry the answer-run
 shape of docs/design/answer-eval-runs.md (``generate.text``, ``context.chunks``):
 * fa-001 answerable: answers "alpha [c1]." over (a0, a1)  -> correctness + faithfulness judged
-* fa-002 answerable: answer cites [c2] only               -> faithfulness sees only passage c2
+* fa-002 answerable: answer cites [c2] only               -> faithfulness still sees c1 and c2
 * fa-003 unanswerable: abstains                           -> both metrics NULL (no call)
 So 2 + 2 = 4 calls on a fresh run; a second run makes 0; the cache replays after the rows are gone.
 """
@@ -22,6 +22,7 @@ from evidencerag.adapters.llm.cache import CachedLLMClient
 from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
+from evidencerag.core.judges import CORRECTNESS_RUBRIC_VERSION, FAITHFULNESS_RUBRIC_VERSION
 from evidencerag.core.llm import Completion, LLMProviderError, Message
 from evidencerag.domain.answer import ABSTAIN_PHRASE
 from evidencerag.domain.ids import IndexBuildId
@@ -42,11 +43,12 @@ class ScriptedJudge:
         self.prompts: list[list[Message]] = []
         self.fail_next = 0
 
-    async def complete(self, messages: list[Message], model: str, **_: Any) -> Completion:
+    async def complete(self, messages: list[Message], model: str, **kwargs: Any) -> Completion:
         self.prompts.append(messages)
         if self.fail_next:
             self.fail_next -= 1
             raise LLMProviderError("boom")
+        assert kwargs.get("seed") == 42
         kind = "correctness" if "reference answer" in messages[0].content else "faithfulness"
         return Completion(json.dumps({"label": self.labels[kind]}), model, None, "stop", 0.0)
 
@@ -65,7 +67,7 @@ def golden(tmp_path: Path) -> GoldenSet:
 
 
 async def seed(
-    pool: Pool, golden: GoldenSet, *, with_text: bool = True
+    pool: Pool, golden: GoldenSet, *, with_text: bool = True, bogus_chunk: str | None = None
 ) -> tuple[UUID, dict[str, UUID]]:
     world = await make_world(pool)
     answers = {
@@ -92,7 +94,11 @@ async def seed(
                 gen["text"] = text
             stages = {
                 "generate": gen,
-                "context": {"chunks": [str(world.chunk[c]) for c in chunks]},
+                "context": {
+                    "chunks": [str(world.chunk[c]) for c in chunks]
+                    if bogus_chunk is None or qid != "fa-001"
+                    else [bogus_chunk]
+                },
             }
             cur = await conn.execute(
                 "INSERT INTO traces (origin, build_id, config_hash, query, stages,"
@@ -131,17 +137,27 @@ def test_writes_judge_metrics_idempotently(migrated_db_url: str, golden: GoldenS
         first = await judges.judge_run(pool, run_id=rid, golden=golden, llm=llm, judge_model=JUDGE)
         assert (first.calls, first.written, first.not_applicable, first.stopped) == (4, 6, 2, None)
         got = await values(pool, rid)
-        params = {"judge_model": JUDGE, "rubric_version": 1}
-        assert got[("fa-001", "judge_correctness")] == (0.5, params)
-        assert got[("fa-002", "judge_correctness")] == (0.5, params)
-        assert got[("fa-001", "judge_faithfulness")] == (1.0, params)
+        cp = {"judge_model": JUDGE, "rubric_version": CORRECTNESS_RUBRIC_VERSION}
+        fp = {"judge_model": JUDGE, "rubric_version": FAITHFULNESS_RUBRIC_VERSION}
+        assert got[("fa-001", "judge_correctness")] == (0.5, cp)
+        assert got[("fa-002", "judge_correctness")] == (0.5, cp)
+        assert got[("fa-001", "judge_faithfulness")] == (1.0, fp)
         assert got[("fa-003", "judge_correctness")][0] is None  # unanswerable
         assert got[("fa-003", "judge_faithfulness")][0] is None  # abstention
         assert len(got) == 6
-        # fa-002 cites only [c2]: the faithfulness prompt holds passage c2 and not c1.
-        faith = [p for p in fake.prompts if "passage" in p[0].content]
-        user = [p[1].content for p in faith if "beta" in p[1].content.split("<answer>")[1]][0]
-        assert 'id="c2"' in user and 'id="c1"' not in user
+        # Faithfulness always sees every retrieved chunk, in order, whatever the answer cites.
+        faith = [p[1].content for p in fake.prompts if "retrieved passages" in p[0].content]
+        assert len(faith) == 2
+        for user in faith:
+            assert user.index('id="c1">alpha_0001') < user.index('id="c2">beta__0002')
+        # One llm_calls row per call, stage judge, with the call's cache flag.
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT provider, model, cache_hit, length(prompt_hash) FROM llm_calls"
+                " WHERE stage = 'judge'"
+            )
+            rows = await cur.fetchall()
+        assert sorted(rows) == [("openai", JUDGE, False, 64)] * 4
 
         second = await judges.judge_run(pool, run_id=rid, golden=golden, llm=llm, judge_model=JUDGE)
         assert (second.calls, second.written, second.existing) == (0, 0, 6)
@@ -161,6 +177,11 @@ def test_cache_replays_without_new_model_calls(migrated_db_url: str, golden: Gol
         again = await judges.judge_run(pool, run_id=rid, golden=golden, llm=llm, judge_model=JUDGE)
         assert (again.calls, again.cache_hits, again.written) == (0, 4, 6)
         assert len(fake.prompts) == 4
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT cache_hit, count(*) FROM llm_calls WHERE stage = 'judge' GROUP BY 1"
+            )
+            assert sorted(await cur.fetchall()) == [(False, 4), (True, 4)]
 
     run_async(migrated_db_url, scenario)
 
@@ -232,5 +253,40 @@ def test_bad_reply_writes_nothing_and_errors_are_counted(
         # The failed item is retried on the next run: 2 correctness rows now exist in total.
         rows = [k for k in await values(pool, rid) if k[1] == "judge_correctness"]
         assert sorted(rows) == [("fa-002", "judge_correctness"), ("fa-003", "judge_correctness")]
+
+    run_async(migrated_db_url, scenario)
+
+
+def test_a_parse_error_still_logs_the_call(migrated_db_url: str, golden: GoldenSet) -> None:
+    async def scenario(pool: Pool) -> None:
+        rid, _ = await seed(pool, golden)
+        kw: dict[str, Any] = {"run_id": rid, "golden": golden, "judge_model": JUDGE}
+        await judges.judge_run(
+            pool,
+            llm=ScriptedJudge(correctness="great"),
+            which=["correctness"],
+            **kw,  # type: ignore[arg-type]
+        )
+        async with pool.connection() as conn:
+            cur = await conn.execute("SELECT count(*) FROM llm_calls WHERE stage = 'judge'")
+            row = await cur.fetchone()
+        assert row is not None and row[0] == 2  # the two unparseable replies were still calls
+
+    run_async(migrated_db_url, scenario)
+
+
+def test_missing_chunk_text_raises(migrated_db_url: str, golden: GoldenSet) -> None:
+    async def scenario(pool: Pool) -> None:
+        # A retrieved chunk that no longer resolves: fail loudly, never judge against "".
+        rid, _ = await seed(pool, golden, bogus_chunk=str(uuid.uuid4()))
+        with pytest.raises(LookupError, match="missing"):
+            await judges.judge_run(
+                pool,
+                run_id=rid,
+                golden=golden,
+                llm=ScriptedJudge(),  # type: ignore[arg-type]
+                judge_model=JUDGE,
+                which=["faithfulness"],
+            )
 
     run_async(migrated_db_url, scenario)

@@ -66,10 +66,11 @@ def test_response_formats_list_exactly_the_scoring_labels() -> None:
     assert j.CORRECTNESS_RESPONSE_FORMAT["json_schema"]["strict"] is True
 
 
-def test_markers_are_stripped_from_the_answer() -> None:
-    assert j.strip_markers("The sky is blue [c1]. It rains [c2][c3].") == (
-        "The sky is blue. It rains."
-    )
+def test_prompts_strip_every_marker_form_from_the_answer() -> None:
+    _, user = j.build_correctness_prompt("q", "r", "Blue [c1]. Rain [c2][c3]. Both [c1, c3].")
+    assert "<answer>Blue. Rain. Both.</answer>" in user.content
+    _, user = j.build_faithfulness_prompt("A [c1, c3]. B [c2].", [("c1", "t")])
+    assert "<answer>A. B.</answer>" in user.content
 
 
 def test_untrusted_text_cannot_break_the_prompt_structure() -> None:
@@ -85,8 +86,8 @@ def test_untrusted_text_cannot_break_the_prompt_structure() -> None:
 # Bump the rubric version whenever its prompt, schema or parser rules change, then update the
 # pinned values here. A change without a bump fails these tests. Validated judge numbers (kappa)
 # belong to one version.
-CORRECTNESS_PIN = (1, "89c3438fcfcf302a7690fe7998d0be9af1e4f0401ad88147e81af74bcb541990")
-FAITHFULNESS_PIN = (1, "e188373e0f18ca90ce9d90067c158a1e50aa579570100f62f92ef631d9c56709")
+CORRECTNESS_PIN = (2, "0acb51b4e6c035f0fe89875969b960b2e0313b013e9f4455ef7a8a1ec493ad2c")
+FAITHFULNESS_PIN = (2, "03889bdb32b33b3cc9f598d6d9db9b9b81fe12eda49a20306e76b97c8fd57a71")
 
 
 def _digest(messages: tuple[j.Message, ...], fmt: dict) -> str:  # type: ignore[type-arg]
@@ -127,3 +128,14 @@ def test_judge_from_the_generator_family_is_refused() -> None:
     with pytest.raises(j.JudgeFamilyError, match="qwen"):
         j.check_judge_family("qwen3-8b", ["erag-qwen3.5-4b-q4km"])
     j.check_judge_family("erag-gemma4-e4b-q4km", ["erag-qwen3.5-4b-q4km"])  # allowed
+
+
+def test_family_comes_from_the_lock_first_and_distills_count_as_their_base() -> None:
+    known = {"my-judge": "qwen"}
+    assert j.model_family("my-judge", known) == "qwen"
+    assert j.model_family("my-judge") == "my"
+    assert j.model_family("deepseek-r1-distill-qwen-7b") == "qwen"
+    with pytest.raises(j.JudgeFamilyError):
+        j.check_judge_family("deepseek-r1-distill-qwen-7b", ["erag-qwen3.5-4b-q4km"])
+    with pytest.raises(j.JudgeFamilyError):
+        j.check_judge_family("my-judge", ["erag-qwen3.5-4b-q4km"], known)

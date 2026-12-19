@@ -5,19 +5,23 @@ over.
 
 Input is a labels CSV (``trace_id,label``) and who made the labels. The judge's stored values
 (``metric_values`` with the given ``judge_model`` and rubric version) are paired with the labels
-by trace. Correctness is 3-level ordered, so its primary statistic is linear-weighted kappa
-(unweighted is shown too); faithfulness is binary, plain kappa. The judge is trusted only if the
-primary kappa is >= 0.6 (EVAL-8); otherwise the report says ``UNTRUSTED``. Labels made by an
-agent are reported as such: they do not replace the human labels EVAL-8 asks for.
+by trace. The gate is the UNWEIGHTED Cohen's kappa for both metrics (EVAL-8; weighting would
+inflate it): trusted only if kappa >= 0.6, otherwise ``UNTRUSTED``. For the 3-level correctness the
+linear- and quadratic-weighted kappas are shown as secondary numbers. Labels made by an agent
+never yield "trusted": the verdict is ``PROVISIONAL``, because they do not replace the human labels
+EVAL-8 asks for.
 """
 
 import csv
+import dataclasses
 import io
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
+from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core import judges as j
 from evidencerag.core.evaluation import agreement as ag
@@ -30,9 +34,15 @@ _WORDS = {
     "correctness": {"correct": 1.0, "partial": 0.5, "incorrect": 0.0},
     "faithfulness": {"faithful": 1.0, "unfaithful": 0.0},
 }
-_SPECS: dict[str, tuple[str, int, tuple[float, ...], ag.Weights]] = {
-    "correctness": (j.CORRECTNESS_METRIC, j.CORRECTNESS_RUBRIC_VERSION, (0.0, 0.5, 1.0), "linear"),
-    "faithfulness": (j.FAITHFULNESS_METRIC, j.FAITHFULNESS_RUBRIC_VERSION, (0.0, 1.0), "none"),
+_SPECS: dict[str, tuple[str, int, tuple[float, ...], tuple[ag.Weights, ...]]] = {
+    # (metric, rubric version, ordered levels, secondary weightings)
+    "correctness": (
+        j.CORRECTNESS_METRIC,
+        j.CORRECTNESS_RUBRIC_VERSION,
+        (0.0, 0.5, 1.0),
+        ("linear", "quadratic"),
+    ),
+    "faithfulness": (j.FAITHFULNESS_METRIC, j.FAITHFULNESS_RUBRIC_VERSION, (0.0, 1.0), ()),
 }
 
 
@@ -45,9 +55,16 @@ class AgreementReport:
     n: int  # pairs used
     n_labels: int  # rows in the CSV
     unjudged: int  # labelled traces with no (or a not-applicable) judge value
-    primary: ag.KappaResult
-    unweighted: ag.KappaResult | None  # shown for correctness next to the weighted primary
-    trusted: bool
+    primary: ag.KappaResult  # unweighted Cohen's kappa: the gate
+    secondary: tuple[ag.KappaResult, ...]  # weighted kappas (correctness only), not gated
+    trusted: bool  # kappa >= 0.6, ignoring who labelled
+
+    @property
+    def verdict(self) -> Literal["trusted", "UNTRUSTED", "PROVISIONAL"]:
+        """Agent labels never give "trusted"; a human-labelled report gates on the kappa."""
+        if self.labeller == "agent":
+            return "PROVISIONAL"
+        return "trusted" if self.trusted else "UNTRUSTED"
 
     @property
     def warnings(self) -> list[str]:
@@ -108,21 +125,15 @@ def build_report(
     """Pure: kappa of paired labels (human = the labels, judge = the judge's values)."""
     if labeller not in ("human", "agent"):
         raise InvalidInput("labeller must be 'human' or 'agent'")
-    _, version, cats, weights = _SPECS[metric]
+    _, version, cats, secondary = _SPECS[metric]
     if not human:
         raise InvalidInput("no labelled trace has a judge value; run the judge first")
     primary = ag.kappa_with_ci(
-        human,
-        judge,
-        categories=cats,
-        weights=weights,
-        resamples=resamples,
-        seed=seed,
+        human, judge, categories=cats, weights="none", resamples=resamples, seed=seed
     )
-    unweighted = (
-        ag.kappa_with_ci(human, judge, categories=cats, resamples=resamples, seed=seed)
-        if weights != "none"
-        else None
+    extra = tuple(
+        ag.kappa_with_ci(human, judge, categories=cats, weights=w, resamples=resamples, seed=seed)
+        for w in secondary
     )
     return AgreementReport(
         metric=metric,
@@ -133,7 +144,7 @@ def build_report(
         n_labels=n_labels,
         unjudged=n_labels - len(human),
         primary=primary,
-        unweighted=unweighted,
+        secondary=extra,
         trusted=ag.is_trusted(primary.kappa),
     )
 
@@ -150,13 +161,14 @@ async def judge_agreement(
 ) -> AgreementReport:
     metric_name, version, _, _ = _SPECS[metric]
     async with pool.connection() as conn:
-        cur = await conn.execute(
-            "SELECT trace_id, value FROM metric_values WHERE metric = %s AND metric_version = %s"
-            " AND params->>'judge_model' = %s AND (params->>'rubric_version')::int = %s"
-            " AND trace_id = ANY(%s) AND value IS NOT NULL",
-            (metric_name, JUDGE_METRIC_VERSION, judge_model, version, [t for t, _ in labels]),
+        judged = await traces_repo.judge_values(
+            conn,
+            metric=metric_name,
+            metric_version=JUDGE_METRIC_VERSION,
+            judge_model=judge_model,
+            rubric_version=version,
+            trace_ids=[t for t, _ in labels],
         )
-        judged = {r[0]: float(r[1]) for r in await cur.fetchall()}
     pairs = [(v, judged[t]) for t, v in labels if t in judged]
     return build_report(
         metric=metric,
@@ -172,23 +184,49 @@ async def judge_agreement(
 
 def _fmt(r: ag.KappaResult) -> str:
     pct = round(r.confidence * 100)
+    undefined = (
+        f", {r.undefined_resamples} undefined resamples dropped" if r.undefined_resamples else ""
+    )
     return (
         f"{r.kappa:.3f} ({pct}% CI {r.low:.3f} to {r.high:.3f}, {r.resamples} resamples, "
-        f"seed {r.seed}, n={r.n})"
+        f"seed {r.seed}, n={r.n}{undefined})"
     )
 
 
 def format_report(r: AgreementReport) -> str:
-    kind = "linear-weighted kappa" if r.primary.weights == "linear" else "kappa"
     lines = [
         f"judge:      {r.judge_model} (rubric v{r.rubric_version}, metric judge_{r.metric})",
         f"labeller:   {r.labeller}",
         f"n:          {r.n} of {r.n_labels} labels",
-        f"{kind}: {_fmt(r.primary)}",
+        f"kappa:      {_fmt(r.primary)}",
     ]
-    if r.unweighted is not None:
-        lines.append(f"unweighted kappa: {_fmt(r.unweighted)}")
-    verdict = "trusted" if r.trusted else "UNTRUSTED"
-    lines.append(f"verdict:    {verdict} (rule: {kind} >= {ag.TRUST_THRESHOLD})")
+    lines.extend(f"{x.weights}-weighted kappa (not gated): {_fmt(x)}" for x in r.secondary)
+    rule = f"rule: unweighted kappa >= {ag.TRUST_THRESHOLD}"
+    if r.verdict == "PROVISIONAL":
+        outcome = "would pass" if r.trusted else "would fail"
+        lines.append(f"verdict:    PROVISIONAL (agent labels; {outcome} the rule; {rule})")
+    else:
+        lines.append(f"verdict:    {r.verdict} ({rule})")
     lines.extend(f"warning:    {w}" for w in r.warnings)
     return "\n".join(lines)
+
+
+def report_json(r: AgreementReport) -> dict[str, Any]:
+    """A JSON-safe dict: an undefined (NaN) number becomes ``null``."""
+
+    def clean(v: Any) -> Any:
+        if isinstance(v, float) and math.isnan(v):
+            return None
+        if isinstance(v, dict):
+            return {k: clean(x) for k, x in v.items()}
+        if isinstance(v, (list, tuple)):
+            return [clean(x) for x in v]
+        return v
+
+    doc = dataclasses.asdict(r) | {"verdict": r.verdict, "warnings": r.warnings}
+    return dict(clean(doc))
+
+
+def exit_code(r: AgreementReport) -> int:
+    """0 trusted, 3 untrusted, 4 provisional (agent labels)."""
+    return {"trusted": 0, "UNTRUSTED": 3, "PROVISIONAL": 4}[r.verdict]
