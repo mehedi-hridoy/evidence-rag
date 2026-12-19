@@ -1,6 +1,6 @@
 # ADR-0042: Bake-off Outcome: Generator, Abstain Prompt, LLM Memory and Regenerate Seed
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-19)
 - **Date:** 2026-12-19
 - **Supersedes in part:** ADR-0041 §1 (`OLLAMA_MAX_LOADED_MODELS`), §3 (one fixed seed for every request), §4 (Gemma E4B pin, `max_loaded_models`)
 
