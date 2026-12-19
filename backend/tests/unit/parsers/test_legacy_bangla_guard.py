@@ -7,7 +7,11 @@ import pytest
 from fakes import make_pdf
 
 from evidencerag.adapters.parsers import markdown, pdf, text
-from evidencerag.adapters.parsers.common import is_legacy_font, looks_like_legacy_text
+from evidencerag.adapters.parsers.common import (
+    check_fonts,
+    is_legacy_font,
+    looks_like_legacy_text,
+)
 from evidencerag.domain.document import LegacyBangla, ParseRejected
 
 BIJOY = "Avwg †Zvgv‡K fvjevwm| Avgvi †mvbvi evsjv, Avwg †Zvgvq fvjevwm| Avgvi †`‡ki gvwU"
@@ -35,9 +39,10 @@ def test_corpus_markdown_is_not_flagged() -> None:
     [
         ("SutonnyMJ", True),
         ("ABCDEF+SutonnyMJ-Bold", True),
-        ("SutonnyOMJ", True),
         ("Bijoy", True),
-        ("RupaliMJ", True),
+        ("RupaliMJ", False),  # a bare MJ suffix is not a signal
+        ("HGMJ-Regular", False),
+        ("Helvetica-BoldMJ", False),
         ("Helvetica", False),
         ("ABCDEF+TimesNewRomanPSMT", False),
         ("NotoSansBengali-Regular", False),
@@ -103,3 +108,25 @@ def test_ingest_maps_the_guard_to_its_own_error_code() -> None:
         _prepare([IncomingFile(filename="b.txt", data=(BIJOY * 3).encode())], PARSERS)
     assert info.value.code == "legacy_bangla_encoding"
     assert _SERVICE_STATUS[LegacyBanglaEncoding] == 422
+
+
+def test_real_bangla_in_a_sutonny_named_font_is_accepted() -> None:
+    check_fonts(("ABCDEF+SutonnyOMJ", ch) for ch in UNICODE_BN)  # no raise
+
+
+def test_latin_glyphs_in_a_legacy_font_are_rejected() -> None:
+    with pytest.raises(LegacyBangla):
+        check_fonts(("SutonnyMJ", ch) for ch in "Avgvi evsjv")
+
+
+def test_mj_named_latin_font_with_english_is_accepted() -> None:
+    doc = pdf.parse(make_pdf(["Normal English text in an MJ font"], base_font="HGMJ-Regular"))
+    assert doc.text.startswith("Normal English")
+
+
+def test_short_page_with_footnote_daggers_is_not_rejected_per_page() -> None:
+    title = "Report \u2020\u2021\u2020\u2021\u2020\u2021\u2020"  # 7 marks in a short page
+    assert looks_like_legacy_text(title)
+    body = " ".join(["ordinary english words about retrieval"] * 40)
+    doc = pdf.parse(make_pdf([title, body]))
+    assert "retrieval" in doc.text

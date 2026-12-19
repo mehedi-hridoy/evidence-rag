@@ -34,9 +34,8 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
             pages: list[tuple[int, str]] = []
             total = 0
             for number, page in enumerate(pdf.pages, start=1):
-                check_fonts(str(c.get("fontname", "")) for c in page.chars if c["text"].strip())
+                check_fonts((str(c.get("fontname", "")), c["text"]) for c in page.chars)
                 page_text = _normalise(page.extract_text() or "")
-                check_text(page_text)
                 page.close()  # free pdfminer layout objects page by page
                 if page_text:
                     total += len(page_text)
@@ -54,6 +53,7 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
     if not pages:
         raise ParseRejected("no extractable text: scanned PDFs are not supported")
 
+    check_text("\n".join(t for _, t in pages))  # whole document, not per page
     parts: list[str] = []
     sections: list[Section] = []
     pos = 0

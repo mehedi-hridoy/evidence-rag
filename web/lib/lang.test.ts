@@ -1,21 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { detectLang } from "./lang";
 
+// Cases copied from backend tests/unit/core/test_language.py (PR #150); "en"/"other" -> undefined.
+const CASES: [string, "bn" | undefined][] = [
+  ["How do I reset my password?", undefined],
+  ["Café résumé naïve", undefined],
+  ["পাসওয়ার্ড কীভাবে রিসেট করব?", "bn"],
+  ["", undefined],
+  ["   \n", undefined],
+  ["12345 6789", undefined],
+  ["?!... --", undefined],
+  ["पासवर्ड कैसे बदलें", undefined],
+  ["пароль", undefined],
+  ["আমি API key চাই", "bn"],
+  ["Reset করুন password now please", undefined],
+  ["ab কখ", "bn"],
+  ["abcd কখ", "bn"],
+  ["abcdefg কখ", undefined],
+  ["2024 সালের রিপোর্ট", "bn"],
+  ["ab कख", undefined],
+  ["See page ১২৩ and ৪৫৬", undefined], // Bengali digits are not letters
+];
+
 describe("detectLang", () => {
-  it("tags Bangla text", () => {
-    expect(detectLang("আমি তোমাকে ভালোবাসি।")).toBe("bn");
-  });
-  it("leaves English untagged", () => {
-    expect(detectLang("Hello, how do I declare a path parameter?")).toBeUndefined();
-  });
-  it("tags Bangla with a citation marker and Latin term", () => {
-    expect(detectLang("ফাস্টএপিআই (FastAPI) একটি ফ্রেমওয়ার্ক [1]")).toBe("bn");
-  });
-  it("leaves English with one Bangla word untagged", () => {
-    expect(detectLang("The word বাংলা means Bengali in the docs")).toBeUndefined();
-  });
-  it("handles empty and letterless text", () => {
-    expect(detectLang("")).toBeUndefined();
-    expect(detectLang("123 [1] !?")).toBeUndefined();
+  it.each(CASES)("%j -> %s", (text, want) => {
+    expect(detectLang(text)).toBe(want);
   });
 });

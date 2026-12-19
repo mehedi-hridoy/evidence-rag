@@ -66,3 +66,23 @@ def test_split_by_language_and_register_with_n(tmp_path: Path) -> None:
             {"key": "standard", "n_questions": 2, "n": 2, "mean": 0.5},
         ],
     }
+
+
+def test_nfc_evidence_matches_nfc_stored_text(tmp_path: Path) -> None:
+    import unicodedata
+    from uuid import uuid4
+
+    from evidencerag.core.evaluation.resolve import resolve
+    from evidencerag.domain.ids import DocumentId
+
+    raw = "এটি কীভাবে হয়"  # য় as U+09DF, a composition exclusion: NFC decomposes it
+    stored = unicodedata.normalize("NFC", f"আজ {raw} বলুন")
+    assert "য়" not in stored
+    row = question("q1", raw, evidence=(("a.md", raw),))
+    path = write_golden(tmp_path, [row])
+    g = load_golden(path)
+    q = g.questions[0]
+    assert q.evidence[0].text == unicodedata.normalize("NFC", raw)
+    span = resolve(q.evidence[0], stored, document_id=DocumentId(uuid4()), question_id=q.id)
+    assert stored[span.start : span.end] == q.evidence[0].text
+    assert g.sha256 == sha256_hex(path.read_bytes())  # identity over the raw bytes
