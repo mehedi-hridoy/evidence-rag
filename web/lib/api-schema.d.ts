@@ -622,6 +622,8 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /** Language */
+            language: string | null;
         };
         /** ExcludedOut */
         ExcludedOut: {
@@ -824,6 +826,17 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        /** PairCellOut */
+        PairCellOut: {
+            /** Document Language */
+            document_language: string;
+            /** Metrics */
+            metrics: components["schemas"]["MetricOut"][];
+            /** N Questions */
+            n_questions: number;
+            /** Query Language */
+            query_language: string;
+        };
         /** PassageOut */
         PassageOut: {
             /** After */
@@ -869,6 +882,24 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+        };
+        /** QueryLanguageCellOut */
+        QueryLanguageCellOut: {
+            /** Language */
+            language: string;
+            /** Metrics */
+            metrics: components["schemas"]["MetricOut"][];
+            /** N Questions */
+            n_questions: number;
+        };
+        /** RegisterCellOut */
+        RegisterCellOut: {
+            /** Metrics */
+            metrics: components["schemas"]["MetricOut"][];
+            /** N Questions */
+            n_questions: number;
+            /** Register */
+            register: string;
         };
         /** RenameCollectionRequest */
         RenameCollectionRequest: {
@@ -949,6 +980,7 @@ export interface components {
             sensitivity: components["schemas"]["SensitivityOut"][];
             /** Split */
             split: string;
+            splits: components["schemas"]["RunSplitsOut"] | null;
             /** Status */
             status: string;
         };
@@ -1014,6 +1046,17 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** RunSplitsOut */
+        RunSplitsOut: {
+            /** By Language Pair */
+            by_language_pair: components["schemas"]["PairCellOut"][];
+            /** By Query Language */
+            by_query_language: components["schemas"]["QueryLanguageCellOut"][];
+            /** By Register */
+            by_register: components["schemas"]["RegisterCellOut"][];
+            /** Document Language Basis */
+            document_language_basis: string;
         };
         /** RunSummaryOut */
         RunSummaryOut: {
