@@ -245,6 +245,7 @@ class RunDetailConfigOut(BaseModel):
 
 class _RunBase(BaseModel):
     id: UUID
+    mode: Literal["retrieval", "answer"]
     status: str
     created_at: datetime
     finished_at: datetime | None
@@ -279,7 +280,54 @@ class SensitivityOut(BaseModel):
     hit_at_budget: MetricOut
 
 
+class AbstentionOut(BaseModel):
+    n: int  # unanswerable questions
+    n_answerable: int
+    tp: int
+    fp: int
+    fn: int
+    precision: float | None
+    recall: float | None
+
+
+class MeanOut(BaseModel):
+    mean: float | None
+    n: int
+
+
+class VerdictsOut(BaseModel):
+    n_questions: int
+    claims_total: int
+    supported: int
+    misattributed: int
+    unsupported: int
+    uncited: int
+    micro: dict[str, float | None]
+    macro_supported_share: MeanOut
+
+
+class ParseErrorOut(BaseModel):
+    rate: float | None
+    n: int
+
+
+class CitationsOut(BaseModel):
+    total: int
+    unresolved: int
+
+
+class AnswerReportOut(BaseModel):
+    metric_version: int
+    n_items: int
+    abstention: AbstentionOut
+    verdicts: VerdictsOut
+    verify_parse_error: ParseErrorOut
+    length_count: int
+    citations: CitationsOut
+
+
 class RunDetailOut(_RunBase):
+    answer: AnswerReportOut | None  # only answer runs
     config: RunDetailConfigOut
     environment: dict[str, Any]
     metric_version: int

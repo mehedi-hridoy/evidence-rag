@@ -10,10 +10,17 @@ import numpy as np
 
 from evidencerag.adapters.storage import runs_read as read
 from evidencerag.adapters.storage.db import Pool
+from evidencerag.core.evaluation import answer_metrics as am
 from evidencerag.core.evaluation import retrieval_metrics as rm
 from evidencerag.core.evaluation import stats
+from evidencerag.services.answer_report import ANSWER_METRIC_KEYS
 from evidencerag.services.errors import NothingToCompare, RunNotFound, RunsNotComparable
-from evidencerag.services.run_reports import metric_ref, run_ref, validate_budget_theta
+from evidencerag.services.run_reports import (
+    MetricRef,
+    metric_ref,
+    run_ref,
+    validate_budget_theta,
+)
 
 
 async def compare_runs(
@@ -37,10 +44,21 @@ async def compare_runs(
                 f"{rb.dataset}/{rb.dataset_version}/{rb.split}"
             )
         ds = {"dataset": ra.dataset, "dataset_version": ra.dataset_version}
-        main = metric_ref(metric, budget=budget, theta=theta, **ds)
-        hit = metric_ref("hit_at_budget", budget=budget, theta=theta, **ds)
+        if metric in am.ANSWER_METRICS:
+            # Answer metrics exist only for answer runs, under their own metric version.
+            if ra.mode != "answer" or rb.mode != "answer":
+                raise RunsNotComparable(
+                    f"{metric} is an answer metric; both runs must be answer runs "
+                    f"(got {ra.mode} and {rb.mode})"
+                )
+            main = MetricRef(metric, {}, ANSWER_METRIC_KEYS[metric])
+            hit = main  # McNemar on "value > 0" of the compared metric
+            version = am.ANSWER_METRIC_VERSION
+        else:
+            main = metric_ref(metric, budget=budget, theta=theta, **ds)
+            hit = metric_ref("hit_at_budget", budget=budget, theta=theta, **ds)
+            version = rm.METRIC_VERSION
         keys = list({main.key, hit.key})
-        version = rm.METRIC_VERSION
         items_a = await read.done_item_values(conn, run_a, keys, metric_version=version)
         items_b = await read.done_item_values(conn, run_b, keys, metric_version=version)
 
@@ -106,7 +124,7 @@ async def compare_runs(
         "losses": losses,
         "ties": ties,
         "mcnemar": {
-            "metric": "hit_at_budget",
+            "metric": hit.name,
             "n": len(hit_ids),
             "a_only": mc.a_only,
             "b_only": mc.b_only,

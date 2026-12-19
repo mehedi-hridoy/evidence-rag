@@ -38,12 +38,14 @@ class RunRow:
     done: int
     failed: int
     pending: int
+    mode: str = "retrieval"
 
 
 _RUN_SELECT = """
 SELECT r.id, r.status, r.created_at, r.finished_at, c.id, c.name, r.build_id, r.config_hash,
        pc.name, pc.body, r.dataset, r.dataset_version, r.split, r.git_commit, r.environment,
-       COALESCE(s.total, 0), COALESCE(s.done, 0), COALESCE(s.failed, 0), COALESCE(s.pending, 0)
+       COALESCE(s.total, 0), COALESCE(s.done, 0), COALESCE(s.failed, 0), COALESCE(s.pending, 0),
+       r.mode
 FROM runs r
 JOIN index_builds b ON b.id = r.build_id
 JOIN collections c ON c.id = b.collection_id
@@ -81,6 +83,7 @@ def _run_row(r: TupleRow) -> RunRow:
         done=r[16],
         failed=r[17],
         pending=r[18],
+        mode=r[19],
     )
 
 
@@ -251,3 +254,36 @@ async def list_pipeline_configs(conn: Conn, *, limit: int) -> list[PipelineConfi
         )
         for r in await cur.fetchall()
     ]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AnswerItem:
+    question_id: str
+    answerable: bool | None
+    finish_reason: str | None  # generate stage, e.g. ``length``
+    values: dict[str, float | None]  # answer metric name -> stored value (absent = not computed)
+
+
+async def answer_items(
+    conn: Conn, run_id: UUID, *, metric_version: int, params_hash: str
+) -> list[AnswerItem]:
+    """Done items of an answer run with their stored answer values, ordered by question id."""
+    cur = await conn.execute(
+        "SELECT ri.question_id, ri.answerable, t.stages -> 'generate' ->> 'finish_reason',"
+        " mv.metric, mv.value"
+        " FROM run_items ri JOIN traces t ON t.id = ri.trace_id"
+        " LEFT JOIN metric_values mv ON mv.trace_id = ri.trace_id"
+        "  AND mv.metric_version = %s AND mv.params_hash = %s"
+        " WHERE ri.run_id = %s AND ri.status = 'done'"
+        ' ORDER BY ri.question_id COLLATE "C"',
+        (metric_version, params_hash, run_id),
+    )
+    by_q: dict[str, AnswerItem] = {}
+    for qid, answerable, finish, metric, value in await cur.fetchall():
+        item = by_q.setdefault(
+            qid,
+            AnswerItem(question_id=qid, answerable=answerable, finish_reason=finish, values={}),
+        )
+        if metric is not None:
+            item.values[metric] = value
+    return list(by_q.values())
