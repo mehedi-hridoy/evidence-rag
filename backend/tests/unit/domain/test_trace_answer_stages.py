@@ -29,7 +29,7 @@ def test_new_fields_round_trip_and_ms_does_not_change_det_hash() -> None:
 
     def ver(ms: float) -> VerifyStage:
         return VerifyStage(
-            verifier="llm", ms=ms, claims=1, thresholds=(("supported", 0.5),), prompt_version=1,
+            verifier="nli", ms=ms, claims=1, thresholds=(("supported", 0.5),), prompt_version=1,
             verdicts=(verdict,),
         )  # fmt: skip
 
@@ -56,3 +56,14 @@ def test_unset_fields_are_not_emitted() -> None:
         "total_ms",
     }
     assert set(stages["verify"]) == {"verifier", "ms", "claims", "model", "revision"}
+
+
+def test_llm_verdicts_have_no_score_key_but_nli_verdicts_do() -> None:
+    v = Verdict(sentence_idx=0, verdict="uncited", start=0, end=1)
+
+    def stage(name: str) -> dict[str, object]:
+        t = _trace(verify=VerifyStage(verifier=name, ms=0, claims=1, verdicts=(v,)))
+        return t.stages_to_json()["verify"]["verdicts"][0]  # type: ignore[no-any-return]
+
+    assert "score" not in stage("llm")
+    assert stage("nli")["score"] == 0.0

@@ -120,7 +120,7 @@ async def start(
         git_commit=COMMIT,
         mode="answer",
         verifier=verifier or (verifier_for(deps, body.get("verify")) if "verify" in body else None),
-        llm_namespace=NS,
+        llm=deps.llm,
     )
 
 
@@ -140,7 +140,7 @@ async def execute(
         verifier=kw.pop(
             "verifier", verifier_for(deps, body.get("verify")) if "verify" in body else None
         ),
-        llm_namespace=NS,
+        verify_timeout_s=120.0,
         sleep=kw.pop("sleep", _no_sleep),
         **kw,
     )
@@ -368,11 +368,12 @@ def test_mode_and_verifier_mismatches_raise_run_mismatch(
         with pytest.raises(RunMismatch, match="no verifier"):
             await execute(pool, rid, golden, deps, verifier=None)
         # different cache namespace
+        other_ns = make_engine(pool, FakeLLMClient(), "other")
         with pytest.raises(RunMismatch, match="llm_namespace"):
             await runs.execute_run(
                 pool, run_id=rid, config_body=CONFIG, golden=golden, embedder=FakeEmbedder(),
-                git_commit=COMMIT, mode="answer", engine=deps,
-                verifier=verifier_for(deps), llm_namespace="other",
+                git_commit=COMMIT, mode="answer", engine=other_ns,
+                verifier=verifier_for(deps), verify_timeout_s=120.0,
             )  # fmt: skip
         # a retrieval run resumed as answer
         plain = await runs.start_run(
@@ -426,3 +427,24 @@ def test_cli_answer_run_and_exit_code_2_on_cap(
     assert rid is not None
     bad = runner.invoke(cli.app, ["run", "--golden", str(golden), "--resume", str(rid[0])])
     assert bad.exit_code == 2, bad.output
+
+
+def test_start_run_environment_cannot_overwrite_verifier_or_namespace(
+    migrated_db_url: str, golden: GoldenSet
+) -> None:
+    async def scenario(pool: Pool) -> None:
+        world = await make_world(pool)
+        deps = make_engine(pool, FakeLLMClient())
+        rid = await runs.start_run(
+            pool, build_id=world.build_id, config_body=CONFIG, golden=golden, split=Split.DEV,
+            git_commit=COMMIT, mode="answer", verifier=verifier_for(deps), llm=deps.llm,
+            environment={"verifier": "forged", "llm_namespace": "forged", "extra": 1},
+        )  # fmt: skip
+        async with pool.connection() as conn:
+            run = await repo.get_run(conn, rid)
+        assert run is not None
+        assert run.environment["llm_namespace"] == NS == deps.llm.namespace  # type: ignore[attr-defined]
+        assert run.environment["verifier"]["verifier"] == "fake"
+        assert run.environment["extra"] == 1
+
+    run_async(migrated_db_url, scenario)

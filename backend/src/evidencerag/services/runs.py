@@ -36,7 +36,7 @@ from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.evaluation.split import Split
 from evidencerag.core.lexical.tokenize import TOKENIZER_VERSION
-from evidencerag.core.llm import LLMError
+from evidencerag.core.llm import LLMClient, LLMError
 from evidencerag.domain.ids import IndexBuildId, QuestionId, RunId
 from evidencerag.domain.index_build import BuildStatus, IndexBuild
 from evidencerag.domain.pipeline import (
@@ -73,7 +73,6 @@ Mode = Literal["retrieval", "answer"]
 DEFAULT_MAX_LLM_CALLS = 200  # uncached calls per run (user decision 2026-12-14, ADR-0040 §6)
 MAX_CONSECUTIVE_FAILURES = 5  # answer mode: then the run stops as incomplete
 LLM_RETRY_DELAYS_S = (2.0, 8.0)  # retryable LLMError: 2 retries
-DEFAULT_VERIFY_TIMEOUT_S = 300.0
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -136,7 +135,7 @@ async def start_run(
     environment: dict[str, Any] | None = None,
     mode: Mode = "retrieval",
     verifier: Verifier | None = None,
-    llm_namespace: str | None = None,
+    llm: LLMClient | None = None,
     max_llm_calls: int = DEFAULT_MAX_LLM_CALLS,
 ) -> RunId:
     """Create the run and its pending items. Does not execute anything.
@@ -154,7 +153,7 @@ async def start_run(
         _check_cost_cap(chat, len(golden.split(split)), max_llm_calls, "new run")
         mode_env = {
             "verifier": None if verifier is None else _plain(verifier.identity),
-            "llm_namespace": llm_namespace,
+            "llm_namespace": _namespace(llm),
         }
     elif "verify" in parsed.body:
         raise RunMismatch("a retrieval run cannot have a verify block; use answer mode")
@@ -173,7 +172,7 @@ async def start_run(
             dataset_version=golden.version,
             split=split.value,
             git_commit=git_commit,
-            environment={**_environment(golden), **mode_env, **(environment or {})},
+            environment={**_environment(golden), **(environment or {}), **mode_env},
             questions=questions,
             mode=mode,
         )
@@ -196,8 +195,7 @@ async def execute_run(
     engine: EngineDeps | None = None,
     verifier: Verifier | None = None,
     max_llm_calls: int = DEFAULT_MAX_LLM_CALLS,
-    verify_timeout_s: float = DEFAULT_VERIFY_TIMEOUT_S,
-    llm_namespace: str | None = None,
+    verify_timeout_s: float | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> RunOutcome:
     """Process the pending (and with ``retry_failed`` the failed) items of a run.
@@ -221,6 +219,8 @@ async def execute_run(
     if mode == "answer":
         if engine is None:
             raise ValueError("answer mode needs an engine")
+        if verify_timeout_s is None:
+            raise ValueError("answer mode needs verify_timeout_s (Settings.eval_verify_timeout_s)")
         chat = _chat_config(parsed)
         _check_verifier(chat.verify, verifier)
         answer = _AnswerSetup(
@@ -235,7 +235,7 @@ async def execute_run(
             verifier=verifier,
             max_llm_calls=max_llm_calls,
             verify_timeout_s=verify_timeout_s,
-            llm_namespace=llm_namespace,
+            llm_namespace=_namespace(engine.llm),
             sleep=sleep,
         )
     elif "verify" in parsed.body:
@@ -452,6 +452,12 @@ class _AnswerSetup:
 @dataclass(slots=True)
 class _Budget:
     used: int = 0  # uncached LLM calls made so far in this execution
+
+
+def _namespace(llm: LLMClient | None) -> str | None:
+    """The replay-cache namespace, read from the client itself so it cannot drift."""
+    ns = getattr(llm, "namespace", None)
+    return ns if isinstance(ns, str) else None
 
 
 def _chat_config(parsed: ParsedConfig) -> ChatConfig:

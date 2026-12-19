@@ -13,20 +13,16 @@ from evidencerag.adapters.embedders.cache import CachedEmbedder
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.git import GitError, current_commit
 from evidencerag.adapters.golden import GoldenFormatError, GoldenSet, load_golden
-from evidencerag.adapters.llm.cache import CachedLLMClient
-from evidencerag.adapters.llm.fake import FakeLLMClient
-from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
+from evidencerag.adapters.llm.factory import make_llm_clients
 from evidencerag.adapters.pipeline_yaml import PipelineYamlError, load_pipeline_yaml
 from evidencerag.adapters.rerankers.factory import make_reranker
 from evidencerag.adapters.storage import pipeline_configs
 from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
-from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
 from evidencerag.adapters.verifiers.factory import make_verifier
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.split import Split
-from evidencerag.core.llm import LLMClient
 from evidencerag.domain.ids import RunId
 from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import Reranker
@@ -74,40 +70,17 @@ def _is_config_file(value: str) -> bool:
 
 def _answer_setup(
     pool: Pool, settings: Settings, body: dict[str, object], embedder: Embedder
-) -> tuple[EngineDeps, Verifier | None, str, Callable[[], Awaitable[None]]]:
+) -> tuple[EngineDeps, Verifier | None, Callable[[], Awaitable[None]]]:
     """The engine deps (replay-cached LLM), the verifier named by the config's ``verify`` block,
-    the cache namespace, and a closer for the HTTP client."""
+    and a closer for the HTTP client."""
     parsed = runs.parse_retrieval_config(dict(body))
     try:
         chat = ChatConfig.from_body(parsed.body, parsed.config_hash)
     except ValueError as exc:
         raise InvalidPipelineConfig(f"--answer: {exc}") from exc
-    inner: LLMClient
-    http: OpenAICompatClient | None = None
-    if settings.llm_provider == "openai":
-        price = None
-        if (
-            settings.llm_price_in_per_mtok is not None
-            and settings.llm_price_out_per_mtok is not None
-        ):
-            price = (settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
-        http = inner = OpenAICompatClient(
-            settings.llm_base_url,
-            settings.llm_api_key.get_secret_value(),
-            first_token_timeout_s=settings.llm_first_token_timeout_s,
-            price_per_mtok=price,
-            reasoning_effort=settings.llm_reasoning_effort,
-        )
-        namespace = f"openai:{settings.llm_runtime_id or settings.llm_base_url}"
-    else:
-        inner = FakeLLMClient()
-        namespace = "fake"
-    cached = CachedLLMClient(
-        inner,
-        PgLLMCacheStore(pool),
-        namespace=namespace,
-        reasoning_effort=settings.llm_reasoning_effort if http is not None else None,
-    )
+    clients = make_llm_clients(settings, pool, cache_fake=True)
+    cached = clients.cached
+    http = clients.http
     deps = EngineDeps(
         pool=pool,
         query_embedder=embedder,
@@ -124,7 +97,7 @@ def _answer_setup(
         if http is not None:
             await http.aclose()
 
-    return deps, verifier, namespace, close
+    return deps, verifier, close
 
 
 def register(app: typer.Typer) -> None:
@@ -232,10 +205,9 @@ def register(app: typer.Typer) -> None:
                     name, body = config, found[0].body
             deps: EngineDeps | None = None
             verifier: Verifier | None = None
-            namespace: str | None = None
             close: Callable[[], Awaitable[None]] | None = None
             if answer:
-                deps, verifier, namespace, close = _answer_setup(
+                deps, verifier, close = _answer_setup(
                     pool, settings, body, CachedEmbedder(embedder_base, PgEmbeddingCache(pool))
                 )
             mode: runs.Mode = "answer" if answer else "retrieval"
@@ -252,7 +224,7 @@ def register(app: typer.Typer) -> None:
                         config_name=name,
                         mode=mode,
                         verifier=verifier,
-                        llm_namespace=namespace,
+                        llm=None if deps is None else deps.llm,
                         max_llm_calls=max_llm_calls,
                     )
                 else:
@@ -273,7 +245,6 @@ def register(app: typer.Typer) -> None:
                     verifier=verifier,
                     max_llm_calls=max_llm_calls,
                     verify_timeout_s=settings.eval_verify_timeout_s,
-                    llm_namespace=namespace,
                 )
             finally:
                 if close is not None:

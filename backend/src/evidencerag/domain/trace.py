@@ -274,7 +274,8 @@ class Trace:
                         "sentence_idx": x.sentence_idx,
                         "verdict": x.verdict,
                         "chunk_id": None if x.chunk_id is None else str(x.chunk_id),
-                        "score": x.score,
+                        # score is for nli/fake only; the llm verifier has none (ADR-0040 §4)
+                        **({} if self.verify.verifier == "llm" else {"score": x.score}),
                         "start": x.start,
                         "end": x.end,
                     }
@@ -410,7 +411,7 @@ class Trace:
                             chunk_id=None
                             if x["chunk_id"] is None
                             else ChunkId(UUID(x["chunk_id"])),
-                            score=float(x["score"]),
+                            score=float(x.get("score", 0.0)),
                             start=x["start"],
                             end=x["end"],
                         )
