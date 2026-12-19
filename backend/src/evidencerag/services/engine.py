@@ -55,6 +55,7 @@ class EngineDeps:
     lexical: LexicalIndexCache = field(default_factory=LexicalIndexCache)
     reranker: Reranker | None = None  # required only by configs with rerank.enabled
     verifier: Verifier | None = None  # ANS-4: None skips verification
+    multilingual_verifier: Verifier | None = None  # for Bangla answers or contexts (#145)
     verify_timeout_s: float = 10.0
 
 

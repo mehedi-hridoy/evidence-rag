@@ -639,6 +639,7 @@ async def _verify(
             deps.verifier,
             text,
             prepared.chunks,
+            multilingual=deps.multilingual_verifier,
             timeout_s=deps.verify_timeout_s,
             log_extra={"generation_id": str(generation_id)},
         )

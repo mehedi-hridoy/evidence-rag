@@ -155,6 +155,10 @@ class VerifyStage:
     claims: int
     model: str | None = None
     revision: str | None = None
+    # Routing inputs (#145): language of the answer and the distinct languages of the context
+    # chunks that have letters ("en" | "bn" | "other"). None on traces written before routing.
+    language: str | None = None
+    context_languages: tuple[str, ...] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "ms", float(self.ms))
@@ -248,6 +252,9 @@ class Trace:
                 "model": self.verify.model,
                 "revision": self.verify.revision,
             }
+            if self.verify.language is not None:  # omitted when unset: older hashes stay valid
+                stages["verify"]["language"] = self.verify.language
+                stages["verify"]["context_languages"] = list(self.verify.context_languages or ())
         return stages
 
     def to_json(self) -> dict[str, Any]:
@@ -359,6 +366,10 @@ class Trace:
                 claims=int(v["claims"]),
                 model=v.get("model"),
                 revision=v.get("revision"),
+                language=v.get("language"),
+                context_languages=(
+                    None if v.get("context_languages") is None else tuple(v["context_languages"])
+                ),
             )
         return cls(
             origin=cast(Origin, origin),
