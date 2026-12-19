@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     verifier: Literal["nli", "llm", "fake"] | None = None
     verifier_supported_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     verifier_misattributed_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    # The 10 s default fits nli/mnli (chat uses mnli, ADR-0041 §8), not the llm verifier, which
+    # measured 16.7 s for 2 claims: raise it before using verifier=llm.
     verifier_timeout_s: float = 10.0
     max_concurrent_builds: int = Field(default=1, ge=1)  # per process; extra starts get 409
     build_shutdown_grace_s: float = 5.0

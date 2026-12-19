@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Mapping
 from typing import Any
 
 
@@ -13,7 +14,7 @@ def _normalise(value: Any) -> Any:
     """
     if isinstance(value, float):
         return int(value) if value.is_integer() else value
-    if isinstance(value, dict):
+    if isinstance(value, Mapping):
         return {k: _normalise(v) for k, v in value.items()}
     if isinstance(value, list | tuple):
         return [_normalise(v) for v in value]

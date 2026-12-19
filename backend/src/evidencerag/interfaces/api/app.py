@@ -134,7 +134,7 @@ def create_app(
                 verifier=make_chat_verifier(
                     settings.verifier,
                     embedder=settings.embedder,
-                    llm=chat_llm if llm is not None else app.state.cached_llm,
+                    llm=chat_llm,  # never the replay cache: it is for evaluation runs only (PRD §6)
                     llm_model=settings.llm_model,
                     thresholds=Thresholds(
                         supported=settings.verifier_supported_threshold,

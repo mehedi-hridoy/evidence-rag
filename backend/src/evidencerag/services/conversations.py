@@ -626,19 +626,31 @@ class _Final:
     verifier_error: bool = False
 
 
-async def _verify(deps: EngineDeps, text: str, prepared: Prepared) -> VerifyOutcome | None:
+async def _verify(
+    deps: EngineDeps, text: str, prepared: Prepared, generation_id: UUID
+) -> VerifyOutcome | None:
     """Run the verifier over the finished answer. None: it failed or timed out (never raises)."""
     verifier = deps.verifier
     assert verifier is not None
+    extra = {"generation_id": str(generation_id)}
     try:
         async with asyncio.timeout(deps.verify_timeout_s):
-            return await verifier.verify(
+            outcome = await verifier.verify(
                 build_claims(text, prepared.chunks),
                 {c.chunk_id: c.text for c in prepared.chunks},
             )
-    except Exception:
-        logger.exception("claim verification failed")
+    except TimeoutError:
+        logger.warning("claim verification timed out", extra=extra)
         return None
+    except asyncio.CancelledError:
+        logger.warning("claim verification cancelled", extra=extra)
+        raise
+    except Exception:
+        logger.exception("claim verification failed", extra=extra)
+        return None
+    if outcome.error is not None:
+        logger.warning("claim verification failed: %s", outcome.error, extra=extra)
+    return outcome
 
 
 async def _finalize(
@@ -725,7 +737,7 @@ async def _terminal_transaction(
         and prepared.chunks
         and text
     ):
-        verified = await _verify(deps, text, prepared)
+        verified = await _verify(deps, text, prepared, generation_id)
         if verified is not None:
             verdicts, verify_call = verified.verdicts, verified.call
         verifier_error = verdicts is None

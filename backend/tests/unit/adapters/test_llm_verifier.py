@@ -19,8 +19,8 @@ TEXTS = {A: "cats purr", B: "dogs bark"}
 GOOD = json.dumps(
     {
         "verdicts": [
-            {"id": 0, "verdict": "supported", "evidence": "c1"},
-            {"id": 2, "verdict": "unsupported", "evidence": None},
+            {"id": 0, "label": "supported", "evidence": "c1"},
+            {"id": 2, "label": "unsupported", "evidence": None},
         ]
     }
 )
@@ -110,3 +110,13 @@ def test_identity_has_prompt_version_not_thresholds_and_is_immutable() -> None:
         pass
     else:
         raise AssertionError("identity must be immutable")
+
+
+def test_chat_verifier_never_uses_the_replay_cache() -> None:
+    import inspect
+
+    from evidencerag.interfaces.api import app as app_mod
+
+    src = inspect.getsource(app_mod)
+    start = src.index("verifier=make_chat_verifier(")
+    assert "cached_llm" not in src[start : start + 400]
