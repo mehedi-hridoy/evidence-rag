@@ -4,8 +4,10 @@ from typing import Literal
 
 Language = Literal["en", "bn", "other"]
 
-# A strict majority of all letters decides; exactly half is not a majority.
-MAJORITY = 0.5
+# Bengali letters at or above this share of all letters make the text "bn" (design brief).
+BENGALI_SHARE = 0.3
+# Latin letters above this share make it "en".
+LATIN_MAJORITY = 0.5
 
 
 def _is_bengali(ch: str) -> bool:
@@ -22,15 +24,25 @@ def _is_latin(ch: str) -> bool:
     )
 
 
+def has_bengali(text: str) -> bool:
+    """True if any letter is Bengali-script (``"পদ্মা সেতু"`` inside English text counts).
+
+    Letterless text (digits, punctuation, tables of numbers) is False: for routing (#145),
+    chunks without letters must be ignored, not treated as English.
+    """
+    return any(ch.isalpha() and _is_bengali(ch) for ch in text)
+
+
 def text_language(text: str) -> Language:
-    """``"bn"`` if more than half of the letters are Bengali-script, ``"en"`` if more than half
-    are Latin-script, else ``"other"``.
+    """``"bn"`` if Bengali-script letters are at least 30% of all letters, else ``"en"`` if
+    Latin-script letters are more than half, else ``"other"``.
 
     Only letters (``str.isalpha``) count: digits, punctuation, spaces and combining marks are
     ignored, and letters of any other script (Devanagari, Arabic, ...) count against both.
-    Empty, digits-only or punctuation-only text has no letters and is ``"other"``. Latin script
-    stands in for English (no further language ID). Mixed text goes to the majority script; an
-    exact 50/50 split is ``"other"``.
+    Empty, digits-only or punctuation-only text has no letters and is ``"other"``; callers
+    routing on language (#145) must ignore such letterless chunks rather than rely on this.
+    Latin script stands in for English (no further language ID). The low Bengali threshold
+    means Bangla text with English terms ("আমি API key চাই") is still ``"bn"``.
     """
     letters = bn = latin = 0
     for ch in text:
@@ -43,8 +55,8 @@ def text_language(text: str) -> Language:
             latin += 1
     if letters == 0:
         return "other"
-    if bn / letters > MAJORITY:
+    if bn / letters >= BENGALI_SHARE:
         return "bn"
-    if latin / letters > MAJORITY:
+    if latin / letters > LATIN_MAJORITY:
         return "en"
     return "other"

@@ -75,7 +75,7 @@ def _old_loop_tokenize(text: str) -> list[str]:
     import unicodedata
 
     alnum = re.compile(r"[^\W_]")
-    joiners = frozenset("‌‍")
+    joiners = frozenset("\u200c\u200d")
 
     def inside(ch: str) -> bool:
         return alnum.match(ch) is not None or ch in joiners or unicodedata.category(ch)[0] == "M"
@@ -105,7 +105,7 @@ def test_regex_identical_to_v2_loop_on_20k_random_strings() -> None:
         [chr(c) for c in range(0x0980, 0x09FF)],  # Bengali, signs and virama included
         [chr(c) for c in range(0x0900, 0x097F)],  # Devanagari
         [chr(c) for c in range(0x0300, 0x0370)],  # combining accents
-        ["‌", "‍", "।", "॥", "_", " ", "\n", "-", ".", "é", "ß", "ﬁ"],
+        ["\u200c", "\u200d", "\u0964", "\u0965", "_", " ", "\n", "-", ".", "é", "ß", "ﬁ"],
     ]
     for _ in range(20_000):
         s = "".join(rng.choice(rng.choice(pools)) for _ in range(rng.randint(0, 30)))

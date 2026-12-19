@@ -168,6 +168,29 @@ describe("citations markdown and states", () => {
     expect(isAbstain({ ...base, text: "আপনার নথিগুলোতে এর উত্তর পাওয়া যায়নি। আরও" })).toBe(false);
     expect(isAbstain(base)).toBe(false);
   });
+  // Same table as backend tests/unit/core/test_language.py::ABSTAIN_CASES
+  const EN = "I could not find this in your documents.";
+  const BN = "আপনার নথিগুলোতে এর উত্তর পাওয়া যায়নি।";
+  const cases: [string, boolean][] = [
+    [EN, true],
+    [`"${EN}"`, true],
+    [EN.replace(/\.$/, ""), true],
+    [EN.toLowerCase(), true],
+    [`${EN} [c1]`, true],
+    [`${EN}[c1][c2]`, true],
+    [`\u201c${BN}\u201d`, true],
+    [`\u00ab${BN}\u00bb`, true],
+    [`'${EN}'`, true],
+    [BN.replace(/\u0964$/, ""), true],
+    [`${BN} [c1]`, true],
+    [`${EN} Also this.`, false],
+    [`Note. ${BN}`, false],
+    [`${EN} ${BN}`, false],
+    ["", false],
+  ];
+  it.each(cases)("abstain table %j", (text, want) => {
+    expect(isAbstain({ role: "assistant", text, finishReason: null })).toBe(want);
+  });
 });
 
 describe("verifier flags", () => {

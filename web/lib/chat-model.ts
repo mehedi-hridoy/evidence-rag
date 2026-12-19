@@ -191,10 +191,22 @@ export const ABSTAIN_PHRASES: readonly string[] = [
 ];
 export const ABSTAIN_PHRASE = ABSTAIN_PHRASES[0];
 
+/** Mirrors backend normalise_abstention (ADR-0040 section 10): markers, NFC, casefold,
+ * whitespace, surrounding quotes, final "." or danda. */
+export function normaliseAbstention(text: string): string {
+  const quotes = /^["'\u201c\u201d\u2018\u2019\u00ab\u00bb\s]+|["'\u201c\u201d\u2018\u2019\u00ab\u00bb\s]+$/g;
+  let t = text.replace(/\s*\[c\d+\]/g, "").normalize("NFC").toLowerCase();
+  t = t.split(/\s+/).filter(Boolean).join(" ").replace(quotes, "");
+  t = t.replace(/[.\u0964]+$/, "").trimEnd();
+  return t.replace(quotes, "");
+}
+
+const NORMALISED_ABSTAIN = new Set(ABSTAIN_PHRASES.map(normaliseAbstention));
+
 /** True when the engine declined to answer (no usable context), not a normal answer. */
 export function isAbstain(m: Pick<ChatMessage, "text" | "finishReason" | "role">): boolean {
   if (m.role !== "assistant") return false;
-  return m.finishReason === "no_context" || ABSTAIN_PHRASES.includes(m.text.trim().normalize("NFC"));
+  return m.finishReason === "no_context" || NORMALISED_ABSTAIN.has(normaliseAbstention(m.text));
 }
 
 interface MdNode {

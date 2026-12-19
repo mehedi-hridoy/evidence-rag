@@ -1,5 +1,6 @@
 """Answer-level constants (ADR-0032 §6, ADR-0040/0041)."""
 
+import re
 import unicodedata
 from collections.abc import Mapping
 from types import MappingProxyType
@@ -23,16 +24,29 @@ ABSTAIN_PHRASES: Mapping[str, str] = MappingProxyType(
 ABSTAIN_PHRASE = ABSTAIN_PHRASES["en"]
 
 
-def _normalise(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).split())
+_MARKER_RE = re.compile(r"\s*\[c\d+\]")
+_QUOTES = "\"'\u201c\u201d\u2018\u2019\u00ab\u00bb"
+_TERMINAL = ".\u0964"  # full stop, danda
 
 
-_NORMALISED_PHRASES = frozenset(_normalise(p) for p in ABSTAIN_PHRASES.values())
+def normalise_abstention(text: str) -> str:
+    """Canonical form for comparing an answer with an abstain phrase (ADR-0040 §10).
+
+    Removes ``[cN]`` markers, NFC, casefold, collapses whitespace, trims surrounding quotes
+    (straight, curly, guillemets) and the final ``.`` or ``।``.
+    """
+    t = unicodedata.normalize("NFC", _MARKER_RE.sub("", text)).casefold()
+    t = " ".join(t.split()).strip(_QUOTES + " ")
+    t = t.rstrip(_TERMINAL).rstrip()
+    return t.strip(_QUOTES + " ")
+
+
+_NORMALISED_PHRASES = frozenset(normalise_abstention(p) for p in ABSTAIN_PHRASES.values())
 
 
 def is_abstention(text: str) -> bool:
-    """True when the whole answer is one abstain phrase (strip, NFC, whitespace collapsed).
+    """True when the whole answer is one abstain phrase after ``normalise_abstention``.
 
-    A phrase followed or preceded by other text is not an abstention.
+    A phrase together with any other sentence is not an abstention.
     """
-    return _normalise(text) in _NORMALISED_PHRASES
+    return normalise_abstention(text) in _NORMALISED_PHRASES
