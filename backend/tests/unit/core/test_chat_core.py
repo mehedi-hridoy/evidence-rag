@@ -261,3 +261,11 @@ def test_render_prompt_is_deterministic_and_uses_question_language() -> None:
     a = render_prompt([], [_chunk(1)], "What do cats eat?")
     assert a == render_prompt([], [_chunk(1)], "What do cats eat?")
     assert a[0].content == system_prompt("What do cats eat?")
+
+
+def test_abstain_phrase_follows_question_language() -> None:
+    from evidencerag.core.context import abstain_phrase
+    from evidencerag.domain.answer import ABSTAIN_PHRASES
+
+    assert abstain_phrase("বিড়াল কী খায়?") == ABSTAIN_PHRASES["bn"]
+    assert abstain_phrase("What do cats eat?") == ABSTAIN_PHRASES["en"]

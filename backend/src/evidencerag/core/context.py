@@ -17,9 +17,14 @@ _PROMPT_HEAD = (
 )
 
 
+def abstain_phrase(question: str) -> str:
+    """Bangla phrase for a Bangla question, English for anything else (#137)."""
+    return ABSTAIN_PHRASES["bn" if text_language(question) == "bn" else "en"]
+
+
 def system_prompt(question: str) -> str:
     """System prompt naming only the abstain phrase for the question's language (#137)."""
-    phrase = ABSTAIN_PHRASES["bn" if text_language(question) == "bn" else "en"]
+    phrase = abstain_phrase(question)
     return (
         f"{_PROMPT_HEAD}"
         "If the context does not contain the answer, your whole reply must be exactly: "
