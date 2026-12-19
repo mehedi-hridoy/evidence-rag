@@ -155,3 +155,9 @@ class Conflict(ServiceError):
     """The request is valid but not allowed in the current state (e.g. not the last answer)."""
 
     code = "conflict"
+
+
+class JudgeRefused(ServiceError):
+    """A judge run that must not start: same model family as the generator, no stored answers."""
+
+    code = "judge_refused"
