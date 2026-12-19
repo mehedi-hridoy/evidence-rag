@@ -1,0 +1,62 @@
+"""Script-based language detection (ADR-0040, ANS-2). Pure. Agent-written core (waiver)."""
+
+from typing import Literal
+
+Language = Literal["en", "bn", "other"]
+
+# Bengali letters at or above this share of all letters make the text "bn" (design brief).
+BENGALI_SHARE = 0.3
+# Latin letters above this share make it "en".
+LATIN_MAJORITY = 0.5
+
+
+def _is_bengali(ch: str) -> bool:
+    return "ঀ" <= ch <= "৿"
+
+
+def _is_latin(ch: str) -> bool:
+    o = ord(ch)
+    return (
+        "a" <= ch <= "z"
+        or "A" <= ch <= "Z"
+        or 0xC0 <= o <= 0x24F  # Latin-1 Supplement letters, Latin Extended-A/B
+        or 0x1E00 <= o <= 0x1EFF  # Latin Extended Additional
+    )
+
+
+def has_bengali(text: str) -> bool:
+    """True if any letter is Bengali-script (``"পদ্মা সেতু"`` inside English text counts).
+
+    Letterless text (digits, punctuation, tables of numbers) is False: for routing (#145),
+    chunks without letters must be ignored, not treated as English.
+    """
+    return any(ch.isalpha() and _is_bengali(ch) for ch in text)
+
+
+def text_language(text: str) -> Language:
+    """``"bn"`` if Bengali-script letters are at least 30% of all letters, else ``"en"`` if
+    Latin-script letters are more than half, else ``"other"``.
+
+    Only letters (``str.isalpha``) count: digits, punctuation, spaces and combining marks are
+    ignored, and letters of any other script (Devanagari, Arabic, ...) count against both.
+    Empty, digits-only or punctuation-only text has no letters and is ``"other"``; callers
+    routing on language (#145) must ignore such letterless chunks rather than rely on this.
+    Latin script stands in for English (no further language ID). The low Bengali threshold
+    means Bangla text with English terms ("আমি API key চাই") is still ``"bn"``.
+    """
+    letters = bn = latin = 0
+    for ch in text:
+        if not ch.isalpha():
+            continue
+        letters += 1
+        if _is_bengali(ch):
+            bn += 1
+        elif _is_latin(ch):
+            latin += 1
+    if letters == 0:
+        return "other"
+    if bn / letters >= BENGALI_SHARE:
+        return "bn"
+    if latin / letters > LATIN_MAJORITY:
+        return "en"
+    return "other"

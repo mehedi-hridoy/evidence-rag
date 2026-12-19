@@ -9,7 +9,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from evidencerag.core.claims import parse_citations, resolve, split_sentences, strip_markers
-from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.domain.answer import is_abstention
 from evidencerag.domain.conversation import Citation
 from evidencerag.domain.ids import ChunkId
 from evidencerag.domain.retrieval import ContextChunk
@@ -76,7 +76,7 @@ def build_claims(text: str, chunks: Sequence[ContextChunk]) -> list[Claim]:
             if c.chunk_id is not None and c.chunk_id not in cited:
                 cited.append(c.chunk_id)
         claim_text = strip_markers(text[start:end])
-        if claim_text == ABSTAIN_PHRASE:  # the abstention is not a claim (ANS-2): no verdict
+        if is_abstention(claim_text):  # the abstention is not a claim (ANS-2): no verdict
             continue
         claims.append(
             Claim(

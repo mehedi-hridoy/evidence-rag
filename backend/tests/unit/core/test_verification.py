@@ -145,3 +145,9 @@ def test_apply_verdicts_stamps_rows_and_adds_sentinel_for_uncited() -> None:
         (1, "", None, "uncited"),
     ]
     assert (out[1].sentence_start, out[1].sentence_end) == (20, 26)
+
+
+def test_bangla_abstain_sentence_is_not_a_claim() -> None:
+    from evidencerag.domain.answer import ABSTAIN_PHRASES
+
+    assert build_claims(ABSTAIN_PHRASES["bn"], []) == []
