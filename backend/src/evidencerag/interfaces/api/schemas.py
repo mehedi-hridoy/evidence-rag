@@ -378,8 +378,6 @@ class ComparedQuestionOut(BaseModel):
 
 
 class CellComparisonOut(BaseModel):
-    mean_a: float
-    mean_b: float
     mean_diff: float
     interval: IntervalOut
     verdict: Literal["b_better", "a_better", "no_detectable_difference"]
@@ -392,7 +390,9 @@ class CellComparisonOut(BaseModel):
 class _CompareCell(BaseModel):
     n: int  # paired questions with a value in both runs
     status: Literal["ok", "skipped"]
-    reason: str | None  # "too_few_questions" when skipped
+    reason: Literal["too_few_questions"] | None  # set when skipped
+    mean_a: float | None  # null when n is 0; shown for skipped cells too
+    mean_b: float | None
     comparison: CellComparisonOut | None  # null when skipped
 
 
@@ -411,7 +411,9 @@ class QueryLanguageCompareCellOut(_CompareCell):
 
 class CompareSplitsOut(BaseModel):
     document_language_basis: str
+    inference: Literal["exploratory"]  # per-cell verdicts: no multiplicity correction (ADR-0044)
     min_n: int
+    strata_mismatch: int  # paired questions whose labels differ between run A and run B
     by_language_pair: list[PairCompareCellOut]
     by_register: list[RegisterCompareCellOut]
     by_query_language: list[QueryLanguageCompareCellOut]
