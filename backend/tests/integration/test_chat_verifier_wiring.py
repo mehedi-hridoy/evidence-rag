@@ -24,4 +24,5 @@ def test_chat_verifier_llm_is_not_the_cached_client(migrated_db_url: str) -> Non
         assert isinstance(verifier, LlmVerifier)
         assert isinstance(state.cached_llm, CachedLLMClient)  # the replay cache exists...
         assert not isinstance(verifier._llm, CachedLLMClient)  # ...but chat does not use it
+        assert verifier._llm is state.llm  # the client chat generation uses
         assert isinstance(verifier._llm, OpenAICompatClient)

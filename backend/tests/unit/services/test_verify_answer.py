@@ -9,7 +9,7 @@ from uuid import UUID
 
 import pytest
 
-from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.domain.answer import ABSTAIN_PHRASES
 from evidencerag.domain.ids import ChunkId, DocumentId
 from evidencerag.domain.retrieval import ContextChunk
 from evidencerag.domain.verification import (
@@ -18,7 +18,9 @@ from evidencerag.domain.verification import (
     Verdict,
     VerifyOutcome,
 )
-from evidencerag.services.verify import VerifierUnavailable, to_llm_call, verify_answer
+from evidencerag.services import verify as verify_mod
+from evidencerag.services.errors import VerifierUnavailable
+from evidencerag.services.verify import to_llm_call, verify_answer
 
 A = ChunkId(UUID(int=1))
 CHUNKS = [
@@ -74,12 +76,22 @@ def test_no_chunks_or_empty_text_short_circuits_without_a_call() -> None:
     assert v.calls == 0
 
 
-def test_abstention_goes_to_the_verifier_unless_skipped() -> None:
+@pytest.mark.parametrize("phrase", list(ABSTAIN_PHRASES.values()))
+def test_abstention_in_any_language_makes_no_claims_and_no_call(phrase: str) -> None:
     v = Stub(VerifyOutcome(verdicts=(Verdict(sentence_idx=0, verdict="uncited"),)))
-    assert run(v, ABSTAIN_PHRASE).verdicts != ()  # chat: SSE unchanged
-    assert v.calls == 1
-    r = run(v, ABSTAIN_PHRASE, skip_abstention=True)  # eval
-    assert (r.stage.claims, r.verdicts, r.call) == (0, (), None) and v.calls == 1
+    for text in (phrase, f"{phrase} [c1]"):
+        r = run(v, text)
+        assert (r.stage.claims, r.verdicts, r.call) == (0, (), None)
+    assert v.calls == 0
+
+
+def test_build_claims_failure_is_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def boom(text: str, chunks: Sequence[ContextChunk]) -> list[Claim]:
+        raise ValueError("bad")
+
+    monkeypatch.setattr(verify_mod, "build_claims", boom)
+    with pytest.raises(VerifierUnavailable):
+        run(Stub(VerifyOutcome(verdicts=())), "Cats purr [c1].")
 
 
 def test_parse_error_is_a_result_with_the_call_kept() -> None:
@@ -90,7 +102,7 @@ def test_parse_error_is_a_result_with_the_call_kept() -> None:
 def test_parse_error_logs_a_warning_with_generation_id(caplog: pytest.LogCaptureFixture) -> None:
     v = Stub(VerifyOutcome(verdicts=None, error="parse_error", call=CALL))
     with caplog.at_level(logging.WARNING):
-        run(v, "Cats purr [c1].", generation_id="g-1")
+        run(v, "Cats purr [c1].", log_extra={"generation_id": "g-1"})
     rec = next(r for r in caplog.records if "failed" in r.getMessage())
     assert rec.generation_id == "g-1"  # type: ignore[attr-defined]
 
@@ -107,7 +119,7 @@ def test_timeout_raises_unavailable_and_logs(caplog: pytest.LogCaptureFixture) -
             raise AssertionError
 
     with caplog.at_level(logging.WARNING), pytest.raises(VerifierUnavailable):
-        run(Slow(), "Cats purr [c1].", timeout_s=0.01, generation_id="g-2")
+        run(Slow(), "Cats purr [c1].", timeout_s=0.01, log_extra={"generation_id": "g-2"})
     rec = next(r for r in caplog.records if "timed out" in r.getMessage())
     assert rec.generation_id == "g-2"  # type: ignore[attr-defined]
 
@@ -123,7 +135,9 @@ def test_cancellation_reraises_cancelled_error(caplog: pytest.LogCaptureFixture)
 
     async def main() -> None:
         task = asyncio.create_task(
-            verify_answer(Hang(), "Cats purr [c1].", CHUNKS, timeout_s=30, generation_id="g-3")
+            verify_answer(
+                Hang(), "Cats purr [c1].", CHUNKS, timeout_s=30, log_extra={"generation_id": "g-3"}
+            )
         )
         await started.wait()
         task.cancel()

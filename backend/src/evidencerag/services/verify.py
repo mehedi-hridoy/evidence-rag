@@ -3,21 +3,17 @@
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from evidencerag.adapters.storage import generations as gen_repo
 from evidencerag.core.verification import build_claims
-from evidencerag.domain.answer import is_abstention
 from evidencerag.domain.retrieval import ContextChunk
 from evidencerag.domain.trace import VerifyStage
 from evidencerag.domain.verification import LlmCallRecord, Verdict, Verifier
+from evidencerag.services.errors import VerifierUnavailable
 
 logger = logging.getLogger(__name__)
-
-
-class VerifierUnavailable(Exception):
-    """The verifier timed out or raised. Never raised for a parse error (see ``VerifyResult``)."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -37,17 +33,16 @@ async def verify_answer(
     chunks: Sequence[ContextChunk],
     *,
     timeout_s: float,
-    skip_abstention: bool = False,
-    generation_id: str | None = None,
+    log_extra: Mapping[str, str] | None = None,
 ) -> VerifyResult:
-    """Verify ``text`` against ``chunks``. Raises ``VerifierUnavailable`` on timeout or exception;
-    cancellation propagates unchanged.
+    """Verify ``text`` against ``chunks``. Raises ``VerifierUnavailable`` on timeout or exception
+    (building the claims included); cancellation propagates unchanged.
 
-    No chunks or empty text: claims=0, no verdicts, no call, the verifier is not invoked.
-    ``skip_abstention`` extends that to an abstain phrase. Chat leaves it False so its SSE
-    sentences stay as they were (the abstain sentence is reported ``uncited``); eval sets it.
+    No claims (no chunks, empty text, or an abstain phrase, which ``build_claims`` drops):
+    claims=0, no verdicts, no call, and the verifier is not invoked. ``log_extra`` goes on the
+    warnings (chat passes the generation id).
     """
-    extra = {"generation_id": generation_id}
+    extra = dict(log_extra or {})
     started = time.perf_counter()
     identity = verifier.identity
     model = identity.get("model")
@@ -62,10 +57,10 @@ async def verify_answer(
             revision=None if revision is None else str(revision),
         )
 
-    if not chunks or not text or (skip_abstention and is_abstention(text)):
-        return VerifyResult(stage=stage(0), verdicts=(), call=None)
-    claims = build_claims(text, chunks)
     try:
+        claims = [] if not chunks or not text else build_claims(text, chunks)
+        if not claims:
+            return VerifyResult(stage=stage(0), verdicts=(), call=None)
         async with asyncio.timeout(timeout_s):
             outcome = await verifier.verify(claims, {c.chunk_id: c.text for c in chunks})
     except TimeoutError as exc:

@@ -97,6 +97,10 @@ class EngineError(Exception):
     """An unexpected failure inside answer_question (not an LLM error)."""
 
 
+class VerifierUnavailable(Exception):
+    """The verifier timed out or raised (not a parse error: that is a ``VerifyResult``)."""
+
+
 class RunNotFound(ServiceError):
     code = "run_not_found"
 

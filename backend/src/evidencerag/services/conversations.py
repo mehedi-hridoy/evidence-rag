@@ -66,6 +66,7 @@ from evidencerag.services.errors import (
     IndexIncompatible,
     InvalidInput,
     MessageNotFound,
+    VerifierUnavailable,
 )
 from evidencerag.services.generations import (
     FAILURE_MESSAGES,
@@ -75,12 +76,7 @@ from evidencerag.services.generations import (
     failure_info,
     generation_slot,
 )
-from evidencerag.services.verify import (
-    VerifierUnavailable,
-    VerifyResult,
-    to_llm_call,
-    verify_answer,
-)
+from evidencerag.services.verify import VerifyResult, to_llm_call, verify_answer
 from evidencerag.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -644,7 +640,7 @@ async def _verify(
             text,
             prepared.chunks,
             timeout_s=deps.verify_timeout_s,
-            generation_id=str(generation_id),
+            log_extra={"generation_id": str(generation_id)},
         )
     except VerifierUnavailable:
         return None
