@@ -1,5 +1,6 @@
 """#124: answer-mode evaluation runs (ADR-0040), against real Postgres and the fake LLM."""
 
+import dataclasses
 from collections.abc import AsyncGenerator
 from pathlib import Path
 from typing import Any
@@ -17,15 +18,20 @@ from evidencerag.adapters.llm.fake import FakeLLMClient
 from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
-from evidencerag.adapters.verifiers.factory import make_verifier
+from evidencerag.adapters.verifiers.entailment import FakeEntailment
+from evidencerag.adapters.verifiers.factory import make_multilingual_verifier, make_verifier
+from evidencerag.adapters.verifiers.llm_verifier import LlmVerifier
+from evidencerag.adapters.verifiers.verifier import EntailmentVerifier
 from evidencerag.core.evaluation.split import Split
+from evidencerag.core.language import has_bengali
 from evidencerag.core.llm import Delta, LLMBadRequestError, LLMProviderError, Message
-from evidencerag.domain.pipeline import VerifyConfig
+from evidencerag.domain.pipeline import MultilingualVerifyConfig, VerifyConfig
 from evidencerag.domain.verification import LlmCallRecord, VerifyOutcome
-from evidencerag.interfaces import cli
+from evidencerag.interfaces import cli, cli_runs
 from evidencerag.services import runs
 from evidencerag.services.engine import EngineDeps
 from evidencerag.services.errors import CostCapExceeded, RunMismatch
+from evidencerag.settings import Settings
 
 pytestmark = pytest.mark.integration
 
@@ -529,5 +535,198 @@ def test_variance_namespaces_replay_and_stable_sample(
                 setup=setup,
                 max_llm_calls=3,
             )
+
+    run_async(migrated_db_url, scenario)
+
+
+ML_CONFIG: dict[str, Any] = {
+    **CONFIG,
+    "verify": {"kind": "nli", "multilingual": {"kind": "fake", "supported_threshold": 0.7}},
+}
+
+
+class BanglaLLM(FakeLLMClient):
+    """Answers a Bangla question in Bangla, citing the first context block."""
+
+    async def stream(self, messages: list[Message], model: str, **kw: Any) -> AsyncGenerator[Delta]:
+        bangla = any(has_bengali(m.content) for m in messages)
+        self._answer = "পদ্মা সেতু বাংলাদেশে অবস্থিত [c1]." if bangla else None
+        async for d in super().stream(messages, model, **kw):
+            yield d
+
+
+def ml_verifiers(deps: EngineDeps) -> tuple[Any, Any]:
+    """An "nli" primary backed by the fake entailment (no model download) and the fake
+    multilingual verifier."""
+    primary = EntailmentVerifier(FakeEntailment(), name="nli")
+    multi = make_multilingual_verifier(
+        MultilingualVerifyConfig(kind="fake", supported_threshold=0.7),
+        llm=deps.llm,
+        default_model="fake-model",
+    )
+    return primary, multi
+
+
+async def start_ml(
+    pool: Pool, build_id: UUID, golden: GoldenSet, deps: EngineDeps, primary: Any, multi: Any
+) -> UUID:
+    return await runs.start_run(
+        pool,
+        build_id=build_id,
+        config_body=ML_CONFIG,
+        golden=golden,
+        split=Split.DEV,
+        git_commit=COMMIT,
+        mode="answer",
+        verifier=primary,
+        multilingual_verifier=multi,
+        llm=deps.llm,
+    )
+
+
+def test_bangla_items_route_to_the_multilingual_verifier(
+    migrated_db_url: str, tmp_path: Path
+) -> None:
+    rows = [question(f"fa-{i:03d}", f"how does thing {i} work?") for i in range(1, 9)]
+    rows += [question(f"fa-{i:03d}", f"পদ্মা সেতু {i} কোথায়?") for i in range(9, 17)]
+    golden = load_golden(write_golden(tmp_path, rows))
+    bangla = {q.id for q in golden.split(Split.DEV) if has_bengali(q.text)}
+    assert bangla and len(bangla) < len(golden.split(Split.DEV))
+
+    async def scenario(pool: Pool) -> None:
+        world = await make_world(pool)
+        deps = make_engine(pool, BanglaLLM())
+        primary, multi = ml_verifiers(deps)
+        rid = await start_ml(pool, world.build_id, golden, deps, primary, multi)
+        engine = dataclasses.replace(deps, multilingual_verifier=multi)
+        out = await execute(
+            pool, rid, golden, deps, body=ML_CONFIG, engine=engine, verifier=primary
+        )
+        assert out.status == "completed"
+        async with pool.connection() as conn:
+            run = await repo.get_run(conn, rid)
+            assert run is not None
+            assert run.environment["multilingual_verifier"]["verifier"] == "fake"
+            for qid, tid in await repo.done_items(conn, rid):
+                t = await repo.get_trace(conn, tid)
+                assert t is not None and t.verify is not None
+                assert t.verify.error is None and t.verify.verdicts
+                assert t.verify.verifier == ("fake" if qid in bangla else "nli")
+                assert t.verify.language == ("bn" if qid in bangla else "en")
+                # thresholds come from the verifier that ran, not always the primary
+                assert t.verify.thresholds is not None
+                assert dict(t.verify.thresholds)["supported"] == (0.7 if qid in bangla else 0.5)
+
+    run_async(migrated_db_url, scenario)
+
+
+def test_missing_or_changed_multilingual_verifier_is_refused(
+    migrated_db_url: str, golden: GoldenSet
+) -> None:
+    async def scenario(pool: Pool) -> None:
+        world = await make_world(pool)
+        deps = make_engine(pool, FakeLLMClient())
+        primary, multi = ml_verifiers(deps)
+        with pytest.raises(RunMismatch, match="multilingual"):
+            await start_ml(pool, world.build_id, golden, deps, primary, None)
+        async with pool.connection() as conn:
+            cur = await conn.execute("SELECT count(*) FROM runs")
+            row = await cur.fetchone()
+            assert row is not None and row[0] == 0
+        rid = await start_ml(pool, world.build_id, golden, deps, primary, multi)
+        with pytest.raises(RunMismatch, match="multilingual"):
+            await execute(pool, rid, golden, deps, body=ML_CONFIG, verifier=primary)
+        async with pool.connection() as conn:  # a run started before #192 stored no identity
+            await conn.execute(
+                "UPDATE runs SET environment = environment - 'multilingual_verifier' WHERE id = %s",
+                (rid,),
+            )
+        with pytest.raises(
+            RunMismatch, match=r"multilingual_verifier \(none recorded; start a new run\)"
+        ):
+            await execute(
+                pool,
+                rid,
+                golden,
+                deps,
+                body=ML_CONFIG,
+                verifier=primary,
+                engine=dataclasses.replace(deps, multilingual_verifier=multi),
+            )
+        assert await item_status(pool, rid) == {"pending": len(golden.split(Split.DEV))}
+
+    run_async(migrated_db_url, scenario)
+
+
+def test_cli_setup_builds_llm_multilingual_verifier_on_the_cached_client(
+    migrated_db_url: str,
+) -> None:
+    async def scenario(pool: Pool) -> None:
+        body = {
+            **CONFIG,
+            "verify": {"kind": "fake", "multilingual": {"kind": "llm", "model": "fake-model"}},
+        }
+        deps, _verifier, close = cli_runs._answer_setup(
+            pool, Settings(llm_provider="fake"), body, FakeEmbedder(), "variance:t:0"
+        )
+        await close()
+        multi = deps.multilingual_verifier
+        assert isinstance(multi, LlmVerifier)
+        assert multi._llm is deps.llm  # shared replay cache, namespace and call accounting
+
+    run_async(migrated_db_url, scenario)
+
+
+class FailingAfterLLM(FakeLLMClient):
+    """Behaves like the fake, then raises a non-retryable error from call ``ok + 1`` on."""
+
+    def __init__(self, ok: int) -> None:
+        super().__init__()
+        self.ok = ok
+
+    async def stream(self, messages: list[Message], model: str, **kw: Any) -> AsyncGenerator[Delta]:
+        if self.calls >= self.ok:
+            self.calls += 1
+            raise LLMBadRequestError("injected")
+        async for d in super().stream(messages, model, **kw):
+            yield d
+
+
+def test_variance_excludes_an_incomplete_repeat_from_the_summary(
+    migrated_db_url: str, golden: GoldenSet
+) -> None:
+    from evidencerag.services import variance
+
+    async def scenario(pool: Pool) -> None:
+        world = await make_world(pool)
+        # repeat 0 is calls 1-4; repeat 1 gets 2 answers, then 2 failures
+        base = make_engine(pool, FailingAfterLLM(ok=6))
+        base_llm = base.llm
+        assert isinstance(base_llm, CachedLLMClient)
+
+        def setup(suffix: str) -> tuple[EngineDeps, Any]:
+            llm = base_llm.with_namespace_suffix(suffix)
+            deps = EngineDeps(pool=pool, query_embedder=FakeEmbedder(), llm=llm)
+            return deps, verifier_for(deps)
+
+        out = await variance.run_variance(
+            pool,
+            repeats=3,
+            sample=4,
+            seed=5,
+            tag="t",
+            build_id=world.build_id,
+            config_body=CONFIG,
+            config_name="v",
+            golden=golden,
+            split=Split.DEV,
+            git_commit=COMMIT,
+            embedder=FakeEmbedder(),
+            setup=setup,
+            verify_timeout_s=120.0,
+        )
+        assert out.statuses == ("completed", "incomplete")
+        assert out.incomplete_run_id == out.run_ids[1]
+        assert out.summary and all(s.n == 1 for s in out.summary.values())
 
     run_async(migrated_db_url, scenario)

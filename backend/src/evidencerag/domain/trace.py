@@ -152,7 +152,7 @@ class GenerateStage:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VerifyStage:
-    """Claim verification (ANS-4), eval traces only (ADR-0038 §7)."""
+    """Claim verification (ANS-4), on eval traces and, since ADR-0046, chat traces."""
 
     verifier: str
     ms: float
