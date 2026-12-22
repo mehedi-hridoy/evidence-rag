@@ -78,6 +78,15 @@ describe("Compare splits", () => {
     expect(row.textContent).toContain("skipped (too few questions)");
     expect(within(row).queryByText(/better|No detectable/)).toBeNull();
   });
+  it("names the difference column after what the value is", () => {
+    const view = render(<CompareView data={{ ...(comparison as unknown as Comparison), splits }} />);
+    expect(screen.getAllByRole("columnheader", { name: "Diff (B - A)" }).length).toBe(4);
+    view.unmount();
+    render(<CompareView data={{ ...(comparison as unknown as Comparison), splits, higher_is_better: false }} />);
+    expect(screen.queryByRole("columnheader", { name: "Diff (B - A)" })).toBeNull();
+    expect(screen.getAllByRole("columnheader", { name: "Improvement (B vs A)" }).length).toBe(4);
+    expect(screen.getByRole("heading", { name: "Improvement (B vs A)" })).toBeTruthy();
+  });
   it("is hidden when splits is null or absent", () => {
     render(<CompareView data={{ ...base, splits: null }} />);
     expect(screen.queryByTestId("compare-splits")).toBeNull();
