@@ -34,3 +34,40 @@ hash. Each `run` line must also report `failed=0 unfinished=0`. `det_hash` ignor
 
 To also test a resume, Ctrl-C the second `run` and finish it with `--resume <RUN_ID>`,
 passing the same `--golden` and `--config` flags; use that run id as `R2`.
+
+## Retrieval regression gate (WB-8)
+
+CI runs `backend/tests/integration/test_retrieval_gate.py` after the full test suite. It does
+retrieval-only runs (BM25 and hybrid with the fake embedder, no LLM, no network) over a committed fixture
+corpus and golden of `backend/tests/baselines/gate_corpus.txt`, then compares the mean `recall_at_budget`
+and `mrr_at_k` (budget 1000, theta 0.5) with `backend/tests/baselines/retrieval_gate.json`.
+The tolerance is 0: BM25 and the fake embedder are deterministic (Phase 2 determinism gate), so
+any change in these numbers is a real behavior change. A drop fails with a per-metric diff
+(`bm25.mrr_at_k: baseline 1.000000 -> measured 0.5...`). A rise also fails, so improvements are
+adopted on purpose rather than by accident.
+
+Run it locally (needs `docker compose up -d db`):
+
+```
+cd backend && uv run pytest -q tests/integration/test_retrieval_gate.py
+```
+
+Update the baseline (rewrites the JSON; review the diff in the PR):
+
+```
+cd backend && UPDATE_RETRIEVAL_BASELINE=1 uv run pytest -q tests/integration/test_retrieval_gate.py -k match_baseline
+```
+
+Updating is legitimate only for an intentional change: an improvement backed by a paired
+comparison (`evidencerag compare`, bootstrap interval and McNemar, on the frozen golden set), or
+a deliberate change to the fixture corpus, golden or gated metrics. Link that comparison in the
+PR. Never update the baseline to make a regression pass.
+
+The fixture is a committed corpus of 40 short sentences (`backend/tests/baselines/gate_corpus.txt`)
+with shared vocabulary and 26 questions (`gate_questions.json`); retrieval_k is 8, so ranking
+quality matters. BM25 scores below 1.0 on `mrr_at_k`, and the tests prove that k=2, `bm25_b=0`
+and a reversed ranking each fail the gate.
+
+Gating on the frozen golden set (`golden/fastapi/v1.jsonl`) is not possible in CI yet: it needs
+the ingested FastAPI corpus, which CI does not have. Follow-up: a BM25-only gate on a committed
+corpus subset plus golden v1. Until then the gate uses the fixture above.

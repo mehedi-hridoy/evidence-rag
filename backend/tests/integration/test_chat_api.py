@@ -24,7 +24,7 @@ from chat_helpers import (
 
 from evidencerag.adapters.embedders.fake import FakeEmbedder
 from evidencerag.core.llm import LLMTimeoutError
-from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.domain.answer import ABSTAIN_PHRASE, ABSTAIN_PHRASES
 
 pytestmark = pytest.mark.integration
 
@@ -335,6 +335,22 @@ def test_no_chunk_fits_the_budget_abstains_without_calling_the_llm(migrated_db_u
         assert llm.calls == 0
         assert scalar(migrated_db_url, "SELECT count(*) FROM llm_calls") == 0
         assert _gen(migrated_db_url, gid)[2] == "no_context"
+
+
+def test_no_context_abstention_uses_the_bangla_phrase_for_a_bangla_question(
+    migrated_db_url: str,
+) -> None:
+    coll = seed_index(migrated_db_url, chunker=fat_chunker(40, token_count=50))
+    cfg = insert_config(migrated_db_url, "tiny-bn", {"model": "fake-1", "budget_tokens": 10})
+    llm = RecordingLLM()
+    with running(migrated_db_url, llm=llm) as srv:
+        client = srv.client()
+        conv = new_conversation(client, coll, pipeline_config_id=str(cfg))
+        gid = str(send(client, conv, "বিড়াল কী খায়?").json()["generation_id"])
+        frames = read_events(client, gid)
+        deltas = [f.data["text"] for f in frames if f.event == "message.delta"]
+        assert deltas == [ABSTAIN_PHRASES["bn"]]
+        assert llm.calls == 0
 
 
 def test_heartbeats_have_no_id_and_do_not_move_last_event_id(migrated_db_url: str) -> None:

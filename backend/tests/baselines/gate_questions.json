@@ -1,0 +1,162 @@
+[
+ [
+  "how are path parameters converted to a type",
+  [
+   "Path parameters are declared in the route path"
+  ]
+ ],
+ [
+  "what status code do validation errors return",
+  [
+   "Validation errors produce a response with status 422"
+  ]
+ ],
+ [
+  "when does cleanup code of a dependency run",
+  [
+   "Dependencies with yield run cleanup code"
+  ]
+ ],
+ [
+  "how does the client send the bearer token",
+  [
+   "OAuth2 password flow returns a bearer token"
+  ]
+ ],
+ [
+  "do background tasks make the client wait",
+  [
+   "Background tasks run after the response is sent"
+  ]
+ ],
+ [
+  "which headers tell the browser what origins may call the API",
+  [
+   "CORS middleware adds headers"
+  ]
+ ],
+ [
+  "how do I remove fields from the returned data",
+  [
+   "The response model filters the returned data"
+  ]
+ ],
+ [
+  "where is the interactive documentation served",
+  [
+   "The interactive documentation is generated from the schema"
+  ]
+ ],
+ [
+  "how do I split a large application into modules",
+  [
+   "Routers split a large application into modules"
+  ]
+ ],
+ [
+  "what stops the request before the handler runs",
+  [
+   "Raising an HTTP exception inside a dependency stops the request"
+  ]
+ ],
+ [
+  "when do I open and close the database pool",
+  [
+   "Lifespan events run code at startup and shutdown"
+  ]
+ ],
+ [
+  "why does a blocking call delay every other request",
+  [
+   "Blocking calls inside an async handler stall the event loop"
+  ]
+ ],
+ [
+  "how to replace a dependency with a fake database in tests",
+  [
+   "Dependency overrides replace a dependency during tests"
+  ]
+ ],
+ [
+  "how are settings loaded and validated",
+  [
+   "Settings are loaded from environment variables"
+  ]
+ ],
+ [
+  "how to send a large body in pieces",
+  [
+   "Streaming responses send the body in pieces"
+  ]
+ ],
+ [
+  "can a request mix form fields with a JSON body",
+  [
+   "a request cannot mix form fields with a JSON body"
+  ]
+ ],
+ [
+  "how do dependencies and the handler get their arguments",
+  [
+   "Dependencies are functions that the framework calls before the handler",
+   "A dependency can itself declare other dependencies"
+  ]
+ ],
+ [
+  "which routes and parameters does the schema describe and how are routes grouped",
+  [
+   "The OpenAPI schema describes every route",
+   "Tags group routes in the documentation"
+  ]
+ ],
+ [
+  "how do I run the server with several processes behind a proxy",
+  [
+   "Deployment runs the application with an ASGI server behind a proxy",
+   "Several worker processes use all processor cores"
+  ]
+ ],
+ [
+  "where are query parameters, headers and cookies declared",
+  [
+   "Query parameters that are not part of the path",
+   "Headers and cookies are read with parameters"
+  ]
+ ],
+ [
+  "what runs after the response goes out to the client",
+  [
+   "Dependencies with yield run cleanup code"
+  ]
+ ],
+ [
+  "how is the data in the request checked before the handler",
+  [
+   "The request body is parsed as JSON and validated"
+  ]
+ ],
+ [
+  "how does the handler get the credentials of the user",
+  [
+   "Security utilities read credentials from headers"
+  ]
+ ],
+ [
+  "what does the response contain when the type of a parameter is wrong",
+  [
+   "Validation errors produce a response with status 422"
+  ]
+ ],
+ [
+  "how do I serve many requests at the same time in the handler",
+  [
+   "Async handlers run on the event loop"
+  ]
+ ],
+ [
+  "how does the application tell the client which fields the response has",
+  [
+   "The OpenAPI schema describes every route"
+  ]
+ ]
+]

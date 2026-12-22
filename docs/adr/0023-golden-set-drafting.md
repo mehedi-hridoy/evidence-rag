@@ -1,6 +1,6 @@
 # ADR-0023: Agent-Drafted, User-Curated Golden Questions
 
-- **Status:** Accepted
+- **Status:** Accepted; rules 1, 2, 6 and 8 superseded by ADR-0043
 - **Date:** 2026-12-02
 
 ## Context

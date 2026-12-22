@@ -1,6 +1,5 @@
 """Workbench read side for runs and pipeline configs (ADR-0036). The browser computes nothing."""
 
-from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -10,10 +9,10 @@ from evidencerag.adapters.storage import pipeline_configs as configs_repo
 from evidencerag.adapters.storage import runs_read as read
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.evaluation import retrieval_metrics as rm
+from evidencerag.core.evaluation.strata import Cell, StratumItem, has_strata, stratify
 from evidencerag.domain.canonical import canonical_json, sha256_hex
-from evidencerag.domain.ids import QuestionId
 from evidencerag.domain.pipeline import normalized_config_hash
-from evidencerag.domain.question import Question
+from evidencerag.domain.question import LANGUAGES, REGISTERS
 from evidencerag.services.errors import InvalidInput, InvalidPipelineConfig, RunNotFound
 from evidencerag.services.metrics import BUDGETS, MRR_K, THETAS
 
@@ -21,44 +20,6 @@ DEFAULT_BUDGET = 2000
 DEFAULT_THETA = 0.5
 HEADLINE = ("recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill")
 GOLD_METRICS = frozenset({"recall_at_budget", "hit_at_budget", "mrr_at_k"})
-
-
-def split_by_language_register(
-    questions: Iterable[Question], values: Mapping[QuestionId, float | None]
-) -> dict[str, list[dict[str, Any]]] | None:
-    """Mean of one per-question metric by query language and by register, each with n.
-
-    Keyed only when the golden file has the fields: returns None when no question has a
-    ``language`` or ``register`` (v1 files), and a question without the field is left out of
-    that split. ``n_questions`` counts the questions in the group, ``n`` those with a value
-    (None values, e.g. no gold spans, are skipped). Only the QUERY language is split: the
-    document language is not stored anywhere yet, so query-lang x doc-lang needs a
-    per-document language first. Groups are sorted by key.
-    """
-    qs = list(questions)
-    if not any(q.language or q.register for q in qs):
-        return None
-
-    def group(attr: str) -> list[dict[str, Any]]:
-        buckets: dict[str, list[float | None]] = {}
-        for q in qs:
-            key = getattr(q, attr)
-            if key is not None:
-                buckets.setdefault(key, []).append(values.get(q.id))
-        out = []
-        for key in sorted(buckets):
-            got = [v for v in buckets[key] if v is not None]
-            out.append(
-                {
-                    "key": key,
-                    "n_questions": len(buckets[key]),
-                    "n": len(got),
-                    "mean": sum(got) / len(got) if got else None,
-                }
-            )
-        return out
-
-    return {"by_language": group("language"), "by_register": group("register")}
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,6 +111,86 @@ def run_ref(row: read.RunRow) -> dict[str, Any]:
     }
 
 
+def answer_refs(row: read.RunRow) -> list[MetricRef]:
+    """Answer-metric refs shown per query language. None exist yet (#124 and the judges add
+    them here), so this returns ``[]``."""
+    return []
+
+
+def _cell_metrics(cell: Cell, refs: list[MetricRef]) -> list[dict[str, Any]]:
+    out = []
+    for ref in refs:
+        mean, n = cell.stats[ref.key]
+        out.append({"name": ref.name, "params": ref.params, "mean": mean, "n": n})
+    return out
+
+
+def build_splits(
+    strata: list[read.StrataRow],
+    values: dict[tuple[UUID, str, str], float | None],
+    head: list[MetricRef],
+    answer: list[MetricRef],
+) -> dict[str, Any] | None:
+    """Language and register splits of one run, or None when no item has strata (ADR-0040 §11).
+
+    The unit is the question; the document language is the language of the gold evidence.
+    """
+    refs = [*head, *answer]
+    keys = [r.key for r in refs]
+    items = [
+        StratumItem(
+            query_language=r.question_language,
+            register=r.question_register,
+            evidence_language=r.evidence_language,
+            values=(
+                {k: values.get((r.trace_id, *k)) for k in keys}
+                if r.status == "done" and r.trace_id is not None
+                else {}
+            ),
+        )
+        for r in strata
+    ]
+    if not has_strata(items):
+        return None
+
+    def pair(i: StratumItem) -> tuple[str, ...] | None:
+        if i.query_language is None or i.evidence_language is None:
+            return None
+        return (i.query_language, i.evidence_language)
+
+    def register(i: StratumItem) -> tuple[str, ...] | None:
+        return None if i.register is None else (i.register,)
+
+    def language(i: StratumItem) -> tuple[str, ...] | None:
+        return None if i.query_language is None else (i.query_language,)
+
+    pairs = stratify(
+        items, pair, [(q, d) for q in LANGUAGES for d in LANGUAGES], [r.key for r in head]
+    )
+    regs = stratify(items, register, [(r,) for r in REGISTERS], [r.key for r in head])
+    langs = stratify(items, language, [(q,) for q in LANGUAGES], keys)
+    return {
+        "document_language_basis": "evidence",
+        "by_language_pair": [
+            {
+                "query_language": c.key[0],
+                "document_language": c.key[1],
+                "n_questions": c.n_questions,
+                "metrics": _cell_metrics(c, head),
+            }
+            for c in pairs
+        ],
+        "by_register": [
+            {"register": c.key[0], "n_questions": c.n_questions, "metrics": _cell_metrics(c, head)}
+            for c in regs
+        ],
+        "by_query_language": [
+            {"language": c.key[0], "n_questions": c.n_questions, "metrics": _cell_metrics(c, refs)}
+            for c in langs
+        ],
+    }
+
+
 def _headline_refs(row: read.RunRow, budget: int, theta: float) -> list[MetricRef]:
     return [
         metric_ref(
@@ -219,6 +260,14 @@ async def get_run_detail(pool: Pool, run_id: UUID, *, budget: int, theta: float)
             conn, [(run_id, *ref.key) for ref in head], metric_version=version, by_type=True
         )
         counts = await read.type_counts(conn, run_id)
+        strata = await read.item_strata(conn, run_id)
+        answer = answer_refs(row)
+        split_values = await read.values_for_traces(
+            conn,
+            [r.trace_id for r in strata if r.trace_id is not None and r.status == "done"],
+            [ref.key for ref in [*head, *answer]],
+            metric_version=version,
+        )
     return {
         **_common(row),
         "config": {"hash": row.config_hash, "name": row.config_name, "body": row.config_body},
@@ -241,6 +290,7 @@ async def get_run_detail(pool: Pool, run_id: UUID, *, budget: int, theta: float)
             }
             for t, refs in sens.items()
         ],
+        "splits": build_splits(strata, split_values, head, answer),
     }
 
 

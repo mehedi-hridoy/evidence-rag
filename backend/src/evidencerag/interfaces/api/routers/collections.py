@@ -99,6 +99,7 @@ async def list_documents(collection_id: UUID, request: Request) -> DocumentListO
                 content_hash=d.content_hash,
                 created_at=d.created_at,
                 char_count=d.char_count,
+                language=d.language,
             )
             for d in docs
         ]

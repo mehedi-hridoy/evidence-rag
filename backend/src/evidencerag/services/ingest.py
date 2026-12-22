@@ -13,6 +13,7 @@ import psycopg.errors
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool
+from evidencerag.core.language import Language, text_language
 from evidencerag.domain.document import LegacyBangla, ParsedDocument, Parser, ParseRejected
 from evidencerag.services.errors import (
     CollectionNotFound,
@@ -42,6 +43,7 @@ class _Prepared:
     filename: str
     content_hash: str
     parsed: ParsedDocument
+    language: Language
 
 
 def _suffix(filename: str) -> str:
@@ -68,6 +70,7 @@ def _prepare(files: Sequence[IncomingFile], parsers: Mapping[str, Parser]) -> li
                 filename=file.filename,
                 content_hash=hashlib.sha256(file.data).hexdigest(),
                 parsed=parsed,
+                language=text_language(parsed.text),
             )
         )
     return prepared
@@ -107,6 +110,7 @@ async def ingest_documents(
                     filename=item.filename,
                     content_hash=content_hash,
                     parsed=item.parsed,
+                    language=item.language,
                 )
     except psycopg.errors.ForeignKeyViolation as exc:  # collection deleted since the check
         raise CollectionNotFound(f"Collection {collection_id} not found") from exc

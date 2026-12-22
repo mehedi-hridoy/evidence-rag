@@ -82,7 +82,7 @@ def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return out
 
 
-_TAGS = re.compile(r"<(/?)(passage|sentence)", re.IGNORECASE)
+_TAGS = re.compile(r"<\s*(/?)\s*(passage|sentence)", re.IGNORECASE)
 
 
 def _escape(text: str) -> str:

@@ -11,6 +11,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
+from evidencerag.core.language import evidence_language
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.ids import IndexBuildId, RunId, TraceId
 from evidencerag.domain.question import Question
@@ -99,10 +100,19 @@ async def create_run(
         run_id = RunId(row[0])
         async with conn.cursor() as c:
             await c.executemany(
-                "INSERT INTO run_items (run_id, question_id, question_type, answerable)"
-                " VALUES (%s, %s, %s, %s)",
+                "INSERT INTO run_items (run_id, question_id, question_type, answerable,"
+                " question_language, question_register, evidence_language)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 [
-                    (run_id, q.id, q.type.value, q.answerable)
+                    (
+                        run_id,
+                        q.id,
+                        q.type.value,
+                        q.answerable,
+                        q.language,
+                        q.register,
+                        evidence_language([e.text for e in q.evidence]),
+                    )
                     for q in sorted(questions, key=lambda q: q.id)
                 ],
             )
@@ -168,6 +178,44 @@ async def put_metric_value(
         (trace_id, metric, metric_version, params_hash, Jsonb(params), value),
     )
     return cur.rowcount == 1
+
+
+async def has_metric_value(
+    conn: Conn, *, trace_id: UUID, metric: str, metric_version: int, params: dict[str, Any]
+) -> bool:
+    """Whether the metric row exists (a NULL value counts: it records "not applicable")."""
+    cur = await conn.execute(
+        "SELECT 1 FROM metric_values WHERE trace_id = %s AND metric = %s"
+        " AND metric_version = %s AND params_hash = %s",
+        (trace_id, metric, metric_version, sha256_hex(canonical_json(params))),
+    )
+    return await cur.fetchone() is not None
+
+
+async def judge_values(
+    conn: Conn,
+    *,
+    metric: str,
+    metric_version: int,
+    judge_model: str,
+    rubric_version: int,
+    trace_ids: Sequence[UUID],
+) -> dict[UUID, float]:
+    """Non-NULL judge values of the given traces for one judge model and rubric version."""
+    cur = await conn.execute(
+        "SELECT trace_id, value FROM metric_values WHERE metric = %s AND metric_version = %s"
+        " AND params->>'judge_model' = %s AND (params->>'rubric_version')::int = %s"
+        " AND trace_id = ANY(%s) AND value IS NOT NULL",
+        (metric, metric_version, judge_model, rubric_version, list(trace_ids)),
+    )
+    return {r[0]: float(r[1]) for r in await cur.fetchall()}
+
+
+async def get_trace_stages(conn: Conn, trace_id: UUID) -> dict[str, Any] | None:
+    """The raw ``stages`` JSON of a trace, for readers that need fields newer than ``Trace``."""
+    cur = await conn.execute("SELECT stages FROM traces WHERE id = %s", (trace_id,))
+    row = await cur.fetchone()
+    return None if row is None else dict(row[0])
 
 
 async def get_metric_values(conn: Conn, trace_id: UUID) -> list[tuple[str, int, str, float | None]]:

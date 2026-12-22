@@ -14,12 +14,12 @@ from dataclasses import dataclass, field
 from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.claims import strip_markers
-from evidencerag.core.context import approx_tokens, render_prompt, window_history
+from evidencerag.core.context import abstain_phrase, approx_tokens, render_prompt, window_history
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.llm import LLMClient, Message, Usage
 from evidencerag.core.rewrite import build_rewrite_prompt, parse_rewrite
-from evidencerag.domain.answer import ABSTAIN_PHRASE, LLM_SEED
+from evidencerag.domain.answer import LLM_SEED
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.conversation import Turn
 from evidencerag.domain.index_build import IndexBuild
@@ -97,6 +97,7 @@ class Answered:
     usage: Usage | None
     cost_usd: float | None
     generate: GenerateStage
+    cache_hit: bool = False  # the generate call was replayed from the LLM cache (eval only)
 
 
 EngineEvent = Prepared | TextDelta | Answered
@@ -228,16 +229,17 @@ async def answer_question(
     yield prepared
 
     if not selected:
-        yield TextDelta(text=ABSTAIN_PHRASE)
+        phrase = abstain_phrase(question)
+        yield TextDelta(text=phrase)
         yield Answered(
-            text=ABSTAIN_PHRASE,
+            text=phrase,
             finish_reason="no_context",
             usage=None,
             cost_usd=0.0,
             generate=GenerateStage(
                 model=config.model,
                 finish_reason="no_context",
-                output_chars=len(ABSTAIN_PHRASE),
+                output_chars=len(phrase),
                 first_token_ms=None,
                 total_ms=0.0,
                 seed=seed,
@@ -275,6 +277,7 @@ async def answer_question(
         finish_reason=final.finish_reason,
         usage=final.usage,
         cost_usd=final.cost_usd,
+        cache_hit=final.cache_hit,
         generate=GenerateStage(
             model=config.model,
             finish_reason=final.finish_reason,

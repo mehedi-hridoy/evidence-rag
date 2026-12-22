@@ -14,12 +14,14 @@ from evidencerag.adapters.corpus.fastapi_docs import (
 from evidencerag.adapters.embedders.cache import CachedEmbedder
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.storage import collections as collections_repo
+from evidencerag.adapters.storage.backfills import backfill_document_languages
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
 from evidencerag.adapters.storage.migrate import run_migrations
 from evidencerag.core.chunking.fixed import FixedChunkerConfig
 from evidencerag.domain.collection import Collection
 from evidencerag.interfaces import parsers as parser_registry
+from evidencerag.interfaces.cli_judges import register as register_judge_commands
 from evidencerag.interfaces.cli_llm import register as register_llm_commands
 from evidencerag.interfaces.cli_runs import register as register_run_commands
 from evidencerag.services import collections as collections_service
@@ -32,6 +34,7 @@ from evidencerag.settings import Settings
 app = typer.Typer(no_args_is_help=True)
 register_run_commands(app)
 register_llm_commands(app)
+register_judge_commands(app)
 
 
 @app.callback()
@@ -42,8 +45,10 @@ def main() -> None:
 @app.command()
 def migrate() -> None:
     """Apply pending SQL migrations."""
-    for result in run_migrations(Settings().database_url):
+    url = Settings().database_url
+    for result in run_migrations(url):
         typer.echo(f"{result.status:>8}  {result.version:04d}_{result.name}")
+    typer.echo(f"backfill  documents.language: {backfill_document_languages(url)}")
 
 
 INGEST_BATCH = 50

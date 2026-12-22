@@ -2,21 +2,34 @@
 
 from collections.abc import Callable, Sequence
 
+from evidencerag.core.language import text_language
 from evidencerag.core.llm import Message
 from evidencerag.domain.answer import ABSTAIN_PHRASES
 from evidencerag.domain.conversation import Turn
 from evidencerag.domain.retrieval import ContextChunk
 
-SYSTEM_PROMPT = (
+_PROMPT_HEAD = (
     "You answer questions using only the numbered context blocks provided by the user. "
     "After every sentence that relies on a block, cite it with its label in square brackets, "
     "for example [c1], placed after the sentence's final punctuation. "
     "Do not use knowledge from outside the context. "
     "Answer in the language of the question. "
-    "If the context does not contain the answer, reply with exactly this phrase and nothing "
-    f'else: "{ABSTAIN_PHRASES["en"]}" when the question is in English, '
-    f'"{ABSTAIN_PHRASES["bn"]}" when the question is in Bangla.'
 )
+
+
+def abstain_phrase(question: str) -> str:
+    """Bangla phrase for a Bangla question, English for anything else (#137)."""
+    return ABSTAIN_PHRASES["bn" if text_language(question) == "bn" else "en"]
+
+
+def system_prompt(question: str) -> str:
+    """System prompt naming only the abstain phrase for the question's language (#137)."""
+    phrase = abstain_phrase(question)
+    return (
+        f"{_PROMPT_HEAD}"
+        "If the context does not contain the answer, your whole reply must be exactly: "
+        f'"{phrase}" Do not explain, apologise or add any other sentence.'
+    )
 
 
 def approx_tokens(text: str) -> int:
@@ -53,7 +66,7 @@ def render_prompt(
     """
     blocks = "\n\n".join(f"[{c.marker}] {c.text}" for c in chunks)
     final = f"Context:\n\n{blocks}\n\nQuestion: {question}"
-    messages = [Message(role="system", content=SYSTEM_PROMPT)]
+    messages = [Message(role="system", content=system_prompt(question))]
     messages.extend(Message(role=t.role, content=t.text) for t in history)
     messages.append(Message(role="user", content=final))
     return tuple(messages)
