@@ -9,8 +9,14 @@ Unlike set A there is no human review sheet: the user delegated curation to the 
 2. every unanswerable record carries `absent_terms` (English and Bangla); each term must
    occur in NO corpus document, so absence is checked, not assumed;
 3. ids in DROP are removed (each with its reason below);
-4. the distribution floors (language, register, cross-language, unanswerable) must hold;
-5. drafting-only keys are stripped, the result is validated with the project loader and
+4. every cross-language item whose evidence is ONLY in the other language carries
+   `absent_in_question_lang`: terms that must NOT occur in the question-language article of
+   the same topic, so the fact cannot be answered from the question's own language;
+5. every near-miss unanswerable names a `topic`: the English and Bangla article of that topic
+   exist and contain the `topic_terms`, while the asked-for fact is absent corpus-wide;
+6. the distribution floors (language, register, cross-language per direction, paraphrase,
+   unanswerable and near-miss) must hold;
+7. drafting-only keys are stripped, the result is validated with the project loader and
    written to ../v1.jsonl (refuses to overwrite unless --force).
 
 Needs `uv run` (it imports the project loader) and the corpus on disk (`scripts/corpus_b.py fetch`).
@@ -27,15 +33,38 @@ ROOT = HERE.parents[2]
 CORPUS = ROOT / "corpus" / "bangladesh-wiki"
 CANDIDATES = HERE / "candidates.jsonl"
 FROZEN = HERE.parent / "v1.jsonl"
-DRAFT_ONLY_KEYS = ("source_file", "cross_language", "needs_native_review", "absent_terms", "note")
+DRAFT_ONLY_KEYS = (
+    "source_file",
+    "cross_language",
+    "needs_native_review",
+    "absent_terms",
+    "absent_in_question_lang",
+    "topic",
+    "topic_terms",
+    "note",
+)
 MIN_TOTAL = 30
-MIN_CROSS = 6
+MIN_CROSS_PER_DIRECTION = 6  # en question over bn-only fact, and bn question over en-only fact
 MIN_NON_STANDARD = 6
 MIN_UNANSWERABLE = 8
+MIN_NEAR_MISS = 6
+MIN_PARAPHRASED_SHARE = 0.20  # EVAL-2
+MIN_PARAPHRASED = 12
+MIN_PARAPHRASED_SAME_LANGUAGE = 8
 
 # Candidate id -> reason for leaving it out of v1. Filled during curation.
 DROP: dict[str, str] = {
     "gb-037": "answer covers the port but the evidence sentence covers only the area",
+    "gb-018": "bn article also has the fact, so the en-only gold span was wrong (review #173)",
+    "gb-019": "bn article also has the fact, so the en-only gold span was wrong (review #173)",
+    "gb-020": "bn article also has the fact, so the en-only gold span was wrong (review #173)",
+    "gb-036": "bn article also has the fact (it is gb-054's evidence); replaced by gb-064",
+    "gb-041": "bn article partly has the fact; replaced by the dialect item gb-071",
+    "gb-043": "world trivia, a score threshold catches it; replaced by near misses gb-091 to gb-097",
+    "gb-045": "world trivia, a score threshold catches it; replaced by near misses gb-091 to gb-097",
+    "gb-048": "world trivia, a score threshold catches it; replaced by near misses gb-091 to gb-097",
+    "gb-049": "world trivia, a score threshold catches it; replaced by near misses gb-091 to gb-097",
+    "gb-050": "world trivia, a score threshold catches it; replaced by near misses gb-091 to gb-097",
 }
 
 
@@ -50,6 +79,39 @@ def _read(doc: str) -> str:
 def _load() -> list[dict[str, object]]:
     lines = CANDIDATES.read_text(encoding="utf-8").split("\n")
     return [json.loads(line) for line in lines if line.strip()]
+
+
+def _hits(term: str, text: str) -> bool:
+    return _nfc(term).casefold() in text.casefold()
+
+
+def _check_absence(qid: str, cand: dict[str, object], docs: dict[str, str]) -> list[str]:
+    """Cross-language items: the fact is absent from the question-language article.
+    Near-miss unanswerables: the topic is in the corpus (both languages)."""
+    errors: list[str] = []
+    lang = str(cand["language"])
+    evidence = cand["evidence"]  # type: ignore[assignment]
+    other = [e["doc"] for e in evidence if not e["doc"].startswith(lang + "/")]  # type: ignore[index]
+    if evidence and len(other) == len(evidence):  # evidence only in the other language
+        terms = cand.get("absent_in_question_lang") or []
+        if not terms:
+            errors.append(f"{qid}: cross-language item needs absent_in_question_lang terms")
+        for doc in sorted(set(other)):
+            twin = f"{lang}/{doc.split('/', 1)[1]}"
+            if twin not in docs:
+                errors.append(f"{qid}: no {twin} to check absence against")
+                continue
+            for term in terms:  # type: ignore[attr-defined]
+                if _hits(term, docs[twin]):
+                    errors.append(f"{qid}: term {term!r} occurs in {twin}: answerable in-language")
+    topic = cand.get("topic")
+    if topic:
+        for term in cand.get("topic_terms") or []:  # type: ignore[attr-defined]
+            lang_of = "bn" if any("ঀ" <= c <= "৿" for c in term) else "en"
+            doc = docs.get(f"{lang_of}/{topic}.md", "")
+            if not _hits(term, doc):
+                errors.append(f"{qid}: topic term {term!r} not in {lang_of}/{topic}.md")
+    return errors
 
 
 def freeze(force: bool) -> None:
@@ -81,16 +143,33 @@ def freeze(force: bool) -> None:
                 hits = [d for d, t in docs.items() if _nfc(term).casefold() in t.casefold()]
                 if hits:
                     errors.append(f"{qid}: absent term {term!r} occurs in {hits[:3]}")
+        errors += _check_absence(qid, cand, docs)
         records.append({k: v for k, v in cand.items() if k not in DRAFT_ONLY_KEYS})
         records[-1].update(drafted_by="agent", edited=False)
     kept = {str(r["id"]): r for r in records}
     cands = {str(c["id"]): c for c in _load() if str(c["id"]) in kept}
     cross = sum(bool(c["cross_language"]) for c in cands.values())
+    direction = Counter(
+        c["language"]
+        for c in cands.values()
+        if c["evidence"]
+        and all(not e["doc"].startswith(str(c["language"]) + "/") for e in c["evidence"])  # type: ignore[attr-defined,index]
+    )
+    para = [c for c in cands.values() if c["paraphrased"]]
+    para_same = sum(
+        all(e["doc"].startswith(str(c["language"]) + "/") for e in c["evidence"])  # type: ignore[attr-defined,index]
+        for c in para
+    )
+    near_miss = sum(bool(c.get("topic")) for c in cands.values())
     non_std = sum(c.get("register") != "standard" for c in cands.values())
     unans = sum(c["type"] == "unanswerable" for c in cands.values())
     for name, got, floor in (
         ("total", len(records), MIN_TOTAL),
-        ("cross-language", cross, MIN_CROSS),
+        ("cross-language en question over bn-only fact", direction["en"], MIN_CROSS_PER_DIRECTION),
+        ("cross-language bn question over en-only fact", direction["bn"], MIN_CROSS_PER_DIRECTION),
+        ("paraphrased", len(para), max(MIN_PARAPHRASED, -(-len(records) * 20 // 100))),
+        ("paraphrased, same language", para_same, MIN_PARAPHRASED_SAME_LANGUAGE),
+        ("near-miss unanswerable", near_miss, MIN_NEAR_MISS),
         ("non-standard register", non_std, MIN_NON_STANDARD),
         ("unanswerable", unans, MIN_UNANSWERABLE),
     ):
@@ -114,6 +193,8 @@ def freeze(force: bool) -> None:
     print(f"  language: {dict(Counter(q.language for q in qs))}")
     print(f"  register: {dict(Counter(q.register for q in qs))}")
     print(f"  type: {dict(Counter(q.type.value for q in qs))}")
+    print(f"  paraphrased: {len(para)} ({para_same} same-language); near-miss: {near_miss}")
+    print(f"  cross-language only-in-other-language: {dict(direction)}")
     print(
         f"  cross-language: {cross}; native review needed: "
         f"{sum(bool(c['needs_native_review']) for c in cands.values())}"

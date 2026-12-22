@@ -148,7 +148,10 @@ ANSWERABLE = [
         C,
         "What happened to the flow of the Padma River after the Farakka Barrage was built?",
         "The maximum flows were reduced significantly, causing problems in Bangladesh such as the loss of fish species and increased saltwater intrusion.",
-        [("en/padma-river.md", "After the construction of the Farakka Barrage")],
+        [
+            ("en/padma-river.md", "After the construction of the Farakka Barrage"),
+            ("en/padma-river.md", "The flow reduction caused many problems in Bangladesh"),
+        ],
         False,
     ),
     (
@@ -173,6 +176,7 @@ ANSWERABLE = [
         "On 6 December 1997.",
         [("bn/sundarbans.md", "ইউনেস্কো বিশ্ব ঐতিহ্যবাহী স্থান হিসেবে স্বীকৃতি")],
         False,
+        {"absence": ["1997", "6 December"]},
     ),
     (
         "gb-014",
@@ -183,6 +187,7 @@ ANSWERABLE = [
         "Kirtinasha, because the works of Raja Rajballabh were destroyed by the river's erosion.",
         [("bn/padma-river.md", "পদ্মার আরেক নাম কীর্তিনাশা")],
         False,
+        {"absence": ["Kirtinasha", "Kirtinasa", "Rajballabh"]},
     ),
     (
         "gb-015",
@@ -193,6 +198,7 @@ ANSWERABLE = [
         "Chapainawabganj district.",
         [("bn/padma-river.md", "চাঁপাইনবাবগঞ্জ জেলা দিয়ে বাংলাদেশে প্রবেশ করে")],
         False,
+        {"absence": ["Chapainawabganj", "Chapai"]},
     ),
     (
         "gb-016",
@@ -362,8 +368,8 @@ ANSWERABLE = [
         "bn",
         STD,
         M,
-        "ঢাকা কোন মর্যাদার শহর এবং বাংলাদেশের দ্বিতীয় বৃহত্তম নগরী কোনটি?",
-        "ঢাকা বাংলাদেশের রাজধানী ও বৃহত্তম শহর; দ্বিতীয় বৃহত্তম নগরী চট্টগ্রাম।",
+        "ঢাকা বাংলাদেশের কোন মর্যাদার শহর, এবং ঢাকার পরের দ্বিতীয় বৃহত্তম নগরীর স্থলভাগের আয়তন কত?",
+        "ঢাকা বাংলাদেশের রাজধানী ও বৃহত্তম শহর; দ্বিতীয় বৃহত্তম নগরীর স্থলভাগের আয়তন ১৫৭ বর্গকিলোমিটার।",
         [("bn/dhaka.md", "ঢাকা বাংলাদেশের রাজধানী ও মহানগর"), ("bn/chittagong.md", "দ্বিতীয় বৃহত্তম নগরী")],
         False,
     ),
@@ -432,7 +438,7 @@ ANSWERABLE = [
         "bn",
         DIA,
         D,
-        "সিলটর মানুষ কিতার লাগি বিখ্যাত?",
+        "সিলট শহর কিতার লাগি বিখ্যাত?",
         "চা বাগান ও প্রাকৃতিক দৃশ্যের জন্য।",
         [("bn/sylhet.md", "সিলেট তার চা বাগান এবং প্রাকৃতিক দৃশ্যের জন্য পরিচিত")],
         True,
@@ -442,7 +448,7 @@ ANSWERABLE = [
         "bn",
         DIA,
         D,
-        "চাটগাঁ শহর কুন গাঙর পারে আছে?",
+        "চাটগাঁ শহর হন গাঙর পারে আছে?",
         "কর্ণফুলী নদীর তীরে।",
         [("bn/chittagong.md", "কর্ণফুলী নদীর তীরে অবস্থিত")],
         True,
@@ -521,12 +527,175 @@ ANSWERABLE = [
         False,
     ),
 ]
-# (id, lang, register, question, [absent terms: English and Bangla], native_review)
+
+
+def X(**kw: object) -> dict[str, object]:
+    """Extras for a candidate: para (blind rewrite), absence (terms), group (variant group)."""
+    return kw
+
+
+# Refreeze additions (review of PR #173). Cross-language items use a fact that exists ONLY in
+# the other language's article: `absence` lists terms that curate.py must NOT find in the
+# question-language article of the same topic. NEW items first, then the rewrites below.
+# fmt: off
+NEW = [
+    # English question over a fact found only in the Bangla article (absence: English terms).
+    ("gb-058", "en", STD, D, "How far is Cox's Bazar from the city of Chittagong?", "152 km.",
+     [("bn/coxs-bazar.md", "চট্টগ্রাম শহর থেকে ১৫২")], False, X(absence=["152"])),
+    ("gb-059", "en", STD, D, "What is the most reliable source on Lalon's thought, and how many songs does it consist of?",
+     "The songs he composed himself: 288 of them.",
+     [("bn/lalon.md", "২৮৮টি গান")], False, X(absence=["288"])),
+    ("gb-060", "en", STD, D, "Who was the first female student of the University of Dhaka, and in which department and year did she take her MA?",
+     "Leela Nag, in the English department, MA in 1923.",
+     [("bn/university-of-dhaka.md", "প্রথম ছাত্রী লীলা নাগ")], False, X(absence=["Leela", "Lila"])),
+    ("gb-061", "en", STD, D, "In which year did exports finally stop completely, after falling to 8.5 lakh taka in 1807?",
+     "In 1817.",
+     [("bn/jamdani.md", "১৮১৭ সালে রপ্তানি")], False, X(absence=["1817", "1807"])),
+    ("gb-062", "en", STD, D, "Which poet from a village in Rajshahi composed the verse narrative Yogir Punthi in 1705?",
+     "Shukur Mahmud, of Sindurikusumi village.",
+     [("bn/rajshahi.md", "যোগীর পুথি")], False, X(absence=["Shukur", "Sukur", "Jogir", "Yogir"])),
+    ("gb-063", "en", STD, D, "Roughly how many awards has Muhammad Yunus received in total?",
+     "About 145, national and international.",
+     [("bn/muhammad-yunus.md", "প্রায় ১৪৫টি পুরস্কার")], False, X(absence=["145"])),
+    # Bangla question over a fact found only in the English article (absence: Bangla terms).
+    ("gb-064", "bn", COL, D, "ভাই, ইলিশ মাছের কত ভাগ নাকি বাংলাদেশ থেকেই ধরা হয়, জানো কিছু?",
+     "প্রায় ৯৭ শতাংশ।",
+     [("en/ilish.md", "97% of the total hilsa catch")], False, X(absence=["৯৭", "97"])),
+    ("gb-065", "bn", STD, D, "মূল শহীদ মিনারের ভিত কত ফুট মাপের ছিল?", "১০.৫ ফুট (৩.২ মিটার)।",
+     [("en/shaheed-minar.md", "10.5 feet")], False, X(absence=["১০.৫", "10.5", "সাড়ে দশ", "সাড়ে ১০"])),
+    ("gb-066", "bn", STD, D, "ভোলা ঘূর্ণিঝড় স্থলভাগে আঘাত হানার সময় জলোচ্ছ্বাস কত উঁচু ছিল?", "১০ মিটার (৩৩ ফুট)।",
+     [("en/bhola-cyclone.md", "10-metre")], False, X(absence=["১০ মিটার", "১০-মিটার", "10 m", "৩৩ ফুট"])),
+    ("gb-067", "bn", COL, D, "বাঘের বাচ্চা পেটে থাকে কয় দিন, বলো তো?", "১০৪ থেকে ১০৬ দিন।",
+     [("en/bengal-tiger.md", "gestation period of 104")], False, X(absence=["১০৪", "104"])),
+    ("gb-068", "bn", STD, D, "১৯৭২ থেকে ২০১৪ সালের মধ্যে যমুনা ও পদ্মার মিলনস্থল প্রায় কতটা সরে গেছে?",
+     "দক্ষিণ-পূর্ব দিকে চৌদ্দ কিলোমিটারের বেশি।",
+     [("en/jamuna-river.md", "fourteen kilometres")], False, X(absence=["১৪ কিলো", "১৪ কি", "চৌদ্দ", "14 k", "fourteen"])),
+    ("gb-069", "bn", STD, D, "বাংলা লিপি বিশ্বের কততম বহুল ব্যবহৃত লেখন পদ্ধতি, এবং আনুমানিক কতজন মানুষ এটি ব্যবহার করেন?",
+     "পঞ্চম; আনুমানিক ৩০ কোটি মানুষ।",
+     [("en/bengali-alphabet.md", "300 million")], False, X(absence=["৩০ কোটি", "৩০০ মিলিয়ন", "300", "পঞ্চম"])),
+    ("gb-070", "bn", STD, D, "১৯০৬ সালে কংগ্রেসের কলকাতা অধিবেশনে বঙ্গভঙ্গের নিন্দা করে কে প্রস্তাব এনেছিলেন, এবং তিনি নবাব সলিমুল্লাহর কী হতেন?",
+     "খাজা আতিকুল্লাহ; তিনি নবাব সলিমুল্লাহর সৎ ভাই।",
+     [("en/partition-of-bengal-1905.md", "Khwaja Atiqullah")], False, X(absence=["আতিকুল্লাহ", "আতিকউল্লাহ", "আতিকুল্লা", "Atiqullah"])),
+    ("gb-071", "bn", DIA, D, "গ্রামীণ ব্যাংকের ১৯৯৫ সালের পর থেইক্যা কত ভাগ ঋণ সুদের আয় আর জমার টেহা দিয়া চলে, কন তো?",
+     "৯০ শতাংশ।",
+     [("en/grameen-bank.md", "90% of Grameen")], True, X(absence=["৯০ শতাংশ", "৯০%", "90%", "৯০ ভাগ"])),
+    # Genuine condition / exception items.
+    ("gb-072", "en", STD, C, "How often are Jatiya Sangsad elections held, and when does an election come earlier?",
+     "Every five years, unless the president dissolves the Sangsad earlier.",
+     [("en/jatiya-sangsad.md", "Elections to the body are held every five years")], False, X()),
+    ("gb-073", "en", STD, C, "Which membership requirement applies to the prime minister and the ministers in Bangladesh?",
+     "The prime minister must be a member of parliament, and so must at least 90% of the ministers.",
+     [("en/jatiya-sangsad.md", "The prime minister must be a member of parliament")], False, X()),
+    ("gb-074", "en", STD, C, "In what circumstances do Bengal tigers often turn man-eater?",
+     "When injured, old or weak, or when their regular prey becomes scarce.",
+     [("en/bengal-tiger.md", "If injured, old or weak")], False, X()),
+    ("gb-075", "bn", STD, C, "বছরের কোন দিনটি ছাড়া শহীদ মিনার অবহেলিত অবস্থায় পড়ে থাকে?",
+     "২১ ফেব্রুয়ারি ছাড়া বছরের বাকি সময় অবহেলিত থাকে।",
+     [("bn/shaheed-minar.md", "২১ ফেব্রুয়ারি ব্যতীত")], False, X()),
+    ("gb-076", "bn", STD, C, "জামদানি শাড়ি সাধারণত কেমন রঙের হয়, আর এর ব্যতিক্রম কী?",
+     "সাধারণত হালকা রঙের; তবে এখন বিভিন্ন রঙের জামদানি শাড়িও পাওয়া যায়।",
+     [("bn/jamdani.md", "জামদানি শাড়ি সাধারণত হালকা রঙের")], False, X()),
+    ("gb-077", "en", STD, C, "On what terms did the interim government lift its ban on ilish exports in September 2024?",
+     "Only partially: to allow 3,000 tonnes of fish to be exported for Durga Puja.",
+     [("en/ilish.md", "partially lifted on 21 September 2024")], False, X()),
+    # Multi-passage items.
+    ("gb-078", "en", STD, M, "When did the Constituent Assembly approve Bangladesh's constitution, and where has parliament sat since 1981?",
+     "It approved the constitution on 4 November 1972; since 1981 the sessions are held in Jatiya Sangsad Bhaban in Sher-e-Bangla Nagar, Dhaka.",
+     [("en/jatiya-sangsad.md", "approved the constitution on 4 November 1972"),
+      ("en/jatiya-sangsad.md", "Since 1981, Jatiya Sangsad Bhaban")], False, X()),
+    ("gb-079", "en", STD, M, "What share of the hilsa catch comes from Bangladesh, and how many people are directly involved in catching the fish?",
+     "An estimated 97% of the catch; about 450,000 people are directly involved.",
+     [("en/ilish.md", "97% of the total hilsa catch"),
+      ("en/ilish.md", "450,000 people are directly")], False, X()),
+    # Direct items from topics that had no question yet.
+    ("gb-080", "en", STD, D, "Which eighteenth-century naturalist coined the tiger's original scientific name?",
+     "Carl Linnaeus, in 1758.",
+     [("en/bengal-tiger.md", "Carl Linnaeus in 1758")], False, X()),
+    ("gb-081", "en", STD, D, "What was the estimated total cost of the damage from the Bhola cyclone, in US dollars of the time?",
+     "US$86.4 million.",
+     [("en/bhola-cyclone.md", "US$86.4 million")], False, X()),
+    ("gb-082", "en", STD, D, "Who headed the committee set up in 1972 to renovate the Shaheed Minar?",
+     "The then president, Abu Sayeed Chowdhury.",
+     [("en/shaheed-minar.md", "headed by the then president Abu Sayeed Chowdhury")], False, X()),
+    ("gb-083", "en", STD, D, "How many people lived in the undivided province of Bengal before 1905, and what rank did it hold in British India?",
+     "78.5 million; it was British India's largest province.",
+     [("en/partition-of-bengal-1905.md", "population of 78.5 million")], False, X()),
+    ("gb-084", "en", STD, D, "Until which year was there no direct road link across the Jamuna between Dhaka and Rajshahi Division?",
+     "1996.",
+     [("en/jamuna-river.md", "barrier in establishing a direct road link")], False, X()),
+    ("gb-085", "en", STD, D, "Who took over as chairman of Grameen Bank in 2024?",
+     "Professor Abdul Hannan Chowdhury.",
+     [("en/grameen-bank.md", "Abdul Hannan Chowdhury was appointed")], False, X()),
+    ("gb-086", "en", STD, D, "Into how many wards and mahallas is the city of Cox's Bazar divided?",
+     "27 wards and 58 mahallas.",
+     [("en/coxs-bazar.md", "58 mahallas and 27 wards")], False, X()),
+    ("gb-087", "bn", STD, D, "ঢাকা বিশ্ববিদ্যালয়ের ক্যাম্পাসের আয়তন কত?", "প্রায় ২৫৪.০৮ একর।",
+     [("bn/university-of-dhaka.md", "২৫৪.০৮ একর")], False, X()),
+    ("gb-088", "bn", STD, D, "বঙ্গভঙ্গ রদের পর বাঙালি মুসলমানদের সান্ত্বনা দিতে ব্রিটিশরা কোন প্রতিষ্ঠান গড়ে, এবং কত সালে?",
+     "১৯২১ সালে ঢাকা বিশ্ববিদ্যালয়।",
+     [("bn/partition-of-bengal-1905.md", "১৯২১ সালে ঢাকা বিশ্ববিদ্যালয় প্র")], False, X()),
+    ("gb-089", "bn", STD, D, "বৈশাখে চট্টগ্রামে কুস্তির সবচেয়ে বড় আসর কোথায় বসে?", "১২ বৈশাখ, চট্টগ্রামের লালদিঘী ময়দানে (জব্বারের বলি খেলা)।",
+     [("bn/pohela-boishakh.md", "জব্বারের বলি খেলা")], False, X()),
+    ("gb-090", "bn", STD, D, "রাজশাহীর হাইটেক পার্ক কত জমির ওপর গড়ে উঠেছে?", "প্রায় ৩১ একর জমির ওপর, পদ্মা নদীর তীরে।",
+     [("bn/rajshahi.md", "হাইটেক পার্ক অবস্থিত")], False, X()),
+]
+# fmt: on
+ANSWERABLE += NEW
+
+# Blind rewrites (ADR-0043 section 2): the question was reworded from the old question and the
+# answer only, without re-reading the evidence sentence. id -> (new question, new answer or None).
+PARAPHRASES: dict[str, tuple[str, str | None]] = {
+    "gb-001": ("On what date did the Padma Bridge open to traffic?", None),
+    "gb-004": (
+        "On which date did the Pakistani forces in the east lay down their arms at Dhaka?",
+        None,
+    ),
+    "gb-005": ("In which year did Tagore receive the Nobel Prize in Literature?", None),
+    "gb-006": ("On what date was Bangladesh's founding president killed, and where?", None),
+    "gb-007": (
+        "How did the West Pakistani leadership respond in March 1971 to the election result in the east?",
+        None,
+    ),
+    "gb-010": (
+        "What is the estimated number of tigers in the mangrove forest shared by Bangladesh and India?",
+        None,
+    ),
+    "gb-012": (
+        "Which Mughal governor gave Dhaka a new name in honour of the emperor, and what was the name?",
+        None,
+    ),
+    "gb-021": ("পদ্মা নদীর উত্তর পাড়ে বাংলাদেশের কোন বড় শহরটি গড়ে উঠেছে?", None),
+    "gb-023": ("ব্রহ্মপুত্র নদের সঙ্গে যমুনা নদীর সম্পর্ক কী?", "যমুনা ব্রহ্মপুত্র নদের প্রধান শাখা।"),
+    "gb-026": ("বুড়িগঙ্গার কোন পাড়ে ঢাকা শহর গড়ে উঠেছে?", None),
+    "gb-027": ("স্বাধীনতা যুদ্ধ কতদিন চলে এবং কীভাবে তার অবসান হয়?", None),
+    "gb-028": ("বাংলাদেশ কোন বছর সংসদীয় গণতন্ত্রে ফিরে আসে?", None),
+    "gb-029": ("বাংলাদেশ কাজী নজরুল ইসলামকে কোন রাষ্ট্রীয় পরিচয়ে স্বীকৃতি দেয়?", None),
+    "gb-033": ("২০০৪ সালের হিসাবে সুন্দরবনে বাঘের সংখ্যা কত অনুমান করা হয়েছিল?", None),
+    "gb-052": ("কাজী নজরুল ইসলাম কোন উপাধিতে খ্যাত?", None),
+    "gb-053": ("বঙ্গবন্ধু শেখ মুজিবুর রহমানের জন্মতারিখ কত?", None),
+    "gb-055": ("গোয়ালন্দে এসে পদ্মা কোন নদীর সঙ্গে মিশে গেছে?", None),
+    "gb-056": ("চট্টগ্রাম বন্দর থেকে বিদেশে কী কী পণ্য পাঠানো হয়?", None),
+    "gb-057": ("ক্ষমতা না ছাড়ার সময়ে ভুট্টো পেছনে কী প্রস্তুতি নিচ্ছিলেন?", None),
+}
+# Types corrected after review: these were sequence questions, not conditions or exceptions.
+TYPE_FIXES = {"gb-007": "direct", "gb-011": "direct", "gb-057": "direct"}
+
+# (id, lang, register, question, [absent terms: English and Bangla], native_review, topic)
+# A near-miss has a `topic` slug: the English and the Bangla article of that topic exist and
+# contain `topic_terms`, while the asked-for fact is absent from the whole corpus.
 UNANSWERABLE = [
-    ("gb-042", "en", STD, "How tall is the Burj Khalifa?", ["Burj Khalifa", "বুর্জ খলিফা"], False),
-    ("gb-043", "bn", STD, "বিটকয়েন কে আবিষ্কার করেছেন?", ["Bitcoin", "বিটকয়েন"], False),
-    ("gb-044", "en", STD, "Who painted the Mona Lisa?", ["Mona Lisa", "মোনালিসা"], False),
-    ("gb-045", "bn", STD, "আইফেল টাওয়ার কোথায় অবস্থিত?", ["Eiffel", "আইফেল"], False),
+    (
+        "gb-042",
+        "en",
+        STD,
+        "How tall is the Burj Khalifa?",
+        ["Burj Khalifa", "বুর্জ খলিফা"],
+        False,
+        None,
+    ),
+    ("gb-043", "bn", STD, "বিটকয়েন কে আবিষ্কার করেছেন?", ["Bitcoin", "বিটকয়েন"], False, None),
+    ("gb-044", "en", STD, "Who painted the Mona Lisa?", ["Mona Lisa", "মোনালিসা"], False, None),
+    ("gb-045", "bn", STD, "আইফেল টাওয়ার কোথায় অবস্থিত?", ["Eiffel", "আইফেল"], False, None),
     (
         "gb-046",
         "en",
@@ -534,6 +703,7 @@ UNANSWERABLE = [
         "What is the length of the Padma Bridge in kilometres?",
         ["6.15", "৬.১৫"],
         False,
+        ("padma-river", ["Padma Bridge", "পদ্মা নদী"]),
     ),
     (
         "gb-047",
@@ -542,10 +712,11 @@ UNANSWERABLE = [
         "Which company built the main bridge structure of the Padma Bridge?",
         ["China Major Bridge", "চায়না মেজর ব্রিজ"],
         False,
+        ("padma-river", ["Padma Bridge", "পদ্মা নদী"]),
     ),
-    ("gb-048", "en", STD, "Who is the chief executive of Tesla?", ["Tesla", "টেসলা"], False),
-    ("gb-049", "bn", COL, "ভাই, ইউটিউব কবে চালু হইছিল জানো?", ["YouTube", "ইউটিউব"], False),
-    ("gb-050", "bn", STD, "তাজমহল নির্মাণ শুরু হয়েছিল কোন সালে?", ["Taj Mahal", "তাজমহল"], False),
+    ("gb-048", "en", STD, "Who is the chief executive of Tesla?", ["Tesla", "টেসলা"], False, None),
+    ("gb-049", "bn", COL, "ভাই, ইউটিউব কবে চালু হইছিল জানো?", ["YouTube", "ইউটিউব"], False, None),
+    ("gb-050", "bn", STD, "তাজমহল নির্মাণ শুরু হয়েছিল কোন সালে?", ["Taj Mahal", "তাজমহল"], False, None),
     (
         "gb-051",
         "en",
@@ -553,29 +724,105 @@ UNANSWERABLE = [
         "Who composed the national anthem of Pakistan?",
         ["Jalandhari", "জালন্ধরী"],
         False,
+        None,
+    ),
+    # Near misses: the topic is in the corpus (both languages), the fact is not.
+    (
+        "gb-091",
+        "en",
+        STD,
+        "How many rooms does the Seagull Hotel in Cox's Bazar have?",
+        ["Seagull", "সী গাল", "সিগাল"],
+        False,
+        ("coxs-bazar", ["hotel", "হোটেল"]),
+    ),
+    (
+        "gb-092",
+        "bn",
+        STD,
+        "বাংলা বাঘের কামড়ের শক্তি কত পিএসআই?",
+        ["bite force", "কামড়ের শক্তি", "কামড়ের জোর"],
+        False,
+        ("bengal-tiger", ["tiger", "বাঘ"]),
+    ),
+    (
+        "gb-093",
+        "en",
+        STD,
+        "Who was the architect of Curzon Hall at the University of Dhaka?",
+        ["Chisholm", "চিশলম", "চিসোলম", "চিশোলম"],
+        False,
+        ("university-of-dhaka", ["Curzon Hall", "কার্জন হল"]),
+    ),
+    (
+        "gb-094",
+        "bn",
+        STD,
+        "কক্সবাজারের ইনানী সমুদ্র সৈকত কত কিলোমিটার দীর্ঘ?",
+        ["Inani", "ইনানী"],
+        False,
+        ("coxs-bazar", ["beach", "সৈকত"]),
+    ),
+    (
+        "gb-095",
+        "bn",
+        STD,
+        "বাংলা হরফের প্রথম ছাপার টাইপ কে তৈরি করেছিলেন?",
+        ["Wilkins", "উইলকিন্স", "Halhed", "হ্যালহেড"],
+        False,
+        ("bengali-alphabet", ["script", "লিপি"]),
+    ),
+    (
+        "gb-096",
+        "en",
+        STD,
+        "How many jamdani looms operate in Rupganj?",
+        ["Rupganj", "রূপগঞ্জ"],
+        False,
+        ("jamdani", ["loom", "তাঁত"]),
+    ),
+    (
+        "gb-097",
+        "bn",
+        STD,
+        "বাংলাদেশে ইলিশ উৎসব কবে অনুষ্ঠিত হয়?",
+        ["Hilsa Festival", "ইলিশ উৎসব"],
+        False,
+        ("ilish", ["hilsa", "ইলিশ"]),
     ),
 ]
 
 
-def _row(rid, lang, reg, typ, q, a, evs, native, absent=None):
+def _row(rid, lang, reg, typ, q, a, evs, native, extra=None, absent=None, topic=None):
+    extra = extra or {}
+    typ = TYPE_FIXES.get(rid, typ)
+    para = bool(extra.get("para"))
+    if rid in PARAPHRASES:
+        q, new_a = PARAPHRASES[rid]
+        a = new_a or a
+        para = True
     cands = [ev(d, k) for d, k in evs]
     cross = any(c["doc"].split("/")[0] != lang for c in cands) if cands else False
     row = {
-        "id": rid, "question": q, "type": typ, "paraphrased": False, "answerable": typ != "unanswerable",
+        "id": rid, "question": q, "type": typ, "paraphrased": para, "answerable": typ != "unanswerable",
         "reference_answer": a, "evidence": cands, "language": lang, "register": reg,
         "source_file": sorted({c["doc"] for c in cands}), "cross_language": cross,
         "needs_native_review": native, "drafted_by": "agent", "edited": False,
     }  # fmt: skip
+    if extra.get("absence"):
+        row["absent_in_question_lang"] = extra["absence"]
     if absent:
         row["absent_terms"] = absent
+    if topic:
+        row["topic"], row["topic_terms"] = topic
     return row
 
 
 def main() -> None:
-    rows = [_row(*a[:7], a[7]) for a in ANSWERABLE]
+    rows = [_row(*a) for a in ANSWERABLE]
     rows += [
-        _row(i, lg, rg, "unanswerable", q, "", [], nr, absent=t)
-        for i, lg, rg, q, t, nr in UNANSWERABLE
+        _row(i, lg, rg, "unanswerable", q, "", [], nr, absent=t, topic=tp)
+        for i, lg, rg, q, t, nr, tp in UNANSWERABLE
     ]
     OUT.write_text(
         "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8"
