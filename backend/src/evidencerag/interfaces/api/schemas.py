@@ -5,6 +5,8 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from evidencerag.core.language import Language
+
 
 def has_control_chars(value: str) -> bool:
     return any(unicodedata.category(ch) == "Cc" for ch in value)
@@ -167,6 +169,8 @@ class GenerationOut(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     citations: list[CitationOut]
+    # Computed at read time from `text` (core.language.text_language); not stored.
+    language: Language = "other"
 
 
 class MessageOut(BaseModel):
@@ -177,6 +181,8 @@ class MessageOut(BaseModel):
     created_at: datetime
     generation: GenerationOut | None
     generation_count: int = 0
+    # Computed at read time from the shown text (core.language.text_language); not stored.
+    language: Language = "other"
 
 
 class GenerationListOut(BaseModel):
@@ -377,6 +383,48 @@ class ComparedQuestionOut(BaseModel):
     trace_b: UUID
 
 
+class CellComparisonOut(BaseModel):
+    mean_diff: float
+    interval: IntervalOut
+    verdict: Literal["b_better", "a_better", "no_detectable_difference"]
+    wins: int
+    losses: int
+    ties: int
+    mcnemar: McNemarOut
+
+
+class _CompareCell(BaseModel):
+    n: int  # paired questions with a value in both runs
+    status: Literal["ok", "skipped"]
+    reason: Literal["too_few_questions"] | None  # set when skipped
+    mean_a: float | None  # null when n is 0; shown for skipped cells too
+    mean_b: float | None
+    comparison: CellComparisonOut | None  # null when skipped
+
+
+class PairCompareCellOut(_CompareCell):
+    query_language: str
+    document_language: str
+
+
+class RegisterCompareCellOut(_CompareCell):
+    register_: str = Field(alias="register")
+
+
+class QueryLanguageCompareCellOut(_CompareCell):
+    language: str
+
+
+class CompareSplitsOut(BaseModel):
+    document_language_basis: str
+    inference: Literal["exploratory"]  # per-cell verdicts: no multiplicity correction (ADR-0044)
+    min_n: int
+    strata_mismatch: int  # paired questions whose labels differ between run A and run B
+    by_language_pair: list[PairCompareCellOut]
+    by_register: list[RegisterCompareCellOut]
+    by_query_language: list[QueryLanguageCompareCellOut]
+
+
 class ComparisonOut(BaseModel):
     a: RunRefOut
     b: RunRefOut
@@ -394,6 +442,7 @@ class ComparisonOut(BaseModel):
     excluded: ExcludedOut
     stats_version: int
     questions: list[ComparedQuestionOut]
+    splits: CompareSplitsOut | None
 
 
 class TraceChunkOut(BaseModel):

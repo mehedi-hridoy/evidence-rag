@@ -13,6 +13,7 @@ from uuid import UUID
 
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.ids import ChunkId, IndexBuildId
+from evidencerag.domain.verification import Verdict
 
 TRACE_SCHEMA_VERSION = 1
 
@@ -134,8 +135,11 @@ class GenerateStage:
     first_token_ms: float | None
     total_ms: float
     seed: int | None = None  # sampling seed sent to the LLM; regenerates differ (CHAT-6)
+    prompt_hash: str | None = None  # eval answer runs only (ADR-0040 §4)
+    text: str | None = None  # eval answer runs only: the answer, so metrics can be recomputed
 
     def __post_init__(self) -> None:
+        _check_text("text", self.text)
         if self.output_chars < 0:
             raise ValueError("output_chars must be >= 0")
         for name, value in (("first_token_ms", self.first_token_ms), ("total_ms", self.total_ms)):
@@ -159,6 +163,11 @@ class VerifyStage:
     # chunks that have letters ("en" | "bn" | "other"). None on traces written before routing.
     language: str | None = None
     context_languages: tuple[str, ...] | None = None
+    # Eval answer runs only (ADR-0040 §4); each is emitted only when set.
+    thresholds: tuple[tuple[str, float], ...] | None = None  # nli/fake, sorted by name
+    prompt_version: int | None = None  # llm
+    error: str | None = None  # e.g. parse_error: then ``verdicts`` is None
+    verdicts: tuple[Verdict, ...] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "ms", float(self.ms))
@@ -244,6 +253,10 @@ class Trace:
             }
             if self.generate.seed is not None:  # omitted when unset: older hashes stay valid
                 stages["generate"]["seed"] = self.generate.seed
+            if self.generate.prompt_hash is not None:
+                stages["generate"]["prompt_hash"] = self.generate.prompt_hash
+            if self.generate.text is not None:
+                stages["generate"]["text"] = self.generate.text
         if self.verify is not None:
             stages["verify"] = {
                 "verifier": self.verify.verifier,
@@ -255,6 +268,26 @@ class Trace:
             if self.verify.language is not None:  # omitted when unset: older hashes stay valid
                 stages["verify"]["language"] = self.verify.language
                 stages["verify"]["context_languages"] = list(self.verify.context_languages or ())
+            v = stages["verify"]
+            if self.verify.thresholds is not None:
+                v["thresholds"] = dict(self.verify.thresholds)
+            if self.verify.prompt_version is not None:
+                v["prompt_version"] = self.verify.prompt_version
+            if self.verify.error is not None:
+                v["error"] = self.verify.error
+            if self.verify.verdicts is not None:
+                v["verdicts"] = [
+                    {
+                        "sentence_idx": x.sentence_idx,
+                        "verdict": x.verdict,
+                        "chunk_id": None if x.chunk_id is None else str(x.chunk_id),
+                        # score is for nli/fake only; the llm verifier has none (ADR-0040 §4)
+                        **({} if self.verify.verifier == "llm" else {"score": x.score}),
+                        "start": x.start,
+                        "end": x.end,
+                    }
+                    for x in self.verify.verdicts
+                ]
         return stages
 
     def to_json(self) -> dict[str, Any]:
@@ -356,6 +389,8 @@ class Trace:
                 first_token_ms=None if first is None else float(first),
                 total_ms=float(g["total_ms"]),
                 seed=g.get("seed"),
+                prompt_hash=g.get("prompt_hash"),
+                text=g.get("text"),
             )
         verify = None
         if "verify" in stages:
@@ -369,6 +404,30 @@ class Trace:
                 language=v.get("language"),
                 context_languages=(
                     None if v.get("context_languages") is None else tuple(v["context_languages"])
+                ),
+                thresholds=(
+                    None
+                    if "thresholds" not in v
+                    else tuple(sorted((k, float(x)) for k, x in v["thresholds"].items()))
+                ),
+                prompt_version=v.get("prompt_version"),
+                error=v.get("error"),
+                verdicts=(
+                    None
+                    if "verdicts" not in v
+                    else tuple(
+                        Verdict(
+                            sentence_idx=x["sentence_idx"],
+                            verdict=x["verdict"],
+                            chunk_id=None
+                            if x["chunk_id"] is None
+                            else ChunkId(UUID(x["chunk_id"])),
+                            score=float(x.get("score", 0.0)),
+                            start=x["start"],
+                            end=x["end"],
+                        )
+                        for x in v["verdicts"]
+                    )
                 ),
             )
         return cls(

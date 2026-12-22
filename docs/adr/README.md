@@ -31,3 +31,5 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0041: Local LLM Runtime and Pinned Models](0041-local-llm-runtime-and-pinned-models.md)
 - [ADR-0042: Bake-off Outcome: Generator, Abstain Prompt, LLM Memory and Regenerate Seed](0042-bakeoff-outcome-generator-prompt-and-llm-memory.md)
 - [ADR-0043: Golden Sets Are Agent-Curated Under User Delegation](0043-agent-curated-golden-sets.md)
+- [ADR-0044: Language and Register Splits in Run Compare Are Exploratory](0044-compare-split-cells-exploratory.md)
+- [ADR-0045: Multilingual NLI Model for the `mnli` Verifier](0045-multilingual-nli-model-mdeberta-xnli.md)

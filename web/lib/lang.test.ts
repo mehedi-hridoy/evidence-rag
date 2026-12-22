@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectLang } from "./lang";
+import { detectLang, langAttr } from "./lang";
 
 // Cases copied from backend tests/unit/core/test_language.py (PR #150); "en"/"other" -> undefined.
 const CASES: [string, "bn" | undefined][] = [
@@ -25,5 +25,22 @@ const CASES: [string, "bn" | undefined][] = [
 describe("detectLang", () => {
   it.each(CASES)("%j -> %s", (text, want) => {
     expect(detectLang(text)).toBe(want);
+  });
+});
+
+describe("langAttr", () => {
+  it("prefers the server language, falls back to detection when absent", () => {
+    expect(langAttr({ text: "plain english", language: "bn" })).toBe("bn");
+    expect(langAttr({ text: "আমি তোমাকে ভালোবাসি।", language: "en" })).toBeUndefined();
+    expect(langAttr({ text: "123", language: "other" })).toBeUndefined();
+    expect(langAttr({ text: "আমি তোমাকে ভালোবাসি।" })).toBe("bn");
+    expect(langAttr({ text: "plain english" })).toBeUndefined();
+  });
+
+  it("ignores a stored server language while streaming", () => {
+    const bn = "আমি তোমাকে ভালোবাসি।";
+    expect(langAttr({ text: bn, language: "en", status: "streaming" })).toBe("bn");
+    expect(langAttr({ text: "plain", language: "bn", status: "streaming" })).toBeUndefined();
+    expect(langAttr({ text: bn, language: "en", status: "completed" })).toBeUndefined();
   });
 });

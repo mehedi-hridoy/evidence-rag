@@ -83,6 +83,7 @@ class Settings(BaseSettings):
 
     # Chat (ADR-0030..0032). Run ONE uvicorn worker (ADR-0031 §9).
     llm_total_timeout_s: float = 120.0
+    eval_verify_timeout_s: float = 120.0  # ADR-0040 §6; per answer, the only default
     rewrite_timeout_s: float = 10.0  # follow-up query rewrite call (ADR-015)
     sse_heartbeat_s: float = 15.0
     generation_cancel_wait_s: float = 5.0

@@ -404,6 +404,24 @@ export interface components {
             /** Status */
             status: string;
         };
+        /** CellComparisonOut */
+        CellComparisonOut: {
+            interval: components["schemas"]["IntervalOut"];
+            /** Losses */
+            losses: number;
+            mcnemar: components["schemas"]["McNemarOut"];
+            /** Mean Diff */
+            mean_diff: number;
+            /** Ties */
+            ties: number;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "b_better" | "a_better" | "no_detectable_difference";
+            /** Wins */
+            wins: number;
+        };
         /** CitationOut */
         CitationOut: {
             /** Chunk Id */
@@ -468,6 +486,26 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** CompareSplitsOut */
+        CompareSplitsOut: {
+            /** By Language Pair */
+            by_language_pair: components["schemas"]["PairCompareCellOut"][];
+            /** By Query Language */
+            by_query_language: components["schemas"]["QueryLanguageCompareCellOut"][];
+            /** By Register */
+            by_register: components["schemas"]["RegisterCompareCellOut"][];
+            /** Document Language Basis */
+            document_language_basis: string;
+            /**
+             * Inference
+             * @constant
+             */
+            inference: "exploratory";
+            /** Min N */
+            min_n: number;
+            /** Strata Mismatch */
+            strata_mismatch: number;
+        };
         /** ComparedQuestionOut */
         ComparedQuestionOut: {
             /** Diff */
@@ -524,6 +562,7 @@ export interface components {
             n: number;
             /** Questions */
             questions: components["schemas"]["ComparedQuestionOut"][];
+            splits: components["schemas"]["CompareSplitsOut"] | null;
             /** Stats Version */
             stats_version: number;
             /** Ties */
@@ -652,6 +691,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Language
+             * @default other
+             * @enum {string}
+             */
+            language: "en" | "bn" | "other";
             /**
              * Started At
              * Format: date-time
@@ -808,6 +853,12 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            /**
+             * Language
+             * @default other
+             * @enum {string}
+             */
+            language: "en" | "bn" | "other";
             /** Role */
             role: string;
             /** Seq */
@@ -836,6 +887,27 @@ export interface components {
             n_questions: number;
             /** Query Language */
             query_language: string;
+        };
+        /** PairCompareCellOut */
+        PairCompareCellOut: {
+            comparison: components["schemas"]["CellComparisonOut"] | null;
+            /** Document Language */
+            document_language: string;
+            /** Mean A */
+            mean_a: number | null;
+            /** Mean B */
+            mean_b: number | null;
+            /** N */
+            n: number;
+            /** Query Language */
+            query_language: string;
+            /** Reason */
+            reason: "too_few_questions" | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "skipped";
         };
         /** PassageOut */
         PassageOut: {
@@ -892,6 +964,25 @@ export interface components {
             /** N Questions */
             n_questions: number;
         };
+        /** QueryLanguageCompareCellOut */
+        QueryLanguageCompareCellOut: {
+            comparison: components["schemas"]["CellComparisonOut"] | null;
+            /** Language */
+            language: string;
+            /** Mean A */
+            mean_a: number | null;
+            /** Mean B */
+            mean_b: number | null;
+            /** N */
+            n: number;
+            /** Reason */
+            reason: "too_few_questions" | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "skipped";
+        };
         /** RegisterCellOut */
         RegisterCellOut: {
             /** Metrics */
@@ -900,6 +991,25 @@ export interface components {
             n_questions: number;
             /** Register */
             register: string;
+        };
+        /** RegisterCompareCellOut */
+        RegisterCompareCellOut: {
+            comparison: components["schemas"]["CellComparisonOut"] | null;
+            /** Mean A */
+            mean_a: number | null;
+            /** Mean B */
+            mean_b: number | null;
+            /** N */
+            n: number;
+            /** Reason */
+            reason: "too_few_questions" | null;
+            /** Register */
+            register: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "skipped";
         };
         /** RenameCollectionRequest */
         RenameCollectionRequest: {

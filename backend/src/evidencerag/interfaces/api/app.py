@@ -7,12 +7,10 @@ from fastapi import FastAPI
 from psycopg_pool import PoolTimeout
 
 from evidencerag.adapters.embedders.factory import make_embedder_pair
-from evidencerag.adapters.llm.cache import CachedLLMClient
-from evidencerag.adapters.llm.fake import FakeLLMClient
+from evidencerag.adapters.llm.factory import make_llm_clients
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
 from evidencerag.adapters.rerankers.factory import make_reranker
 from evidencerag.adapters.storage.db import create_pool
-from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
 from evidencerag.adapters.verifiers.factory import (
     make_chat_multilingual_verifier,
     make_chat_verifier,
@@ -89,31 +87,11 @@ def create_app(
         app.state.pool = pool
         http_llm: OpenAICompatClient | None = None
         try:
-            chat_llm: LLMClient
-            if settings.llm_provider == "openai":
-                price = None
-                if settings.llm_price_in_per_mtok is not None and (
-                    settings.llm_price_out_per_mtok is not None
-                ):
-                    price = (settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
-                http_llm = OpenAICompatClient(
-                    settings.llm_base_url,
-                    settings.llm_api_key.get_secret_value(),
-                    first_token_timeout_s=settings.llm_first_token_timeout_s,
-                    price_per_mtok=price,
-                    reasoning_effort=settings.llm_reasoning_effort,
-                )
-                chat_llm = http_llm
-                # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
-                app.state.cached_llm = CachedLLMClient(
-                    http_llm,
-                    PgLLMCacheStore(pool),
-                    namespace=f"openai:{settings.llm_runtime_id or settings.llm_base_url}",
-                    reasoning_effort=settings.llm_reasoning_effort,
-                )
-            else:
-                chat_llm = FakeLLMClient(delay_s=settings.llm_fake_delay_s)
-                app.state.cached_llm = chat_llm
+            clients = make_llm_clients(settings, pool)
+            http_llm = clients.http
+            chat_llm = clients.raw
+            # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
+            app.state.cached_llm = clients.cached
             chat_llm = llm or chat_llm  # tests inject a configurable fake
             app.state.llm = chat_llm
             index_builds = IndexBuildJobs(
