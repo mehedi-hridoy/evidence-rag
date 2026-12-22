@@ -95,6 +95,12 @@ describe("fromApiMessage / mergeMessages", () => {
     expect(m.sources.c1.document_id).toBe("d");
   });
 
+  it("carries the server language and omits the key when absent", () => {
+    expect(fromApiMessage({ ...api, language: "bn" }).language).toBe("bn");
+    expect(fromApiMessage({ ...api, generation: { ...api.generation, language: "en" as const } }).language).toBe("en");
+    expect("language" in fromApiMessage(api)).toBe(false);
+  });
+
   it("maps a streaming generation with no text yet", () => {
     const m = fromApiMessage({ ...api, generation: { ...api.generation, status: "streaming", text: null } });
     expect(m).toMatchObject({ text: "", status: "streaming" });
