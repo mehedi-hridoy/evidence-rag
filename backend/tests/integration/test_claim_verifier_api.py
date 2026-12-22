@@ -44,7 +44,10 @@ def test_event_has_verdicts_and_reload_returns_them(migrated_db_url: str) -> Non
             "SELECT t.stages FROM traces t JOIN generations g ON g.trace_id = t.id WHERE g.id = %s",
             gid,
         )
-        assert "verify" not in stages  # chat traces stay immutable (ADR-0038 7)
+        verify = stages["verify"]  # ADR-0046: written once with the trace, never updated
+        assert verify["verifier"] == "fake"
+        assert verify["language"] == "en" and verify["context_languages"] == ["en"]
+        assert "error" not in verify
 
 
 def test_uncited_sentence_gets_sentinel_row_and_flag(migrated_db_url: str) -> None:

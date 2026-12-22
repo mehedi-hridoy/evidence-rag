@@ -77,7 +77,7 @@ async def verify_answer(
     model = identity.get("model")
     revision = identity.get("revision")
 
-    def stage(claims: int) -> VerifyStage:
+    def stage(claims: int, error: str | None = None) -> VerifyStage:
         return VerifyStage(
             verifier=chosen.name,
             ms=(time.perf_counter() - started) * 1000.0,
@@ -86,6 +86,7 @@ async def verify_answer(
             revision=None if revision is None else str(revision),
             language=answer_lang,
             context_languages=context_langs,
+            error=error,
         )
 
     try:
@@ -94,7 +95,10 @@ async def verify_answer(
             return VerifyResult(stage=stage(0), verdicts=(), call=None)
         if unsupported:
             return VerifyResult(
-                stage=stage(len(claims)), verdicts=None, call=None, error=UNSUPPORTED_LANGUAGE
+                stage=stage(len(claims), UNSUPPORTED_LANGUAGE),
+                verdicts=None,
+                call=None,
+                error=UNSUPPORTED_LANGUAGE,
             )
         async with asyncio.timeout(timeout_s):
             outcome = await chosen.verify(claims, {c.chunk_id: c.text for c in chunks})
@@ -110,7 +114,10 @@ async def verify_answer(
     if outcome.error is not None:
         logger.warning("claim verification failed: %s", outcome.error, extra=extra)
     return VerifyResult(
-        stage=stage(len(claims)), verdicts=outcome.verdicts, call=outcome.call, error=outcome.error
+        stage=stage(len(claims), outcome.error),
+        verdicts=outcome.verdicts,
+        call=outcome.call,
+        error=outcome.error,
     )
 
 
