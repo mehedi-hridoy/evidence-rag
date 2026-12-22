@@ -100,6 +100,7 @@ def _answer_setup(
         multilingual_verifier=None
         if multilingual is None
         else make_multilingual_verifier(multilingual, llm=cached, default_model=chat.model),
+        num_ctx=settings.llm_num_ctx,
     )
     verifier = (
         None

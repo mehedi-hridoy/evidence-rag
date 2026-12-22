@@ -1,9 +1,9 @@
 """#143: chunk boundaries must not split a Bangla grapheme cluster.
 
-FINDING (reported, not fixed): ``chunk_fixed`` / ``chunk_structure`` cut at token spans, and the
+Fixed in #186: ``chunk_fixed`` / ``chunk_structure`` cut at token spans, and the
 e5 (XLM-R sentencepiece) tokenizer emits spans inside clusters, so chunk edges can land between
-a consonant and its vowel sign, or right after a hasanta. These tests encode the requirement and
-are ``xfail(strict=True)`` until the chunker snaps boundaries; remove the marks when it does.
+a consonant and its vowel sign, or right after a hasanta. These tests pin the requirement:
+the chunkers snap edges to grapheme clusters.
 """
 
 import unicodedata
@@ -81,7 +81,6 @@ def _unsafe_edges(text: str, chunks: list[Chunk]) -> list[int]:
     return [e for c in chunks for e in (c.start, c.end) if is_unsafe_boundary(text, e)]
 
 
-@pytest.mark.xfail(strict=True, reason="#143 finding: chunkers cut at raw token spans")
 @pytest.mark.parametrize("make", [_fixed, _structure], ids=["fixed", "structure"])
 @pytest.mark.parametrize("n", [7, 13, 20])
 def test_codepoint_tokens_never_split_a_cluster(
@@ -93,7 +92,6 @@ def test_codepoint_tokens_never_split_a_cluster(
 
 
 @pytest.mark.model
-@pytest.mark.xfail(strict=True, reason="#143 finding: e5 tokenizer spans fall inside clusters")
 @pytest.mark.parametrize("n", [20, 50])
 def test_real_e5_tokenizer_spans_never_split_a_cluster(n: int) -> None:
     from evidencerag.adapters.embedders.e5_tokenizer import E5Tokenizer

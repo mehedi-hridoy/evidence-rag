@@ -15,6 +15,9 @@ Algorithm:
    ``chunk_tokens - overlap_tokens``); overlap exists only inside such a split section.
 5. A chunk's ``heading_path`` is that of its first section.
 
+Both edges of every chunk are snapped forward to extended grapheme-cluster boundaries
+(UAX #29, #186); a window whose snapped span equals the previous chunk's is skipped.
+
 Token spans are validated like ``chunk_fixed`` ("invalid token spans" ValueError).
 """
 
@@ -23,12 +26,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from evidencerag.core.chunking.fixed import TokenSpan
+from evidencerag.core.chunking.graphemes import GraphemeSnapper
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import HeadingPath, Section
 from evidencerag.domain.ids import DocumentId
 
 # Bump when chunk_structure output can change for the same input (ADR-0027, config_hash).
-VERSION = "structure-1"
+# Also bump if tests/unit/core/test_graphemes.py fails after a `regex` upgrade (Unicode tables).
+VERSION = "structure-2"  # structure-2: edges snapped to grapheme clusters (#186)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -87,10 +92,13 @@ def chunk_structure(
             first_tok[idx] = i
         counts[idx] += 1
 
+    snapper = GraphemeSnapper(text)
     chunks: list[Chunk] = []
 
     def emit(path: HeadingPath, a: int, b: int) -> None:
-        start, end = tokens[a][0], tokens[b - 1][1]
+        start, end = snapper.snap(tokens[a][0], tokens[b - 1][1])
+        if chunks and (chunks[-1].start, chunks[-1].end) == (start, end):
+            return  # whole window inside one cluster: no duplicate chunk
         chunks.append(
             Chunk(
                 document_id=document_id,

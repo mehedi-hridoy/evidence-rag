@@ -19,6 +19,11 @@ Contract of ``chunk_fixed``:
   tokenizer adapter drops zero-length spans. Choice point for the implementer: invalid
   spans raise ``ValueError`` whose message starts with "invalid token spans" (default,
   tested) rather than being undefined behaviour.
+* Both edges are snapped forward to extended grapheme-cluster boundaries (UAX #29, #186);
+  the heading path uses the snapped start.
+* A window whose snapped span equals the previous chunk's span (a whole window inside one
+  grapheme cluster, only with tiny ``chunk_tokens``) is skipped, so there are no duplicate
+  chunks and ``ord`` stays contiguous.
 * Fixed windows may start or end mid-word, by design (the tokenizer decides the units).
 """
 
@@ -26,12 +31,14 @@ from bisect import bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from evidencerag.core.chunking.graphemes import GraphemeSnapper
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import Section
 from evidencerag.domain.ids import DocumentId
 
 # Bump when chunk_fixed output can change for the same input (ADR-0027, config_hash).
-VERSION = "fixed-1"
+# Also bump if tests/unit/core/test_graphemes.py fails after a `regex` upgrade (Unicode tables).
+VERSION = "fixed-2"  # fixed-2: edges snapped to grapheme clusters (#186)
 
 TokenSpan = tuple[int, int]  # (start, end) character offsets into the document text
 
@@ -74,12 +81,18 @@ def chunk_fixed(
     if n == 0:
         return []
     section_starts = [sec.start for sec in sections]
+    snapper = GraphemeSnapper(text)
     chunks: list[Chunk] = []
     s = 0
     while True:
         e = min(s + config.chunk_tokens, n)
-        start, end = tokens[s][0], tokens[e - 1][1]
+        start, end = snapper.snap(tokens[s][0], tokens[e - 1][1])
         idx = max(bisect_right(section_starts, start) - 1, 0)
+        if chunks and (chunks[-1].start, chunks[-1].end) == (start, end):
+            if e >= n:
+                break
+            s += config.stride
+            continue
         chunks.append(
             Chunk(
                 document_id=document_id,

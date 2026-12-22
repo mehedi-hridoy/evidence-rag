@@ -13,6 +13,7 @@ from evidencerag.core.evaluation.strata import Cell, StratumItem, has_strata, st
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.pipeline import normalized_config_hash
 from evidencerag.domain.question import LANGUAGES, REGISTERS
+from evidencerag.services.answer_report import answer_block
 from evidencerag.services.errors import InvalidInput, InvalidPipelineConfig, RunNotFound
 from evidencerag.services.metrics import BUDGETS, MRR_K, THETAS
 
@@ -80,6 +81,7 @@ def _retriever(body: dict[str, Any] | None) -> str | None:
 def _common(row: read.RunRow) -> dict[str, Any]:
     return {
         "id": row.id,
+        "mode": row.mode,
         "status": row.status,
         "created_at": row.created_at,
         "finished_at": row.finished_at,
@@ -275,8 +277,10 @@ async def get_run_detail(pool: Pool, run_id: UUID, *, budget: int, theta: float)
             [ref.key for ref in [*head, *answer]],
             metric_version=version,
         )
+        answer_rep = await answer_block(conn, row)
     return {
         **_common(row),
+        "answer": answer_rep,
         "config": {"hash": row.config_hash, "name": row.config_name, "body": row.config_body},
         "environment": row.environment,
         "metric_version": version,

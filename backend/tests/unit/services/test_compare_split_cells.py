@@ -5,6 +5,7 @@ from typing import Any
 from uuid import uuid4
 
 from evidencerag.adapters.storage.runs_read import StrataRow
+from evidencerag.interfaces.api.schemas import CompareSplitsOut
 from evidencerag.services.compare import MIN_CELL_N, build_compare_splits
 
 
@@ -101,3 +102,26 @@ def test_null_when_either_run_has_no_strata() -> None:
     z = dict.fromkeys(ids, 0.0)
     assert build_compare_splits(rows(10), bare, ids, z, z, {}) is None
     assert build_compare_splits(bare, rows(10), ids, z, z, {}) is None
+
+
+def test_lower_is_better_metric_negates_cell_values_and_drops_mcnemar() -> None:
+    # B's value is 1.0 higher on all 10 questions; for a lower-is-better answer metric that is
+    # a loss for B, so the cell verdict is a_better. Means stay raw; McNemar is null.
+    ids = [f"q{i:02d}" for i in range(10)]
+    va, vb = dict.fromkeys(ids, 0.0), dict.fromkeys(ids, 1.0)
+    splits = build_compare_splits(
+        rows(10), rows(10), ids, va, vb, {}, higher=False, mcnemar_metric=None
+    )
+    c = en_en(splits)
+    assert (c["mean_a"], c["mean_b"]) == (0.0, 1.0)
+    assert c["comparison"]["verdict"] == "a_better"
+    assert c["comparison"]["mean_diff"] == -1.0
+    assert (c["comparison"]["wins"], c["comparison"]["losses"]) == (0, 10)
+    assert c["comparison"]["mcnemar"] is None
+    # the API schema must accept the null McNemar (was a 500 on GET /comparisons)
+    out = CompareSplitsOut.model_validate(splits)
+    cell = out.by_language_pair[0].comparison
+    assert cell is not None
+    assert cell.mcnemar is None
+    # same data, higher-is-better: B wins
+    assert en_en(run(10))["comparison"]["verdict"] == "b_better"

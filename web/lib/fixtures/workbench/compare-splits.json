@@ -27,8 +27,8 @@
           "metric": "hit_at_budget",
           "n": 12,
           "a_only": 0,
-          "b_only": 0,
-          "p_value": 1.0
+          "b_only": 12,
+          "p_value": 0.0005
         }
       },
       "query_language": "en",
@@ -54,13 +54,13 @@
       "mean_b": 0.4,
       "comparison": {
         "mean_diff": 0.2,
-        "wins": 14,
-        "losses": 0,
-        "ties": 0,
+        "wins": 7,
+        "losses": 5,
+        "ties": 2,
         "verdict": "no_detectable_difference",
         "interval": {
-          "low": 0.2,
-          "high": 0.2,
+          "low": -0.1,
+          "high": 0.5,
           "confidence": 0.95,
           "resamples": 10000,
           "seed": 0
@@ -68,9 +68,9 @@
         "mcnemar": {
           "metric": "hit_at_budget",
           "n": 14,
-          "a_only": 0,
-          "b_only": 0,
-          "p_value": 0.5
+          "a_only": 5,
+          "b_only": 7,
+          "p_value": 0.774
         }
       },
       "register": "standard"

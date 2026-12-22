@@ -50,7 +50,8 @@ async def _run_means(pool: Pool, run_id: UUID) -> dict[str, float]:
     """Mean of every metric over the run's done items (``metric`` or ``metric:<params>``)."""
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "SELECT mv.metric, mv.params_hash, avg(mv.value) FROM run_items ri"
+            # ORDER BY: float sums depend on row order, and equal repeats must give sd == 0.
+            "SELECT mv.metric, mv.params_hash, avg(mv.value ORDER BY mv.value) FROM run_items ri"
             " JOIN metric_values mv ON mv.trace_id = ri.trace_id"
             " WHERE ri.run_id = %s AND ri.status = 'done' AND mv.value IS NOT NULL"
             " GROUP BY 1, 2",

@@ -1,6 +1,6 @@
 # ADR-0032: The `answer_question` Contract, Context Labels and Citation Mapping
 
-- **Status:** Accepted
+- **Status:** Accepted; §4 `count = approx_tokens = ceil(len / 4)` and the "provider limit is far above the caps" consequence partially superseded by ADR-0047
 - **Date:** 2026-12-12
 
 ## Context

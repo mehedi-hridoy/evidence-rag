@@ -39,7 +39,7 @@ def run(text, sections, size, overlap=0):
 
 
 def test_version() -> None:
-    assert VERSION == "structure-1"
+    assert VERSION == "structure-2"
 
 
 def test_empty_and_invalid() -> None:

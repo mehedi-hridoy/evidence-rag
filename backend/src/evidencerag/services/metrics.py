@@ -22,11 +22,13 @@ from evidencerag.adapters.golden import GoldenSet
 from evidencerag.adapters.storage import build_content
 from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
+from evidencerag.core.evaluation import answer_metrics as am
 from evidencerag.core.evaluation import retrieval_metrics as rm
 from evidencerag.core.evaluation.resolve import AmbiguousEvidence, EvidenceNotFound, resolve
 from evidencerag.domain.evidence import EvidenceSpan
-from evidencerag.domain.ids import QuestionId, RunId
+from evidencerag.domain.ids import QuestionId, RunId, TraceId
 from evidencerag.domain.question import Question
+from evidencerag.domain.trace import Trace
 from evidencerag.services.errors import (
     GoldenEvidenceError,
     RunMismatch,
@@ -154,6 +156,10 @@ async def _compute(conn: Conn, run_id: UUID, golden: GoldenSet) -> MetricsOutcom
     scored = skipped = written = existing = 0
     for question_id, trace_id in items:
         trace = await repo.get_trace(conn, trace_id)
+        if run.mode == "answer" and trace is not None:
+            new_a, old_a = await _put_answer_values(conn, trace_id, trace)
+            written += new_a
+            existing += old_a
         final = None if trace is None else trace.ranked_hits()
         if final is None:
             skipped += 1
@@ -188,6 +194,40 @@ async def _compute(conn: Conn, run_id: UUID, golden: GoldenSet) -> MetricsOutcom
     return MetricsOutcome(
         run_id=run.id, traces=scored, skipped=skipped, written=written, existing=existing
     )
+
+
+async def _put_answer_values(conn: Conn, trace_id: UUID, trace: Trace) -> tuple[int, int]:
+    """Answer metrics of one trace under ``ANSWER_METRIC_VERSION`` (params ``{}``): ``(new, old)``.
+
+    A trace without a stored answer text (not an answer-run trace) gets nothing.
+    """
+    if trace.generate is None or trace.generate.text is None:
+        return 0, 0
+    verify = trace.verify
+    verdicts = (
+        None
+        if verify is None or verify.verdicts is None
+        else [{"verdict": v.verdict} for v in verify.verdicts]
+    )
+    values = am.trace_answer_values(
+        text=trace.generate.text,
+        n_context=0 if trace.context is None else len(trace.context.chunks),
+        verify_present=verify is not None,
+        verify_error=None if verify is None else verify.error,
+        verdicts=verdicts,
+    )
+    new = 0
+    async with conn.transaction():
+        for name in am.ANSWER_METRICS:
+            new += await repo.put_metric_value(
+                conn,
+                trace_id=TraceId(trace_id),
+                metric=name,
+                metric_version=am.ANSWER_METRIC_VERSION,
+                params={},
+                value=values[name],
+            )
+    return new, len(am.ANSWER_METRICS) - new
 
 
 class BackfillFailed(ServiceError):

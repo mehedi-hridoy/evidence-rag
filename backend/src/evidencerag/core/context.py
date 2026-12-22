@@ -1,4 +1,4 @@
-"""History window and prompt rendering (ADR-0032 §4-5). Pure."""
+"""History window and prompt rendering (ADR-0032 §4-5, ADR-0047). Pure."""
 
 from collections.abc import Callable, Sequence
 
@@ -32,9 +32,60 @@ def system_prompt(question: str) -> str:
     )
 
 
+# Qwen3.5-4B tokens per character (#189, docs/experiments/2026-12-23-generator-tokens-per-char.md):
+# en 0.2457 (FastAPI docs) / 0.2266 (corpus B), bn 0.4904 over whole Bangla text. Only 83% of that
+# text is Bengali-block characters, so with the rest at 0.25 the Bengali rate that fits the corpus
+# is 0.540; 0.51 keeps every test sample within 15% and is 5% low on the corpus (ADR-0047). Stored
+# as tokens per 1000 chars so the arithmetic is integer: 250 reproduces ``ceil(len / 4)`` exactly.
+OTHER_MILLI_TOKENS_PER_CHAR = 250
+BENGALI_MILLI_TOKENS_PER_CHAR = 510
+# Output room kept free inside num_ctx for the generated answer.
+GENERATION_RESERVE_TOKENS = 1024
+
+
+def _is_bengali(ch: str) -> bool:
+    return "\u0980" <= ch <= "\u09ff"
+
+
 def approx_tokens(text: str) -> int:
-    """``ceil(len / 4)``; deterministic and free, used only to cap history."""
-    return -(-len(text) // 4)
+    """Script-aware generator-token estimate: Bengali block at 0.51/char, the rest at 0.25/char.
+
+    Rounded up. Deterministic and free; for text without Bengali it equals ``ceil(len / 4)``.
+    """
+    bn = sum(1 for ch in text if _is_bengali(ch))
+    milli = bn * BENGALI_MILLI_TOKENS_PER_CHAR + (len(text) - bn) * OTHER_MILLI_TOKENS_PER_CHAR
+    return -(-milli // 1000)
+
+
+def prompt_tokens(messages: Sequence[Message]) -> int:
+    """Estimated tokens of a whole rendered prompt."""
+    return sum(approx_tokens(m.content) for m in messages)
+
+
+class ContextOverflow(Exception):
+    """The evidence, system prompt and question alone exceed the context window."""
+
+
+def fit_history(
+    history: Sequence[Turn],
+    chunks: Sequence[ContextChunk],
+    question: str,
+    *,
+    num_ctx: int,
+    reserve: int = GENERATION_RESERVE_TOKENS,
+) -> list[Turn]:
+    """Drop the oldest history turns until the whole prompt fits ``num_ctx - reserve``.
+
+    The evidence is never trimmed: if it does not fit with no history, raises ``ContextOverflow``.
+    """
+    limit = num_ctx - reserve
+    kept = list(history)
+    while True:
+        if prompt_tokens(render_prompt(kept, chunks, question)) <= limit:
+            return kept
+        if not kept:
+            raise ContextOverflow(f"evidence and question exceed the context window ({limit})")
+        kept.pop(0)
 
 
 def window_history(

@@ -39,6 +39,7 @@ services:
       EVIDENCERAG_LLM_MODEL: ${EVIDENCERAG_LLM_MODEL:-gpt-4o-mini}
       # Local runtime (ADR-0041): set the values of deploy/llm/local.env in .env.prod.
       # Empty reasoning effort = field not sent (the provider may be OpenAI, which rejects "none").
+      EVIDENCERAG_LLM_NUM_CTX: ${EVIDENCERAG_LLM_NUM_CTX:-8192}  # raise for remote models (ADR-0047)
       EVIDENCERAG_LLM_RUNTIME_ID: ${EVIDENCERAG_LLM_RUNTIME_ID:-}
       EVIDENCERAG_LLM_REASONING_EFFORT: ${EVIDENCERAG_LLM_REASONING_EFFORT:-}
       EVIDENCERAG_LLM_FIRST_TOKEN_TIMEOUT_S: ${EVIDENCERAG_LLM_FIRST_TOKEN_TIMEOUT_S:-30}
