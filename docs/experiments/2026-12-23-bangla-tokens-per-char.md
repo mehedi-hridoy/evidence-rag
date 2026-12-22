@@ -1,11 +1,29 @@
 # Bangla tokens per character (e5 tokenizer), #143
 
-Purpose: input for the latency budget (`docs/design/answer-eval-runs.md`, "Bangla support" item 4).
+Purpose: input for the e5 chunk token budget (`docs/design/answer-eval-runs.md`, "Bangla support" item 4). It measures the e5 embedder's tokenizer only; it says nothing about LLM latency (see Scope).
 
 ## Method
 - Tokenizer: `intfloat/multilingual-e5-small` at the pinned revision (`model_pins.py`), fast tokenizer, `add_special_tokens=False`.
 - English sample: first 40 files (sorted path order) of the gitignored corpus A checkout `corpus/fastapi/**/*.md`, joined with newlines: 198,527 chars.
 - Bangla sample: the 13 synthetic CC0 passages in `backend/scripts/bakeoff/build_questions.py` joined with spaces: 2,085 chars. Corpus B (real Bangla) is not downloaded yet, so this is a small synthetic sample; re-measure on corpus B.
+- Reproduce (from `backend/`, with corpus A checked out under `corpus/fastapi/` and the e5 tokenizer downloadable):
+
+```
+uv run python -c "
+import sys, pathlib
+sys.path.insert(0, 'scripts/bakeoff')
+from build_questions import PASSAGES
+from transformers import AutoTokenizer
+from evidencerag.model_pins import E5_MODEL_ID, E5_REVISION
+tok = AutoTokenizer.from_pretrained(E5_MODEL_ID, revision=E5_REVISION, use_fast=True)
+files = sorted(pathlib.Path('../corpus/fastapi').rglob('*.md'))[:40]
+en = '\\n'.join(f.read_text('utf-8') for f in files)
+bn = ' '.join(PASSAGES.values())
+for name, t in (('en', en), ('bn', bn)):
+    n = len(tok(t, add_special_tokens=False)['input_ids'])
+    print(name, len(t), len(t.split()), n, round(n / len(t), 4))
+"
+```
 
 ## Results
 
