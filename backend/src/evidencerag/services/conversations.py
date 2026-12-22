@@ -60,6 +60,7 @@ from evidencerag.services.errors import (
     CollectionNotFound,
     CollectionNotIndexed,
     Conflict,
+    ContextWindowExceeded,
     ConversationNotFound,
     GenerationInProgress,
     IdempotencyKeyReused,
@@ -570,6 +571,9 @@ async def run_generation(
             outcome = _failure("llm_timeout")
     except LLMError as exc:
         outcome = _failure(exc.code if exc.code in FAILURE_MESSAGES else "llm_error")
+    except ContextWindowExceeded as exc:
+        logger.warning("%s", exc, extra={"generation_id": str(generation_id)})
+        outcome = _failure(exc.code)
     except Exception:
         logger.exception("generation failed", extra={"generation_id": str(generation_id)})
         outcome = _failure("internal_error")

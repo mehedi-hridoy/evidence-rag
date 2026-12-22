@@ -176,8 +176,8 @@ def test_approx_tokens_ascii_is_ceil_len_over_4() -> None:
 
 
 def test_approx_tokens_bengali_chars_cost_about_half_a_token() -> None:
-    assert approx_tokens("ক" * 100) == 49  # 100 * 0.49
-    assert approx_tokens("ক" * 100 + "a" * 100) == 74  # 49 + 25
+    assert approx_tokens("ক" * 100) == 51  # 100 * 0.51
+    assert approx_tokens("ক" * 100 + "a" * 100) == 76  # 51 + 25
 
 
 # Samples with their Qwen3.5-4B token counts, measured once (tokenizers 0.22.2,

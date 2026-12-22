@@ -97,6 +97,12 @@ class EngineError(Exception):
     """An unexpected failure inside answer_question (not an LLM error)."""
 
 
+class ContextWindowExceeded(EngineError):
+    """The evidence, question and reserved output do not fit ``llm_num_ctx`` (ADR-0047)."""
+
+    code = "context_overflow"
+
+
 class VerifierUnavailable(Exception):
     """The verifier timed out or raised (not a parse error: that is a ``VerifyResult``)."""
 

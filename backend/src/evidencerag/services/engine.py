@@ -15,6 +15,7 @@ from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.claims import strip_markers
 from evidencerag.core.context import (
+    GENERATION_RESERVE_TOKENS,
     ContextOverflow,
     abstain_phrase,
     approx_tokens,
@@ -44,7 +45,7 @@ from evidencerag.domain.trace import (
     VerifyStage,
 )
 from evidencerag.domain.verification import Verifier
-from evidencerag.services.errors import EngineError
+from evidencerag.services.errors import ContextWindowExceeded, EngineError
 from evidencerag.services.lexical_index import LexicalIndexCache
 from evidencerag.services.rerank import rerank_chunks
 from evidencerag.services.retrieval import retrieve
@@ -214,9 +215,15 @@ async def answer_question(
 
     selected = tuple(select_within_budget(ranked, config.budget_tokens))
     try:
-        fitted = fit_history(kept, selected, question, num_ctx=deps.num_ctx)
+        fitted = fit_history(
+            kept,
+            selected,
+            question,
+            num_ctx=deps.num_ctx,
+            reserve=max(GENERATION_RESERVE_TOKENS, config.max_output_tokens),
+        )
     except ContextOverflow as exc:
-        raise EngineError(str(exc)) from exc
+        raise ContextWindowExceeded(str(exc)) from exc
     if len(fitted) < len(kept):  # the context window, not the history cap, dropped more turns
         kept = fitted
         dropped = len(shown) - len(kept)

@@ -39,7 +39,9 @@ class Settings(BaseSettings):
 
     llm_price_in_per_mtok: float | None = None
     llm_price_out_per_mtok: float | None = None
-    llm_num_ctx: int = 8192  # deploy/llm/models.lock; the prompt builder trims history to fit
+    # The LLM context window; history is trimmed to fit it (ADR-0047). 8192 matches
+    # deploy/llm/models.lock; raise it for remote models.
+    llm_num_ctx: int = Field(default=8192, gt=1024)
     llm_model: str = "gpt-4o-mini"
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.

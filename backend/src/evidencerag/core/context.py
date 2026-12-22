@@ -1,4 +1,4 @@
-"""History window and prompt rendering (ADR-0032 §4-5). Pure."""
+"""History window and prompt rendering (ADR-0032 §4-5, ADR-0047). Pure."""
 
 from collections.abc import Callable, Sequence
 
@@ -32,12 +32,13 @@ def system_prompt(question: str) -> str:
     )
 
 
-# Qwen3.5-4B tokens per character, measured in
-# docs/experiments/2026-12-23-generator-tokens-per-char.md
-# (#189): en 0.2457 (FastAPI docs) / 0.2266 (corpus B), bn 0.4904. Stored as tokens per 1000 chars
-# so the arithmetic is integer and exact: 250 reproduces the old ``ceil(len / 4)`` byte for byte.
+# Qwen3.5-4B tokens per character (#189, docs/experiments/2026-12-23-generator-tokens-per-char.md):
+# en 0.2457 (FastAPI docs) / 0.2266 (corpus B), bn 0.4904 over whole Bangla text. Only 83% of that
+# text is Bengali-block characters, so with the rest at 0.25 the Bengali rate that fits the corpus
+# is 0.540; 0.51 keeps every test sample within 15% and is 5% low on the corpus (ADR-0047). Stored
+# as tokens per 1000 chars so the arithmetic is integer: 250 reproduces ``ceil(len / 4)`` exactly.
 OTHER_MILLI_TOKENS_PER_CHAR = 250
-BENGALI_MILLI_TOKENS_PER_CHAR = 490
+BENGALI_MILLI_TOKENS_PER_CHAR = 510
 # Output room kept free inside num_ctx for the generated answer.
 GENERATION_RESERVE_TOKENS = 1024
 
@@ -47,7 +48,7 @@ def _is_bengali(ch: str) -> bool:
 
 
 def approx_tokens(text: str) -> int:
-    """Script-aware generator-token estimate: Bengali block at 0.49/char, the rest at 0.25/char.
+    """Script-aware generator-token estimate: Bengali block at 0.51/char, the rest at 0.25/char.
 
     Rounded up. Deterministic and free; for text without Bengali it equals ``ceil(len / 4)``.
     """
