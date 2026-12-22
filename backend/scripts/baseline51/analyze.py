@@ -8,6 +8,10 @@ the timing keys removed. ``--compare`` calls ``services.compare.compare_runs`` f
 primary metric at B=2000, theta=0.5), Hit@B and MRR@10 at every stored budget and theta.
 ``--check-queries`` re-embeds the dev questions with the model and compares them with the cached
 query vectors that runs read.
+``--bias GOLDEN`` is the ADR-0023 rule 8 check (as reduced by ADR-0043): question-evidence
+content-token recall and every run's Hit@2000 (theta=0.5), split by the golden ``edited`` flag.
+Tokens come from the BM25 tokenizer with its ``english`` stop list; recall is the share of the
+question's distinct tokens that occur in its evidence quotes.
 """
 
 import argparse
@@ -23,15 +27,18 @@ import numpy as np
 from evidencerag.adapters.embedders.cache import text_hash
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.golden import load_golden
+from evidencerag.adapters.storage import runs_read
 from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
+from evidencerag.core.evaluation import retrieval_metrics as rm
 from evidencerag.core.evaluation.split import Split
+from evidencerag.core.lexical.tokenize import TOKENIZER_VERSION, tokenize
 from evidencerag.domain.trace import deterministic_view
 from evidencerag.services.compare import compare_runs
 from evidencerag.services.errors import ServiceError
 from evidencerag.services.metrics import BUDGETS, THETAS
-from evidencerag.services.run_reports import get_run_detail
+from evidencerag.services.run_reports import get_run_detail, metric_ref
 from evidencerag.settings import Settings
 
 METRICS = ("recall_at_budget", "hit_at_budget", "mrr_at_k")
@@ -71,6 +78,42 @@ async def check_queries(pool: Pool, golden_path: Path) -> dict[str, Any]:
         h in cached and np.array_equal(cached[h], v) for h, v in zip(hashes, fresh, strict=True)
     )
     return {"questions": len(texts), "cached": len(cached), "bit_identical": equal}
+
+
+async def bias(pool: Pool, golden_path: Path, ids: dict[str, UUID]) -> dict[str, Any]:
+    golden = load_golden(golden_path)
+    questions = [q for q in golden.split(Split.DEV) if q.answerable]
+    overlap = {}
+    for q in questions:
+        asked = set(tokenize(q.text, stopwords="english"))
+        quoted = set(tokenize(" ".join(e.text for e in q.evidence), stopwords="english"))
+        overlap[q.id] = len(asked & quoted) / len(asked)
+    hit = metric_ref(
+        "hit_at_budget",
+        budget=2000,
+        theta=0.5,
+        dataset=golden.dataset,
+        dataset_version=golden.version,
+    )
+    hits: dict[str, dict[str, float | None]] = {}
+    async with pool.connection() as conn:
+        for name, run_id in ids.items():
+            items = await runs_read.done_item_values(
+                conn, run_id, [hit.key], metric_version=rm.METRIC_VERSION
+            )
+            hits[name] = {q: i.values[hit.key] for q, i in items.items()}
+    groups = {}
+    for edited in (False, True):
+        members = [q.id for q in questions if q.edited is edited]
+        groups[f"edited={str(edited).lower()}"] = {
+            "n": len(members),
+            "mean_overlap": statistics.mean(overlap[q] for q in members) if members else None,
+            "hits_at_2000": {
+                name: [sum(values[q] or 0.0 for q in members), len(members)]
+                for name, values in hits.items()
+            },
+        }
+    return {"tokenizer_version": TOKENIZER_VERSION, "stopwords": "english", "groups": groups}
 
 
 async def main(args: argparse.Namespace) -> None:
@@ -147,6 +190,8 @@ async def main(args: argparse.Namespace) -> None:
                                 q["question_id"]: q["diff"] for q in c["questions"] if q["diff"]
                             }
                         result["compare"].append(row)
+        if args.bias:
+            result["bias"] = await bias(pool, args.bias, ids)
         if args.check_queries:
             result["query_embeddings"] = await check_queries(pool, args.check_queries)
         print(json.dumps(result, indent=1, default=str))
@@ -160,4 +205,5 @@ if __name__ == "__main__":
     parser.add_argument("--identical", action="append", default=[])
     parser.add_argument("--compare", action="append", default=[])
     parser.add_argument("--check-queries", type=Path)
+    parser.add_argument("--bias", type=Path)
     asyncio.run(main(parser.parse_args()))

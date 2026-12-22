@@ -1,8 +1,9 @@
-"""Slicing ``documents.text`` in SQL must survive compressed multibyte text (#51).
+"""Reading slices of ``documents.text`` must survive toasted multibyte text (#51).
 
 PostgreSQL 18.2 raises ``invalid byte sequence for encoding "UTF8"`` when ``substr`` reads a
-slice of a TOASTed, non-ASCII column value (fixed upstream in 18.3). Every adapter query that
-slices the text concatenates ``''`` first, so the whole value is detoasted before the slice.
+slice of a toasted, non-ASCII column value. Fixed in 18.3; the pinned image upgrade is #204.
+Until then every adapter query that slices the text in SQL concatenates ``''`` first, so the
+whole value is detoasted before the slice. ``chunk_texts`` slices in Python instead.
 """
 
 from uuid import UUID
@@ -51,7 +52,7 @@ def test_slices_of_compressed_multibyte_text(migrated_db_url: str) -> None:
         async with pool.connection() as conn:
             cur = await conn.execute("SELECT pg_column_compression(text), id FROM documents")
             row = await cur.fetchone()
-            assert row is not None and row[0] is not None  # the precondition of the bug
+            assert row is not None and row[0] is not None  # compressed, hence toasted
             document_id: UUID = row[1]
             cur = await conn.execute(
                 "SELECT id FROM chunks WHERE build_id = %s ORDER BY ord LIMIT %s",
