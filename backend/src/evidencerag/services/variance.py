@@ -111,6 +111,7 @@ async def run_variance(
             environment={"variance": {"tag": tag, "repeat": i, "seed": seed, "sample": sample}},
             mode="answer",
             verifier=verifier,
+            multilingual_verifier=deps.multilingual_verifier,
             llm=deps.llm,
             max_llm_calls=max_llm_calls,
             question_ids=chosen,

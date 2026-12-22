@@ -21,7 +21,7 @@ from evidencerag.adapters.storage import pipeline_configs
 from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
-from evidencerag.adapters.verifiers.factory import make_verifier
+from evidencerag.adapters.verifiers.factory import make_multilingual_verifier, make_verifier
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.split import Split
 from evidencerag.domain.ids import RunId
@@ -77,8 +77,8 @@ def _answer_setup(
     embedder: Embedder,
     namespace_suffix: str | None = None,
 ) -> tuple[EngineDeps, Verifier | None, Callable[[], Awaitable[None]]]:
-    """The engine deps (replay-cached LLM), the verifier named by the config's ``verify`` block,
-    and a closer for the HTTP client."""
+    """The engine deps (replay-cached LLM, plus the ``verify.multilingual`` verifier), the
+    verifier named by the config's ``verify`` block, and a closer for the HTTP client."""
     parsed = runs.parse_retrieval_config(dict(body))
     try:
         chat = ChatConfig.from_body(parsed.body, parsed.config_hash)
@@ -91,11 +91,15 @@ def _answer_setup(
             raise InvalidPipelineConfig("variance mode needs the cached LLM client")
         cached = cached.with_namespace_suffix(namespace_suffix)
     http = clients.http
+    multilingual = None if chat.verify is None else chat.verify.multilingual
     deps = EngineDeps(
         pool=pool,
         query_embedder=embedder,
         llm=cached,
         llm_provider=settings.llm_provider,
+        multilingual_verifier=None
+        if multilingual is None
+        else make_multilingual_verifier(multilingual, llm=cached, default_model=chat.model),
     )
     verifier = (
         None
@@ -309,6 +313,7 @@ def register(app: typer.Typer) -> None:
                         config_name=name,
                         mode=mode,
                         verifier=verifier,
+                        multilingual_verifier=None if deps is None else deps.multilingual_verifier,
                         llm=None if deps is None else deps.llm,
                         max_llm_calls=max_llm_calls,
                     )
