@@ -5,7 +5,7 @@ never the hit: each item is one question, in one cell per stratification.
 """
 
 from collections import defaultdict
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 MetricKey = tuple[str, str]  # (metric, params_hash)
@@ -34,6 +34,14 @@ def has_strata(items: Sequence[StratumItem]) -> bool:
     return any(i.query_language is not None or i.register is not None for i in items)
 
 
+def ordered_keys(
+    grid: Sequence[tuple[str, ...]], seen: Iterable[tuple[str, ...]]
+) -> list[tuple[str, ...]]:
+    """The full ``grid`` in its given order, then keys in ``seen`` outside it, sorted."""
+    in_grid = set(grid)
+    return [*grid, *sorted({k for k in seen if k not in in_grid})]
+
+
 def stratify(
     items: Sequence[StratumItem],
     key: Callable[[StratumItem], tuple[str, ...] | None],
@@ -52,10 +60,8 @@ def stratify(
         k = key(item)
         if k is not None:
             buckets[k].append(item)
-    in_grid = set(grid)
-    extra = sorted(k for k in buckets if k not in in_grid)
     cells = []
-    for k in [*grid, *extra]:
+    for k in ordered_keys(grid, buckets):
         members = buckets.get(k, [])
         stats: dict[MetricKey, tuple[float | None, int]] = {}
         for m in metrics:
