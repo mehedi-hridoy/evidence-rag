@@ -129,6 +129,7 @@ export interface ApiCitation {
   end_char: number | null;
   verdict: string | null;
 }
+export type ApiLanguage = "en" | "bn" | "other";
 export interface ApiGeneration {
   id: string;
   status: GenerationStatus;
@@ -139,6 +140,8 @@ export interface ApiGeneration {
   started_at: string;
   finished_at: string | null;
   citations: ApiCitation[];
+  /** Script-based language of `text`, computed by the server. Absent on older servers. */
+  language?: ApiLanguage;
 }
 export interface ApiMessage {
   id: string;
@@ -148,6 +151,8 @@ export interface ApiMessage {
   created_at: string;
   generation: ApiGeneration | null;
   generation_count?: number;
+  /** Script-based language of the shown text, computed by the server (not stored). */
+  language?: ApiLanguage;
 }
 export interface MessagePage {
   items: ApiMessage[];

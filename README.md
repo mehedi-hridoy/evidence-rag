@@ -163,3 +163,5 @@ Test status and open gates: [docs/launch/test-report.md](docs/launch/test-report
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+Scope: the MIT licence covers the code. The corpus B files in `corpus/bangladesh-wiki/` and the evidence quotes in `golden/bangladesh-wiki/` are Wikipedia text, licensed CC BY-SA 4.0 (see [corpus/bangladesh-wiki/LICENSE](corpus/bangladesh-wiki/LICENSE)), not MIT.

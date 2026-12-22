@@ -63,6 +63,10 @@ class CachedLLMClient:
         self._ns = namespace
         self._effort = reasoning_effort  # what the inner client sends; part of the key
 
+    @property
+    def namespace(self) -> str:
+        return self._ns
+
     async def _get(self, key: str) -> Completion | None:
         try:
             return await self._store.get(key)

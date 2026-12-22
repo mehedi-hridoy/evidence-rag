@@ -3,6 +3,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { IntervalBar, VerdictBadge, verdictLabel } from "./common";
 import { CompareView, SplitsSection } from "./compare-view";
+import { SplitsView } from "./splits-view";
 import { TraceDetail, orderStages } from "./trace-view";
 import comparison from "@/lib/fixtures/workbench/comparison.json";
 import splitsFixture from "@/lib/fixtures/workbench/compare-splits.json";
@@ -116,11 +117,57 @@ describe("TraceDetail", () => {
     expect(within(unknown).queryByRole("table")).toBeNull();
     expect(unknown.textContent).toContain("unknown stage");
   });
+  it("tells created from already-promoted", () => {
+    render(<TraceDetail trace={chat} onPromote={() => {}} promoted />);
+    expect(screen.getByRole("status").textContent).toBe("Golden draft created.");
+    cleanup();
+    render(<TraceDetail trace={chat} onPromote={() => {}} promoted alreadyPromoted />);
+    expect(screen.getByRole("status").textContent).toContain("Already promoted");
+  });
   it("enables promote for chat and disables it for eval traces", () => {
     render(<TraceDetail trace={chat} onPromote={() => {}} />);
     expect((screen.getByRole("button", { name: "Promote to golden draft" }) as HTMLButtonElement).disabled).toBe(false);
     cleanup();
     render(<TraceDetail trace={evalT} onPromote={() => {}} />);
     expect((screen.getByRole("button", { name: "Promote to golden draft" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+const M = (name: string, mean: number | null, n: number) => ({ name, params: { budget: 2000, theta: 0.5 }, mean, n });
+const ALL = (mean: number | null, n: number) =>
+  ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"].map((k) => M(k, mean, n));
+
+describe("SplitsView", () => {
+  it("renders nothing for absent or null splits", () => {
+    const a = render(<SplitsView splits={undefined} />);
+    expect(a.container.innerHTML).toBe("");
+    const b = render(<SplitsView splits={null} />);
+    expect(b.container.innerHTML).toBe("");
+  });
+  it("shows n in each cell, a dash for empty cells and lang=bn on Bangla labels", () => {
+    render(
+      <SplitsView
+        splits={{
+          document_language_basis: "evidence",
+          by_language_pair: [
+            { query_language: "en", document_language: "en", n_questions: 7, metrics: ALL(0.62, 6) },
+            { query_language: "bn", document_language: "en", n_questions: 0, metrics: ALL(null, 0) },
+          ],
+          by_register: [{ register: "dialect", n_questions: 3, metrics: ALL(null, 0) }],
+          by_query_language: [{ language: "bn", n_questions: 3, metrics: ALL(0.5, 3) }],
+        }}
+      />,
+    );
+    const pair = screen.getByTestId("split-By question and evidence language");
+    const rows = within(pair).getAllByRole("row");
+    expect(within(rows[1]).getAllByRole("cell")[1].textContent).toBe("0.620 (n=6)");
+    expect(within(rows[2]).getAllByRole("cell")[1].textContent).toBe("-");
+    expect(within(screen.getByTestId("split-By register")).getAllByRole("cell")[1].textContent).toBe("- (n=0)");
+    expect(document.querySelectorAll('span[lang="bn"]').length).toBe(2);
+    expect(within(pair).getAllByRole("rowheader")[0].textContent).toBe("English (en) / English (en)");
+  });
+  it("does not render other as other (other)", () => {
+    render(<SplitsView splits={{ document_language_basis: "evidence", by_language_pair: [{ query_language: "en", document_language: "other", n_questions: 1, metrics: ALL(0.1, 1) }], by_register: [], by_query_language: [] }} />);
+    expect(screen.getByRole("rowheader").textContent).toBe("English (en) / other");
   });
 });
