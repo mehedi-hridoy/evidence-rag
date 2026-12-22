@@ -1,9 +1,10 @@
 """Reading slices of ``documents.text`` must survive toasted multibyte text (#51).
 
 PostgreSQL 18.2 raises ``invalid byte sequence for encoding "UTF8"`` when ``substr`` reads a
-slice of a toasted, non-ASCII column value. Fixed in 18.3; the pinned image upgrade is #204.
-Until then every adapter query that slices the text in SQL concatenates ``''`` first, so the
-whole value is detoasted before the slice. ``chunk_texts`` slices in Python instead.
+slice of a toasted, non-ASCII column value. Fixed in 18.3; the pinned image has been 18.7 since
+#204. The ``''`` that adapter queries concatenate before slicing in SQL stays: it is harmless, and
+a database container created before #204 keeps running 18.2 until it is recreated.
+``chunk_texts`` slices in Python instead.
 """
 
 from uuid import UUID

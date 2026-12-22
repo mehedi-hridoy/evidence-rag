@@ -76,3 +76,14 @@ Updating: `git pull && dcp up -d --build` (migrations run on api start; Caddy ke
 certificates in the `caddy_data` volume).
 
 Logs: `dcp logs -f --tail=100 api` (also `web`, `caddy`, `db`).
+
+## Upgrading the Postgres image (18.2 to 18.7, #204)
+Same major version and same Debian release, so an existing `pgdata` volume starts on the new image without a dump and restore. Do take a backup first.
+
+```bash
+docker compose exec -T db pg_dump -U evidencerag -Fc evidencerag > evidencerag-before-18.7.dump
+docker compose up -d db                       # recreates the container on the new image, keeps the volume
+docker compose exec db psql -U evidencerag -d evidencerag -c 'ALTER EXTENSION vector UPDATE'
+```
+
+Commands are for local development; in production add the same `-f` and `--env-file` options as for the rest of the stack, and use that environment's database user and name. `ALTER EXTENSION` applies per database. Until it is run, vector search keeps working with the older extension version.
