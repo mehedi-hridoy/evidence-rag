@@ -1,6 +1,6 @@
 # ADR-0047: Script-Aware Token Estimate and the Context-Window Check
 
-- **Status:** Proposed
+- **Status:** Accepted (tech-lead, 2026-12-23)
 - **Date:** 2026-12-23
 - **Supersedes:** ADR-0032 §4, in part: the estimate `count = approx_tokens = ceil(len / 4)`, and the consequence that the provider's limit is far above the caps. The rest of §4 (whole turns, newest first, markers stripped) stands.
 
