@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { AnswerBlockView } from "@/components/workbench/answer-block-view";
 import { COLS, Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric } from "@/components/workbench/common";
 import { AnswerSplitsView, SplitsView } from "@/components/workbench/splits-view";
 import { BUDGETS, THETAS, getRun, getRunItems } from "@/lib/workbench-api";
@@ -103,6 +104,7 @@ export default function RunDetailPage() {
               </table>
             )}
           </section>
+          <AnswerBlockView answer={d.answer} />
           <SplitsView splits={d.splits} />
           <AnswerSplitsView splits={d.answer?.splits} />
           <section>

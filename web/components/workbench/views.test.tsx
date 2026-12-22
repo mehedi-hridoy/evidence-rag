@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { AnswerBlockView } from "./answer-block-view";
 import { IntervalBar, VerdictBadge, verdictLabel } from "./common";
 import { CompareView, SplitsSection } from "./compare-view";
 import { AnswerSplitsView, SplitsView } from "./splits-view";
@@ -9,7 +10,7 @@ import comparison from "@/lib/fixtures/workbench/comparison.json";
 import splitsFixture from "@/lib/fixtures/workbench/compare-splits.json";
 import traceChat from "@/lib/fixtures/workbench/trace-chat.json";
 import traceEval from "@/lib/fixtures/workbench/trace-eval.json";
-import type { AnswerSplits, CompareSplits, Comparison, TraceView } from "@/lib/workbench-api";
+import type { AnswerReport, AnswerSplits, CompareSplits, Comparison, TraceView } from "@/lib/workbench-api";
 
 afterEach(cleanup);
 
@@ -259,5 +260,61 @@ describe("AnswerSplitsView", () => {
       />,
     );
     expect(cells("By question language")[3]).toBe("- (n=0)");
+  });
+});
+
+describe("AnswerBlockView", () => {
+  const answer: AnswerReport = {
+    metric_version: 1,
+    n_items: 9,
+    abstention: { n_unanswerable: 4, n_answerable: 5, tp: 2, fp: 1, fn: 2, n_abstained: 3, precision: 2 / 3, recall: 0.5 },
+    verdicts: {
+      n_questions: 6,
+      claims_total: 10,
+      supported: 7,
+      misattributed: 1,
+      unsupported: 2,
+      uncited: 0,
+      micro: { supported: 0.7, misattributed: 0.1, unsupported: 0.2, uncited: 0 },
+      macro_supported_share: { mean: 0.75, n: 4 },
+    },
+    verify_parse_error: { rate: 0.125, n: 8 },
+    length_count: 1,
+    citations: { total: 12, unresolved: 3 },
+    splits: null,
+  };
+  const cells = (caption: string) =>
+    within(screen.getByTestId(`answer-${caption}`))
+      .getAllByRole("cell")
+      .map((c) => c.textContent);
+
+  it("shows every figure of an answer run with its n", () => {
+    render(<AnswerBlockView answer={answer} />);
+    expect(screen.getByText("Done questions: 9")).toBeTruthy();
+    expect(cells("Abstention")).toEqual(["0.667 (n=3)", "0.500 (n=4)", "2", "1", "2"]);
+    expect(cells("Claim verdicts")).toEqual([
+      "7", "0.700 (n=10)", "1", "0.100 (n=10)", "2", "0.200 (n=10)", "0", "0.000 (n=10)",
+    ]);
+    expect(cells("Other")).toEqual(["10", "6", "0.750 (n=4)", "0.125 (n=8)", "1", "12", "3"]);
+  });
+  it("shows null rates as a dash, never 0", () => {
+    const none = { supported: null, misattributed: null, unsupported: null, uncited: null };
+    render(
+      <AnswerBlockView
+        answer={{
+          ...answer,
+          abstention: { ...answer.abstention, precision: null, recall: null, n_abstained: 0, n_unanswerable: 0 },
+          verdicts: { ...answer.verdicts, claims_total: 0, micro: none, macro_supported_share: { mean: null, n: 0 } },
+          verify_parse_error: { rate: null, n: 0 },
+        }}
+      />,
+    );
+    expect(cells("Abstention").slice(0, 2)).toEqual(["- (n=0)", "- (n=0)"]);
+    expect(cells("Claim verdicts").filter((_, i) => i % 2 === 1)).toEqual(Array(4).fill("- (n=0)"));
+    expect(cells("Other").slice(2, 4)).toEqual(["- (n=0)", "- (n=0)"]);
+  });
+  it("renders nothing for retrieval runs", () => {
+    expect(render(<AnswerBlockView answer={null} />).container.innerHTML).toBe("");
+    expect(render(<AnswerBlockView answer={undefined} />).container.innerHTML).toBe("");
   });
 });
