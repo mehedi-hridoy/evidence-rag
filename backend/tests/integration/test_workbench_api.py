@@ -374,6 +374,28 @@ def test_comparison_other_metric_and_excluded(client: TestClient, seeded: Seed) 
     assert r2["mcnemar"]["p_value"] == 1.0 and r2["mcnemar"]["a_only"] == 0
 
 
+def _set_sha(url: str, run: UUID, sha: str) -> None:
+    with psycopg.connect(url) as conn:
+        conn.execute(
+            "UPDATE runs SET environment = environment"
+            " || jsonb_build_object('golden_sha256', %s::text) WHERE id = %s",
+            (sha, run),
+        )
+        conn.commit()
+
+
+def test_comparison_refuses_different_golden_sha(
+    migrated_db_url: str, client: TestClient, seeded: Seed
+) -> None:
+    url = f"/api/v1/comparisons?a={seeded.a}&b={seeded.b}{Q}"
+    _set_sha(migrated_db_url, seeded.a, "a" * 64)
+    assert client.get(url).status_code == 200  # legacy: b has no recorded sha
+    _set_sha(migrated_db_url, seeded.b, "a" * 64)
+    assert client.get(url).status_code == 200  # same sha
+    _set_sha(migrated_db_url, seeded.b, "b" * 64)
+    err(client.get(url), 409, "runs_not_comparable")
+
+
 def test_comparison_errors(client: TestClient, seeded: Seed) -> None:
     base = "/api/v1/comparisons"
     err(client.get(f"{base}?a={seeded.a}&b={seeded.d}"), 409, "runs_not_comparable")

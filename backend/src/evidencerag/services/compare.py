@@ -180,6 +180,15 @@ async def compare_runs(
                 f"{ra.dataset}/{ra.dataset_version}/{ra.split} vs "
                 f"{rb.dataset}/{rb.dataset_version}/{rb.split}"
             )
+        # ADR-0043 point 6: golden v1 is pinned by hash; runs on different golden files must
+        # never be mixed. Legacy runs with no recorded sha are allowed (same leniency as
+        # services/metrics.py, which only checks when both shas exist).
+        sha_a = ra.environment.get("golden_sha256")
+        sha_b = rb.environment.get("golden_sha256")
+        if sha_a and sha_b and sha_a != sha_b:
+            raise RunsNotComparable(
+                "Runs were made against different golden files (golden_sha256 differs)"
+            )
         ds = {"dataset": ra.dataset, "dataset_version": ra.dataset_version}
         main = metric_ref(metric, budget=budget, theta=theta, **ds)
         hit = metric_ref("hit_at_budget", budget=budget, theta=theta, **ds)

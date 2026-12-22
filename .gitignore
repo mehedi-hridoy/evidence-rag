@@ -15,5 +15,6 @@ dist/
 build/
 *.egg-info/
 # Fetched corpora (see docs/corpus/)
-/corpus/
+/corpus/*
+!/corpus/bangladesh-wiki/
 !.env.prod.example
