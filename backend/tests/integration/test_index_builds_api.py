@@ -204,7 +204,7 @@ def test_structure_chunker_build(migrated_db_url: str) -> None:
         assert r.status_code == 202, r.text
         body = r.json()
         assert body["chunker_config"]["name"] == "structure"
-        assert body["chunker_config"]["version"] == "structure-1"
+        assert body["chunker_config"]["version"] == "structure-2"
         assert body["chunker_config"] != fixed["chunker_config"]  # identity differs
         _wait(c, body["id"])
         with psycopg.connect(migrated_db_url) as conn:
