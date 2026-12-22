@@ -60,6 +60,13 @@ describe("workbench fetchers", () => {
     expect(calls[1].url).toMatch(/\/traces\/t1\/promote$/);
   });
 
+  it("reports whether promote created the draft (201) or found it (200)", async () => {
+    stub(() => jsonRes({ id: "d1" }, 201));
+    expect((await promoteTrace("t1")).created).toBe(true);
+    stub(() => jsonRes({ id: "d1" }, 200));
+    expect((await promoteTrace("t1")).created).toBe(false);
+  });
+
   it.each([
     [409, "runs_not_comparable"],
     [422, "nothing_to_compare"],

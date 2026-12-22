@@ -24,6 +24,7 @@ export default function TracePage() {
           onPromote={() => promote.mutate()}
           promoting={promote.isPending}
           promoted={promote.isSuccess}
+          alreadyPromoted={promote.data?.created === false}
         />
       )}
       {promote.isError && <ErrorNotice error={promote.error} />}
