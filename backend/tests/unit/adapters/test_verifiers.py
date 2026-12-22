@@ -161,3 +161,76 @@ def test_identity_includes_thresholds_and_pins() -> None:
         "fake", embedder="fake", llm=llm, llm_model="m", thresholds=Thresholds()
     )
     assert other.identity != fake.identity
+
+
+def test_mnli_load_pins_revision_cpu_identity_and_reads_label_index(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from evidencerag.adapters.verifiers.entailment import MnliEntailment
+    from evidencerag.model_pins import MNLI_MODEL_ID, MNLI_REVISION
+
+    seen = _patch_st(monkeypatch, {0: "entailment", 1: "neutral", 2: "contradiction"})
+    m = MnliEntailment()
+    with m._lock:
+        m._load()
+    assert m._entail_idx == 0 and seen["device"] == "cpu" and seen["revision"] == MNLI_REVISION
+    assert isinstance(seen["activation_fn"], seen["Identity"])  # type: ignore[arg-type]
+    assert MNLI_MODEL_ID.endswith("nli-2mil7") and len(MNLI_REVISION) == 40
+
+
+def test_mnli_fails_loudly_on_unexpected_labels(monkeypatch: pytest.MonkeyPatch) -> None:
+    from evidencerag.adapters.verifiers.entailment import MnliEntailment
+
+    _patch_st(monkeypatch, {0: "LABEL_0", 1: "LABEL_1", 2: "LABEL_2"})
+    with pytest.raises(RuntimeError, match="id2label"):
+        MnliEntailment()("p", "h")
+
+
+def test_multilingual_factory_kinds_and_identity() -> None:
+    from evidencerag.adapters.verifiers.factory import (
+        make_chat_multilingual_verifier,
+        make_multilingual_verifier,
+    )
+    from evidencerag.domain.pipeline import MultilingualVerifyConfig
+    from evidencerag.model_pins import MNLI_MODEL_ID, MNLI_REVISION
+
+    llm = FakeLLMClient()
+    t = Thresholds(supported=0.6, misattributed=0.3)
+    m = make_multilingual_verifier(
+        MultilingualVerifyConfig(kind="mnli", supported_threshold=0.6), llm=llm, default_model="x"
+    )
+    assert (m.name, m.identity["model"], m.identity["revision"]) == (
+        "mnli", MNLI_MODEL_ID, MNLI_REVISION,
+    )  # fmt: skip
+    assert m.identity["thresholds"]["supported"] == 0.6  # type: ignore[index]
+    assert (
+        make_multilingual_verifier(
+            MultilingualVerifyConfig(kind="llm"), llm=llm, default_model="g"
+        ).identity["model"]
+        == "g"
+    )
+    # chat: default is mnli with the models installed, fake otherwise (embedder=fake here)
+    assert (
+        make_chat_multilingual_verifier(
+            None, embedder="fake", llm=llm, llm_model="m", thresholds=t
+        ).name
+        == "fake"
+    )
+    assert (
+        make_chat_multilingual_verifier(
+            "mnli", embedder="fake", llm=llm, llm_model="m", thresholds=t
+        ).name
+        == "mnli"
+    )
+
+
+@pytest.mark.model
+def test_mnli_real_model_bangla_entailment_and_contradiction() -> None:
+    from evidencerag.adapters.verifiers.entailment import MnliEntailment
+
+    premise = "পদ্মা সেতু ২০২২ সালের ২৫ জুন যান চলাচলের জন্য খুলে দেওয়া হয়।"
+    mnli = MnliEntailment()
+    entailed = mnli(premise, "পদ্মা সেতু ২০২২ সালে খুলে দেওয়া হয়।")
+    contradicted = mnli(premise, "পদ্মা সেতু ২০২০ সালে খুলে দেওয়া হয়।")
+    assert entailed > 0.5 > contradicted
+    assert mnli._entail_idx == 0  # id2label of this checkpoint

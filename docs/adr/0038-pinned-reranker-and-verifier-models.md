@@ -1,6 +1,6 @@
 # ADR-0038: Pinned Local Models for the Reranker and the Claim Verifier
 
-- **Status:** Accepted
+- **Status:** Accepted (§7 partially superseded by ADR-0046)
 - **Date:** 2026-12-12
 
 ## Context

@@ -11,7 +11,10 @@ from evidencerag.adapters.llm.factory import make_llm_clients
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
 from evidencerag.adapters.rerankers.factory import make_reranker
 from evidencerag.adapters.storage.db import create_pool
-from evidencerag.adapters.verifiers.factory import make_chat_verifier
+from evidencerag.adapters.verifiers.factory import (
+    make_chat_multilingual_verifier,
+    make_chat_verifier,
+)
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.llm import LLMClient
 from evidencerag.core.rate_limit import Rate
@@ -113,6 +116,16 @@ def create_app(
                     settings.verifier,
                     embedder=settings.embedder,
                     llm=chat_llm,  # never the replay cache: it is for evaluation runs only (PRD §6)
+                    llm_model=settings.llm_model,
+                    thresholds=Thresholds(
+                        supported=settings.verifier_supported_threshold,
+                        misattributed=settings.verifier_misattributed_threshold,
+                    ),
+                ),
+                multilingual_verifier=make_chat_multilingual_verifier(
+                    settings.multilingual_verifier,
+                    embedder=settings.embedder,
+                    llm=chat_llm,
                     llm_model=settings.llm_model,
                     thresholds=Thresholds(
                         supported=settings.verifier_supported_threshold,

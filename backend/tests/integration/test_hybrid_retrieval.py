@@ -177,8 +177,8 @@ def test_chat_with_bm25_or_hybrid_streams_with_citations(
             gid,
         )
         want = (
-            "bm25,context,fused,generate,vector"
+            "bm25,context,fused,generate,vector,verify"
             if retriever == "hybrid"
-            else "bm25,context,generate"
+            else "bm25,context,generate,verify"
         )
         assert stages == want

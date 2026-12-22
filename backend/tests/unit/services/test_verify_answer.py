@@ -159,3 +159,83 @@ def test_to_llm_call_maps_every_field() -> None:
     )
     assert (row.input_tokens, row.output_tokens, row.first_token_ms) == (3, 2, None)
     assert (row.ms, row.cost_usd, row.cache_hit) == (4.0, 0.5, True)
+
+
+# --- language routing (#145) ---
+
+
+def _chunk(text: str, n: int = 1) -> ContextChunk:
+    return ContextChunk(
+        marker=f"c{n}", chunk_id=ChunkId(UUID(int=n)), document_id=DocumentId(UUID(int=9)),
+        filename="f.md", heading_path=(), start=0, end=9, token_count=3, rank=n, score=1.0,
+        text=text,
+    )  # fmt: skip
+
+
+class Named(Stub):
+    def __init__(self, name: str, outcome: VerifyOutcome | None = None):
+        super().__init__(outcome or VerifyOutcome(verdicts=()))
+        self.name = name
+        self.identity = MappingProxyType({"verifier": name, "model": name, "revision": "r"})
+
+
+def _route(text: str, chunks: Sequence[ContextChunk], *, multi: bool = True):  # type: ignore[no-untyped-def]
+    en, bn = Named("nli"), Named("mnli")
+    r = run(en, text, chunks, multilingual=bn if multi else None)
+    return r, en, bn
+
+
+def test_english_goes_to_english_verifier() -> None:
+    r, en, bn = _route("Cats purr [c1].", CHUNKS)
+    assert (en.calls, bn.calls) == (1, 0)
+    assert (r.stage.verifier, r.stage.language, r.stage.context_languages) == ("nli", "en", ("en",))
+
+
+def test_bangla_answer_never_reaches_english_nli() -> None:
+    r, en, bn = _route("বিড়াল ঘুমায় [c1].", CHUNKS)
+    assert (en.calls, bn.calls) == (0, 1)
+    assert (r.stage.verifier, r.stage.language) == ("mnli", "bn")
+
+
+def test_bangla_context_with_english_answer_is_routed_to_multilingual() -> None:
+    r, en, bn = _route("Cats sleep [c1].", [_chunk("বিড়াল ঘুমায়")])
+    assert (en.calls, bn.calls) == (0, 1)
+    assert (r.stage.language, r.stage.context_languages) == ("en", ("bn",))
+
+
+def test_one_bangla_chunk_among_english_routes_multilingual() -> None:
+    _, en, bn = _route("Cats purr [c1].", [*CHUNKS, _chunk("বিড়াল ঘুমায়", 2)])
+    assert (en.calls, bn.calls) == (0, 1)
+
+
+def test_letterless_chunk_is_ignored_for_routing() -> None:
+    r, en, bn = _route("Cats purr [c1].", [*CHUNKS, _chunk("12 | 34 | 5.6", 2)])
+    assert (en.calls, bn.calls) == (1, 0)
+    assert r.stage.context_languages == ("en",)
+
+
+def test_bangla_without_multilingual_is_unsupported_for_nli() -> None:
+    r, en, bn = _route("বিড়াল ঘুমায় [c1].", CHUNKS, multi=False)
+    assert (en.calls, bn.calls) == (0, 0)
+    assert r.error == "unsupported_language" and r.verdicts is None and r.stage.claims == 1
+
+
+def test_other_script_routes_to_multilingual_when_present() -> None:
+    r, en, bn = _route("Кошки спят [c1].", CHUNKS)
+    assert (en.calls, bn.calls) == (0, 1) and r.error is None
+
+
+def test_other_script_without_multilingual_is_unsupported_for_nli() -> None:
+    r, en, _ = _route("Кошки спят [c1].", CHUNKS, multi=False)
+    assert en.calls == 0 and r.error == "unsupported_language"
+
+
+def test_language_agnostic_verifier_handles_bangla_without_multilingual() -> None:
+    llm = Named("llm")
+    r = run(llm, "বিড়াল ঘুমায় [c1].", CHUNKS)
+    assert llm.calls == 1 and r.error is None
+
+
+def test_bangla_abstain_makes_no_claims_so_no_routing_error() -> None:
+    r, en, bn = _route(ABSTAIN_PHRASES["bn"], [_chunk("বিড়াল ঘুমায়")], multi=False)
+    assert r.error is None and r.stage.claims == 0 and (en.calls, bn.calls) == (0, 0)
