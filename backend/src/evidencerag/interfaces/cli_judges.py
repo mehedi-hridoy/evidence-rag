@@ -17,6 +17,7 @@ from evidencerag.adapters.storage.db import Pool
 from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
 from evidencerag.interfaces.cli_runs import with_pool
 from evidencerag.services import judges
+from evidencerag.services.call_budget import DEFAULT_MAX_LLM_CALLS
 from evidencerag.settings import Settings
 
 
@@ -31,7 +32,7 @@ def register(app: typer.Typer) -> None:
         ] = "both",
         max_llm_calls: Annotated[
             int, typer.Option("--max-llm-calls", min=1, help="Cap on uncached judge calls.")
-        ] = judges.DEFAULT_MAX_LLM_CALLS,
+        ] = DEFAULT_MAX_LLM_CALLS,
     ) -> None:
         """Judge the answers of a run (correctness 1/0.5/0, faithfulness 1/0) into metric_values.
 

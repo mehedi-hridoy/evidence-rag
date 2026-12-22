@@ -19,9 +19,9 @@ in the same transaction as the ``metric_values`` row. A reply that fails the str
 cached like any other, so a rerun replays the same parse error: bypass the cache (EVAL-14) to
 ask again.
 
-``max_llm_calls`` is the local copy of the cap pattern of #124: it counts cache misses only and
-is checked before every call, so a run never exceeds it; a stopped run resumes by running again.
-Five consecutive provider errors stop the run (the same rule as the executor).
+``max_llm_calls`` feeds the ``CallBudget`` shared with answer runs (services/call_budget.py): it
+counts cache misses only and is checked before every call, so a run never exceeds it; a stopped
+run resumes by running again. Five consecutive provider errors stop the run.
 """
 
 import time
@@ -45,13 +45,12 @@ from evidencerag.domain.answer import LLM_SEED, is_abstention
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.ids import ChunkId, QuestionId, RunId, TraceId
 from evidencerag.domain.question import Question
+from evidencerag.services.call_budget import DEFAULT_MAX_LLM_CALLS, CallBudget
 from evidencerag.services.errors import JudgeRefused, RunMismatch, RunNotFound
 
 log = structlog.get_logger("evidencerag.judges")
 
 JUDGE_METRIC_VERSION = 1
-DEFAULT_MAX_LLM_CALLS = 200  # ADR-0040 §6
-MAX_CONSECUTIVE_ERRORS = 5
 MAX_TOKENS = 64  # a reply is {"label": "..."}
 ALL_JUDGES = ("correctness", "faithfulness")
 MODELS_LOCK = Path(__file__).resolve().parents[4] / "deploy" / "llm" / "models.lock"
@@ -162,7 +161,7 @@ async def judge_run(
     except j.JudgeFamilyError as exc:
         raise JudgeRefused(str(exc)) from exc
 
-    st = _State(max_llm_calls, provider)
+    st = _State(CallBudget(max_llm_calls), provider)
     st.no_answer = len(items) - len(answered)
     for item in answered:
         question = by_id[QuestionId(item.question_id)]
@@ -184,19 +183,18 @@ async def judge_run(
         no_answer=st.no_answer,
         parse_errors=st.parse_errors,
         llm_errors=st.llm_errors,
-        calls=st.calls,
+        calls=st.budget.used,
         cache_hits=st.cache_hits,
         stopped=st.stopped,
     )
 
 
 class _State:
-    def __init__(self, cap: int, provider: str) -> None:
-        self.cap = cap
+    def __init__(self, budget: CallBudget, provider: str) -> None:
+        self.budget = budget
         self.provider = provider
         self.written = self.existing = self.not_applicable = self.no_answer = 0
-        self.parse_errors = self.llm_errors = self.calls = self.cache_hits = 0
-        self.consecutive_errors = 0
+        self.parse_errors = self.llm_errors = self.cache_hits = 0
         self.stopped: str | None = None
 
 
@@ -226,7 +224,7 @@ async def _call(
 ) -> _Call | None:
     """One judge call, or None (and ``st.stopped`` / the error counters set) when the call
     failed. A reply cut off at the token limit counts as a parse error and returns None."""
-    if st.calls >= st.cap:
+    if st.budget.exhausted:
         st.stopped = "call_cap"
         return None
     started = time.perf_counter()
@@ -242,15 +240,14 @@ async def _call(
     except LLMError as exc:
         log.warning("judge.llm_error", code=exc.code)
         st.llm_errors += 1
-        st.consecutive_errors += 1
-        if st.consecutive_errors >= MAX_CONSECUTIVE_ERRORS:
+        st.budget.failure()
+        if st.budget.tripped:
             st.stopped = "llm_errors"
         return None
-    st.consecutive_errors = 0
+    st.budget.success()
+    st.budget.count(done.cache_hit)
     if done.cache_hit:
         st.cache_hits += 1
-    else:
-        st.calls += 1
     usage = done.usage
     row = generations_repo.LlmCall(
         stage="judge",
