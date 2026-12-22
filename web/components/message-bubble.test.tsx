@@ -186,4 +186,21 @@ describe("lang attribute", () => {
     expect(bn.getAttribute("lang")).toBe("bn");
     expect(en.hasAttribute("lang")).toBe(false);
   });
+
+  it("prefers the server language over client detection", () => {
+    // Server says bn for text the client heuristic would not tag; and "en" wins over Bangla-looking text.
+    render(
+      <Thread
+        messages={[
+          { ...msg("s1", 2, "plain english"), language: "bn" },
+          { ...msg("s2", 3, "আমি তোমাকে ভালোবাসি।"), language: "en" },
+        ]}
+        active={null}
+        onOpenSource={() => {}}
+      />,
+    );
+    const [a, b] = screen.getAllByTestId("message-assistant");
+    expect(a.getAttribute("lang")).toBe("bn");
+    expect(b.hasAttribute("lang")).toBe(false);
+  });
 });

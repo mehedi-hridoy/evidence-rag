@@ -134,7 +134,7 @@ class TraceNotFound(ServiceError):
 
 
 class RunsNotComparable(ServiceError):
-    """The runs differ in dataset, dataset version or split (ADR-0036)."""
+    """The runs differ in dataset, version, split or golden file hash (ADR-0036, ADR-0043)."""
 
     code = "runs_not_comparable"
 

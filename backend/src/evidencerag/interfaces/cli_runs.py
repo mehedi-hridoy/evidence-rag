@@ -28,6 +28,7 @@ from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import Reranker
 from evidencerag.domain.verification import Verifier
 from evidencerag.services import metrics, runs
+from evidencerag.services.call_budget import DEFAULT_MAX_LLM_CALLS
 from evidencerag.services.engine import EngineDeps
 from evidencerag.services.errors import (
     InvalidPipelineConfig,
@@ -135,7 +136,7 @@ def register(app: typer.Typer) -> None:
                 min=0,
                 help="Cap on uncached LLM calls in an answer run (cache hits are free).",
             ),
-        ] = runs.DEFAULT_MAX_LLM_CALLS,
+        ] = DEFAULT_MAX_LLM_CALLS,
     ) -> None:
         """Run a pipeline config over a golden split, or resume a run (resumable).
 

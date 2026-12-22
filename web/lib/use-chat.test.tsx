@@ -5,6 +5,7 @@ import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApiMessage } from "./api";
 import * as api from "./api";
+import { langAttr } from "./lang";
 import { useConversation } from "./use-chat";
 
 vi.mock("./api", async () => {
@@ -16,6 +17,7 @@ vi.mock("./api", async () => {
     createConversation: vi.fn(),
     cancelGeneration: vi.fn(),
     streamGeneration: vi.fn(),
+    regenerateMessage: vi.fn(),
   };
 });
 
@@ -67,6 +69,53 @@ describe("useConversation", () => {
     expect(m.streamGeneration.mock.calls[0][0]).toBe("g1");
     expect(result.current.messages[1].text).toBe("Hello [c1].");
     expect(result.current.busy).toBe(false);
+  });
+
+  it("tags streamed Bangla text with lang=bn despite a stale stored language (replay)", async () => {
+    const bn = "আমি তোমাকে ভালোবাসি।";
+    const stale = assistant("streaming", "old");
+    stale.generation!.language = "en";
+    m.listMessages
+      .mockResolvedValueOnce({ items: [user, stale], next_before_seq: null })
+      .mockResolvedValue({ items: [user, assistant("streaming", bn)], next_before_seq: null });
+    let seen: string | undefined = "unset";
+    const { result } = renderHook(
+      () => useConversation({ collectionId: "c", initialConversationId: "conv" }),
+      { wrapper },
+    );
+    m.streamGeneration.mockImplementation(async (_g, onEvent) => {
+      onEvent(ev("message.delta", { text: bn }));
+      await waitFor(() => expect(result.current.messages[1].text).toBe(bn));
+      seen = langAttr(result.current.messages[1]);
+      throw new api.ApiError(409, "generation_not_live", "gone", false);
+    });
+    await waitFor(() => expect(seen).not.toBe("unset"));
+    expect(seen).toBe("bn");
+  });
+
+  it("tags streamed Bangla text with lang=bn after regenerate despite a stale language", async () => {
+    const bn = "আমি তোমাকে ভালোবাসি।";
+    const done = assistant("completed", "Hello.");
+    done.generation!.language = "en";
+    m.listMessages.mockResolvedValue({ items: [user, done], next_before_seq: null });
+    m.regenerateMessage.mockResolvedValue({ generation_id: "g2" } as never);
+    let seen: string | undefined = "unset";
+    m.streamGeneration.mockImplementation(async (_g, onEvent) => {
+      onEvent(ev("message.delta", { text: bn }));
+      await new Promise((r) => setTimeout(r, 20));
+      seen = langAttr(resultRef.current.messages[1]);
+    });
+    const resultRef = { current: null as unknown as ReturnType<typeof useConversation> };
+    const { result } = renderHook(
+      () => (resultRef.current = useConversation({ collectionId: "c", initialConversationId: "conv" })),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.messages[1]?.status).toBe("completed"));
+    await act(async () => {
+      await result.current.regenerate("a1");
+    });
+    await waitFor(() => expect(seen).not.toBe("unset"));
+    expect(seen).toBe("bn");
   });
 
   it("reconciles over REST when the stream answers 409", async () => {

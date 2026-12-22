@@ -49,6 +49,7 @@ from evidencerag.domain.question import Question
 from evidencerag.domain.retrieval import Reranker
 from evidencerag.domain.trace import ContextStage, RerankStage, Trace, VerifyStage
 from evidencerag.domain.verification import Verifier
+from evidencerag.services.call_budget import DEFAULT_MAX_LLM_CALLS, CallBudget
 from evidencerag.services.engine import EngineDeps, answer_once, build_trace
 from evidencerag.services.errors import (
     BuildNotFound,
@@ -70,8 +71,6 @@ Conn = AsyncConnection[TupleRow]
 
 MAX_ERROR_CHARS = 500
 Mode = Literal["retrieval", "answer"]
-DEFAULT_MAX_LLM_CALLS = 200  # uncached calls per run (user decision 2026-12-14, ADR-0040 §6)
-MAX_CONSECUTIVE_FAILURES = 5  # answer mode: then the run stops as incomplete
 LLM_RETRY_DELAYS_S = (2.0, 8.0)  # retryable LLMError: 2 retries
 
 
@@ -338,16 +337,14 @@ async def _execute(
         _check_cost_cap(answer.chat, len(todo), answer.max_llm_calls, f"run {run_id}")
     await repo.set_run_running(conn, run.id)
 
-    done = failed = consecutive = 0
-    budget = _Budget()
+    done = failed = 0
+    budget = CallBudget(answer.max_llm_calls if answer is not None else DEFAULT_MAX_LLM_CALLS)
     for question_id in todo:
-        if answer is not None and (
-            consecutive >= MAX_CONSECUTIVE_FAILURES or budget.used >= answer.max_llm_calls
-        ):
+        if answer is not None and (budget.tripped or budget.exhausted):
             logger.warning(
                 "run %s stopped: %d consecutive failures, %d uncached calls",
                 run.id,
-                consecutive,
+                budget.consecutive,
                 budget.used,
             )
             break
@@ -370,7 +367,7 @@ async def _execute(
                 )
                 await repo.complete_item(conn, run.id, question_id, trace, calls)
             done += 1
-            consecutive = 0
+            budget.success()
         except Exception as exc:  # per-question isolation; BaseException (crash) propagates
             code = (
                 exc.code
@@ -388,7 +385,7 @@ async def _execute(
             logger.warning("run %s question %s failed: %s", run.id, question_id, message)
             await repo.fail_item(conn, run.id, question_id, message)
             failed += 1
-            consecutive += 1
+            budget.failure()
 
     unfinished = await repo.count_unfinished(conn, run.id)
     status = "completed" if unfinished == 0 else "incomplete"
@@ -447,11 +444,6 @@ class _AnswerSetup:
     verify_timeout_s: float
     llm_namespace: str | None
     sleep: Callable[[float], Awaitable[None]]
-
-
-@dataclass(slots=True)
-class _Budget:
-    used: int = 0  # uncached LLM calls made so far in this execution
 
 
 def _namespace(llm: LLMClient | None) -> str | None:
@@ -541,15 +533,14 @@ async def _answer_item(
     run_id: UUID,
     question_id: str,
     question: Question,
-    budget: _Budget,
+    budget: CallBudget,
 ) -> tuple[Trace, list[LlmCall]]:
     """Generate, verify and assemble the trace plus its ``llm_calls`` rows (not yet written)."""
     result = await _generate(setup, build, question.text)
     prepared, answered = result.prepared, result.answered
     calls: list[LlmCall] = []
     if answered.finish_reason != "no_context":  # nothing was called
-        if not answered.cache_hit:
-            budget.used += 1
+        budget.count(answered.cache_hit)
         usage = answered.usage
         calls.append(
             LlmCall(
@@ -578,8 +569,7 @@ async def _answer_item(
             log_extra={"run_id": str(run_id), "question_id": question_id},
         )
         if vr.call is not None:
-            if not vr.call.cache_hit:
-                budget.used += 1
+            budget.count(vr.call.cache_hit)
             calls.append(to_llm_call(vr.call, setup.engine.llm_provider))
         ident = setup.verifier.identity
         thresholds = ident.get("thresholds")

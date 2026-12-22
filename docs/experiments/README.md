@@ -68,6 +68,19 @@ with shared vocabulary and 26 questions (`gate_questions.json`); retrieval_k is 
 quality matters. BM25 scores below 1.0 on `mrr_at_k`, and the tests prove that k=2, `bm25_b=0`
 and a reversed ranking each fail the gate.
 
-Gating on the frozen golden set (`golden/fastapi/v1.jsonl`) is not possible in CI yet: it needs
-the ingested FastAPI corpus, which CI does not have. Follow-up: a BM25-only gate on a committed
-corpus subset plus golden v1. Until then the gate uses the fixture above.
+The frozen-golden gate (#170) runs in the same CI step: `tests/integration/test_retrieval_gate_golden.py`
+ingests the committed subset `backend/tests/baselines/fastapi_gate_subset/` (50 files, about 318 KB, FastAPI
+docs `0.165.0`; `MANIFEST.json` lists the pinned commit and every file with its sha256: the 38 documents cited
+by golden v1 plus 12 distractors) with the real markdown parser and structure chunker (whitespace tokenizer, no
+model download), and gates BM25 only on the dev split of `golden/fastapi/v1.jsonl` (sha256 checked) against
+`backend/tests/baselines/retrieval_gate_golden.json`, tolerance 0. Refresh after an intentional change:
+
+```
+cd backend && UPDATE_RETRIEVAL_BASELINE=1 uv run pytest -q -k match_baseline tests/integration/test_retrieval_gate_golden.py
+```
+
+Same rules as above: review the diff and link the run comparison in the PR. Changing the subset means
+regenerating `MANIFEST.json` and the baseline together (`python backend/scripts/gate_subset.py <fastapi checkout at the
+pinned commit>` rewrites the files and the manifest; `LICENSE` is the upstream MIT notice and stays); the golden itself
+is frozen (new version = new gate). Subset metrics (50 files, distractors capped at 12) are not comparable to
+full-corpus run reports.
