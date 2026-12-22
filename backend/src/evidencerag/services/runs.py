@@ -16,7 +16,7 @@ import asyncio
 import dataclasses
 import logging
 import platform
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib import metadata
 from typing import Any, Literal
@@ -136,6 +136,7 @@ async def start_run(
     verifier: Verifier | None = None,
     llm: LLMClient | None = None,
     max_llm_calls: int = DEFAULT_MAX_LLM_CALLS,
+    question_ids: Sequence[str] | None = None,
 ) -> RunId:
     """Create the run and its pending items. Does not execute anything.
 
@@ -145,18 +146,23 @@ async def start_run(
     """
     parsed = parse_retrieval_config(config_body)
     config_body, config_hash = parsed.body, parsed.config_hash
+    questions = golden.split(split)
+    if question_ids is not None:  # a subset of the split, never beyond it (ADR-0024)
+        wanted = set(question_ids)
+        questions = [q for q in questions if q.id in wanted]
+        if len(questions) != len(wanted):
+            raise InvalidPipelineConfig(f"question ids outside the {split.value!r} split")
     mode_env: dict[str, Any] = {}
     if mode == "answer":
         chat = _chat_config(parsed)
         _check_verifier(chat.verify, verifier)
-        _check_cost_cap(chat, len(golden.split(split)), max_llm_calls, "new run")
+        _check_cost_cap(chat, len(questions), max_llm_calls, "new run")
         mode_env = {
             "verifier": None if verifier is None else _plain(verifier.identity),
             "llm_namespace": _namespace(llm),
         }
     elif "verify" in parsed.body:
         raise RunMismatch("a retrieval run cannot have a verify block; use answer mode")
-    questions = golden.split(split)
     if not questions:
         raise InvalidPipelineConfig(f"golden split {split.value!r} has no questions")
     async with pool.connection() as conn:
@@ -195,6 +201,7 @@ async def execute_run(
     verifier: Verifier | None = None,
     max_llm_calls: int = DEFAULT_MAX_LLM_CALLS,
     verify_timeout_s: float | None = None,
+    budget: CallBudget | None = None,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
 ) -> RunOutcome:
     """Process the pending (and with ``retry_failed`` the failed) items of a run.
@@ -203,7 +210,9 @@ async def execute_run(
     lexical cache and reranker are replaced by the ones given here) and, when the config has a
     ``verify`` block, the matching ``verifier``. It refuses with ``CostCapExceeded`` when the
     upper-bound estimate of uncached calls exceeds ``max_llm_calls`` and stops mid-run when the
-    cap is reached. ``sleep`` is injectable so retry tests stay fast.
+    cap is reached. A ``budget`` given by the caller is used (and updated) instead of a fresh
+    one built from ``max_llm_calls``, so several executions can share one cap.
+    ``sleep`` is injectable so retry tests stay fast.
 
     Used for the first execution and for every resume. Refuses (``RunMismatch``) when the run's
     config hash, dataset, version, golden file hash or git commit differ from the ones given
@@ -236,6 +245,7 @@ async def execute_run(
             verify_timeout_s=verify_timeout_s,
             llm_namespace=_namespace(engine.llm),
             sleep=sleep,
+            budget=budget or CallBudget(max_llm_calls),
         )
     elif "verify" in parsed.body:
         raise RunMismatch("a retrieval run cannot have a verify block; use answer mode")
@@ -338,7 +348,7 @@ async def _execute(
     await repo.set_run_running(conn, run.id)
 
     done = failed = 0
-    budget = CallBudget(answer.max_llm_calls if answer is not None else DEFAULT_MAX_LLM_CALLS)
+    budget = answer.budget if answer is not None else CallBudget()
     for question_id in todo:
         if answer is not None and (budget.tripped or budget.exhausted):
             logger.warning(
@@ -444,6 +454,7 @@ class _AnswerSetup:
     verify_timeout_s: float
     llm_namespace: str | None
     sleep: Callable[[float], Awaitable[None]]
+    budget: CallBudget
 
 
 def _namespace(llm: LLMClient | None) -> str | None:
@@ -463,6 +474,12 @@ def _uses_llm_verifier(cfg: VerifyConfig | None) -> bool:
     if cfg is None:
         return False
     return cfg.kind == "llm" or (cfg.multilingual is not None and cfg.multilingual.kind == "llm")
+
+
+def calls_per_item(config_body: dict[str, Any]) -> int:
+    """Worst-case uncached LLM calls per question: 1 per answer, +1 for an llm verifier."""
+    parsed = parse_retrieval_config(config_body)
+    return 1 + int(_uses_llm_verifier(_chat_config(parsed).verify))
 
 
 def _check_cost_cap(chat: ChatConfig, pending: int, cap: int, what: str) -> None:

@@ -67,6 +67,11 @@ class CachedLLMClient:
     def namespace(self) -> str:
         return self._ns
 
+    def with_namespace_suffix(self, suffix: str) -> "CachedLLMClient":
+        """Same inner client and store under ``<namespace>|<suffix>`` (variance repeats)."""
+        ns = f"{self._ns}|{suffix}" if self._ns else suffix
+        return CachedLLMClient(self._inner, self._store, ns, self._effort)
+
     async def _get(self, key: str) -> Completion | None:
         try:
             return await self._store.get(key)
