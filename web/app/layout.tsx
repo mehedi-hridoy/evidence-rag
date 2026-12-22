@@ -13,6 +13,7 @@ const geistSans = localFont({
 const geistMono = localFont({
   src: "./fonts/GeistMono-Variable.woff2",
   variable: "--font-geist-mono",
+  preload: false,
   weight: "100 900",
 });
 // Bengali glyphs only (weights 400 and 600). preload off, and unicode-range limits the face to

@@ -17,10 +17,15 @@ export function detectLang(text: string): "bn" | undefined {
 }
 
 /**
- * The `lang` attribute for a message: the server's language when it sent one, else detection.
+ * The `lang` attribute for a message: the server's language once the message is no longer
+ * streaming (a stored value describes the previous text on replay/regenerate), else detection.
  * "en" and "other" stay untagged (the page is already en); only "bn" needs a tag for the font.
  */
-export function langAttr(m: { text: string; language?: "en" | "bn" | "other" }): "bn" | undefined {
-  if (m.language !== undefined) return m.language === "bn" ? "bn" : undefined;
+export function langAttr(m: {
+  text: string;
+  language?: "en" | "bn" | "other";
+  status?: string;
+}): "bn" | undefined {
+  if (m.language !== undefined && m.status !== "streaming") return m.language === "bn" ? "bn" : undefined;
   return detectLang(m.text);
 }

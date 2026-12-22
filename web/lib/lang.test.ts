@@ -36,4 +36,11 @@ describe("langAttr", () => {
     expect(langAttr({ text: "আমি তোমাকে ভালোবাসি।" })).toBe("bn");
     expect(langAttr({ text: "plain english" })).toBeUndefined();
   });
+
+  it("ignores a stored server language while streaming", () => {
+    const bn = "আমি তোমাকে ভালোবাসি।";
+    expect(langAttr({ text: bn, language: "en", status: "streaming" })).toBe("bn");
+    expect(langAttr({ text: "plain", language: "bn", status: "streaming" })).toBeUndefined();
+    expect(langAttr({ text: bn, language: "en", status: "completed" })).toBeUndefined();
+  });
 });
