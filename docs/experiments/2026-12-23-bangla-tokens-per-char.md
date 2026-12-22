@@ -32,7 +32,10 @@ for name, t in (('en', en), ('bn', bn)):
 | en (FastAPI docs, markdown) | 198,527 | 28,406 | 57,166 | 0.2880 | 3.47 | 2.01 |
 | bn (synthetic passages) | 2,085 | 316 | 653 | 0.3132 | 3.19 | 2.07 |
 
-Bangla costs about 1.09x the tokens per character of English markdown (0.3132 / 0.2880), and about 1.03x per word. Per word the two are close; the budget should use ~0.32 tokens/char for Bangla (rounded up) and ~0.29 for English.
+Bangla costs about 1.09x the tokens per character of English markdown (0.3132 / 0.2880), and about 1.03x per word. This ratio is indicative only: the Bangla sample is 2,085 synthetic characters. Per word the two are close; the e5 chunk budget should use ~0.32 tokens/char for Bangla (rounded up) and ~0.29 for English.
+
+## Scope
+These numbers are for the e5 embedder's tokenizer and therefore for chunk sizing only. LLM prompt length and latency depend on the generator's tokenizer (Qwen3.5-4B per ADR-0041/ADR-0042), whose Bangla tokens/char is likely much higher than e5's; do not use 0.32 for the LLM context budget. Measuring the generator tokenizer on en vs bn is tracked in #189.
 
 ## Side finding: chunk boundaries split grapheme clusters
 With the real e5 tokenizer spans on the Bangla sample, 88 of 653 token starts (and 88 ends) fall inside a grapheme cluster (before a vowel sign/hasanta, or right after a hasanta). `chunk_fixed` then yields chunks whose edges split a cluster: at `chunk_tokens=20, overlap=4` 6 of 41 chunks; at 50, 2 of 17; at 100, 0 of 8. Not fixed here; see the xfail tests in `backend/tests/unit/core/test_chunk_grapheme_bangla.py`.
