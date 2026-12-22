@@ -12,7 +12,7 @@ The four comparisons against this baseline are in
 
 | Item | Value |
 |---|---|
-| Code commit of all reported runs | `eca243092c4588d1cb3a8901e947855dda115ff8` (branch `exp/51-baseline-reports`) |
+| Code commit of all reported runs | `eca243092c4588d1cb3a8901e947855dda115ff8` (branch `exp/51-baseline-reports`; squash merge drops it from `dev`, it stays reachable through `refs/pull/203/head`) |
 | Corpus | FastAPI docs `0.165.0`, commit `05e6df7e906c3decba377c37548019973f40bf15`, 159 documents, manifest verified |
 | Collection | `exp-fastapi-v1`, `01a29f2c-5cb9-7a11-a0d7-10c41cd6902c` |
 | Golden | `golden/fastapi/v1.jsonl`, v1, sha256 `d31713637a64b386ef32716583bce1142ceaa276e5033587b73ef6262a5bc77a` |
@@ -112,7 +112,7 @@ index build, ran on it during part of the session, so treat all timings as indic
 | BM25 query, median / max | 2.2 ms / 3.5 ms |
 | Rerank of 20 candidates, median / max | 1.38 s / 5.76 s (the max includes loading the model) |
 | Whole run of 35 questions, wall clock: vector, cached queries | about 1 s |
-| Whole run: BM25 or hybrid (includes building the in-memory BM25 index) | about 4 s |
+| Whole run: BM25 or hybrid (includes building the in-memory BM25 index) | about 4 s; one later BM25 run, after `chunk_texts` stopped slicing in SQL, took about 1 s |
 | Whole run: vector + rerank | about 55 s |
 
 The first query timing comes from the first run on this build
@@ -123,18 +123,20 @@ the reported baseline run for 35/35 questions.
 
 The first BM25 and hybrid runs (commit `36a182e`) failed on all 35 questions with
 `invalid byte sequence for encoding "UTF8": 0xe2`. PostgreSQL 18.2, the version in the pinned
-image, raises this when `substr` slices a compressed, non-ASCII column value; here
-`documents.text` of the larger documents. It affects any query that slices document text, not only
-evaluation. This PR makes those queries pass `text || ''` (the returned text is unchanged) and adds
-`tests/integration/test_multibyte_slices.py`, which fails without the change. All runs in both
-reports were made again after the fix. A later 18.x minor release should fix it upstream; that was
-not tried here.
+image, raises this when `substr` slices a toasted, non-ASCII column value; here `documents.text` of
+the larger documents. It affects any query that slices document text, not only evaluation. It is
+[fixed in 18.3](https://www.postgresql.org/docs/release/18.3/); upgrading the image is #204. Until
+then this PR passes `text || ''` in the queries that slice in SQL (the returned text is unchanged),
+and `chunk_texts` now reads each document once and slices in Python.
+`tests/integration/test_multibyte_slices.py` covers both. All runs in both reports were made again
+after the first fix.
 
 ## Limits
 
 - n = 29 answerable questions. One question is about 3.4 points.
 - Golden v1 is agent-curated and no human has reviewed it. The same model family wrote the
-  questions and chose the evidence, which can inflate scores (see `golden/fastapi/README.md`).
+  questions and chose the evidence, which can inflate scores (see `golden/fastapi/README.md`, and
+  the bias check in the comparisons report).
 - One corpus, English only, dev split only. These numbers say nothing about the test split.
 
 ## Reproduce

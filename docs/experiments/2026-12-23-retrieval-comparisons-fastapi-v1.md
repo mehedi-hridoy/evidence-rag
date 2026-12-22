@@ -7,7 +7,8 @@ is already at Recall@2000 = 0.9828.
 
 Setup, corpus, golden file, determinism and limits of the baseline:
 [`2026-12-23-baseline-fastapi-v1.md`](2026-12-23-baseline-fastapi-v1.md). Code commit of all runs:
-`eca243092c4588d1cb3a8901e947855dda115ff8`. Dev split, 35 questions, of which 29 have gold
+`eca243092c4588d1cb3a8901e947855dda115ff8` (squash merge drops it from `dev`; it stays reachable
+through `refs/pull/203/head`). Dev split, 35 questions, of which 29 have gold
 evidence and 6 (unanswerable) have none and are excluded from every number here.
 
 ## Method
@@ -21,6 +22,8 @@ evidence and 6 (unanswerable) have none and are excluded from every number here.
   or exploratory.
 - **Four comparisons share one baseline and no multiplicity correction was applied.** The other
   budgets, θ values and metrics add more looks on top of that.
+- n = 29 with four candidates meets both revisit conditions of ADR-0036 (n below about 30, and more
+  than two runs compared); the method is unchanged here.
 - The service refused no pair, including the structure pair, which uses a different index build.
 
 ## Primary: Recall@2000 (n = 29)
@@ -66,7 +69,25 @@ evidence and 6 (unanswerable) have none and are excluded from every number here.
 - **Structure chunks.** Near the baseline at B = 2000. It has the largest point gain at B = 500,
   where the lower bound is exactly zero. Its chunks are smaller (mean 190.6 tokens against 247.8),
   so more of them fit in a budget; comparing at an equal token budget is the intended rule
-  (ADR-012).
+  (ADR-012). See the budget fill table below before reading the B = 500 figure.
+
+## Budget fill (θ does not apply, n = 35)
+
+Mean share of the token budget that the selected chunks use. An equal budget does not mean equal
+token use, because selection stops at the first chunk that does not fit.
+
+| Configuration | B = 500 | B = 1000 | B = 2000 | B = 4000 |
+|---|---|---|---|---|
+| Baseline (vector) | 0.5936 | 0.8338 | 0.9371 | 0.9637 |
+| BM25 | 0.5682 | 0.8083 | 0.9145 | 0.9670 |
+| Hybrid RRF | 0.5462 | 0.7977 | 0.9250 | 0.9668 |
+| Vector + rerank | 0.5746 | 0.8005 | 0.9216 | 0.9668 |
+| Structure chunks (vector) | 0.7610 | 0.8638 | 0.9342 | 0.9096 |
+
+At B = 500 the structure run uses 0.7610 of the budget and the baseline 0.5936, so part of its
++0.1379 on Recall@500 may come from using more tokens. At B = 2000 the two are close (0.9342 and
+0.9371). At B = 4000 the structure run fills less; 20 chunks of its mean size (190.6 tokens) are
+about 3,800 tokens, so `retrieval_k` can run out before the budget does.
 
 ## Smaller budgets (exploratory)
 
@@ -108,6 +129,31 @@ All 144 comparisons the script computed (3 metrics, 4 budgets, 3 θ values, 4 ca
 moves the structure run's MRR@10 (0.8011 at θ = 0.5, 0.7839 at θ = 0.7). These are not
 independent tests.
 
+## Bias check (ADR-0023 rule 8, ADR-0043 point 4)
+
+Golden v1 is **agent-curated**: no human wrote or reviewed it. Every record has `drafted_by: agent`,
+so the only split is `edited` (true for the blind rewrites and reworded questions).
+
+Overlap is content-token recall of the question within its evidence: the share of the question's
+distinct tokens that also occur in its evidence quotes, averaged over questions. Tokens come from
+the project's BM25 tokenizer (version 2: NFKC, casefold) with its `english` stop list (Lucene's 33
+words, which keeps words such as "how", "do" and "can"). No stemming.
+
+| Group | n | Mean overlap | Hit@2000: baseline | BM25 | Hybrid RRF | Rerank | Structure |
+|---|---|---|---|---|---|---|---|
+| `edited: false` | 17 | 0.4708 | 17/17 | 17/17 | 17/17 | 17/17 | 16/17 |
+| `edited: true` | 12 | 0.2865 | 12/12 | 9/12 | 11/12 | 12/12 | 12/12 |
+
+- Questions that were not edited share more words with their evidence.
+- The baseline and rerank hit every question in both groups, so this split cannot show an effect on
+  them at this budget.
+- All three BM25 misses and the single hybrid miss are edited questions. These are 4 misses over 12
+  questions at most, too few to interpret. For BM25 the gap (1.00 against 0.75) does not meet the
+  ADR-0043 revisit condition: a resample of the edited group contains no miss with probability
+  0.75^12 = 0.032, above the 2.5% tail, so a 95% percentile bootstrap interval reaches zero.
+- The split does not measure the bias of agent curation itself, since no human-written questions
+  exist to compare with.
+
 ## Runs
 
 | Configuration | Config hash | Build | Run |
@@ -126,13 +172,21 @@ chunker, so that build was made by calling `build_index` with
 reranker is `cross-encoder/ms-marco-MiniLM-L6-v2`, revision
 `233902d25c440f23af6f7d6e94d2946bac0bee0a`, over the top 20.
 
+## BM25 after the data-path change
+
+After these runs, `chunk_texts` (the text BM25 indexes) was changed to slice in Python instead of
+in SQL. One new BM25 run at commit `24a66aa1201dff231d851342754e2ad5df715252`
+(`01a29f73-a397-7125-b9eb-3e4c4c0b04b9`) stored the same `det_hash` and stages as the reported BM25
+run for 35/35 questions. The rows returned by the old query and the new function are also identical
+on both builds (2,299 and 2,821 chunks).
+
 ## Limits
 
 - n = 29; one question is about 3.4 points. Effects of a few points cannot be detected.
 - Ceiling: the baseline hits every question at B = 2000, so Hit@2000 cannot improve.
 - Golden v1 is agent-curated, not human-reviewed. Questions written from the evidence tend to share
-  words with it, which could favour lexical matching or any retriever; the size of that bias is
-  unknown.
+  words with it, which could favour lexical matching or any retriever. See the bias check above:
+  it can only split by `edited`, not agent against human.
 - One corpus, English only, one embedder, one chunk size, default BM25 and RRF parameters with no
   tuning.
 
@@ -153,5 +207,6 @@ uv run --extra model evidencerag metrics <RUN_ID> --golden $G   # each run
 uv run --extra model python scripts/baseline51/analyze.py \
   --run base=<RUN_ID> --run bm25=<RUN_ID> --run hybrid=<RUN_ID> --run rerank=<RUN_ID> \
   --run structure=<RUN_ID> \
-  --compare base=bm25 --compare base=hybrid --compare base=rerank --compare base=structure
+  --compare base=bm25 --compare base=hybrid --compare base=rerank --compare base=structure \
+  --bias $G
 ```
