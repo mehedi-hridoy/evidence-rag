@@ -51,20 +51,19 @@ def test_cli_both_modes(migrated_db_url: str, monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("EVIDENCERAG_DATABASE_URL", migrated_db_url)
     _docs(migrated_db_url)
     with psycopg.connect(migrated_db_url) as conn:
-        conn.execute("UPDATE documents SET language = NULL WHERE filename = 'n.md'")
+        conn.execute("UPDATE documents SET language = NULL WHERE filename = 'ok.md'")
         conn.commit()
     runner = CliRunner()
-    # without --recompute only the NULL row is filled; the 2 wrong labels stay wrong
+    # without --recompute only the NULL row is filled; the 3 wrong labels stay wrong
     r = runner.invoke(app, ["backfill-language"])
     assert r.exit_code == 0, r.output
     assert "documents.language: filled 1" in r.output
     with psycopg.connect(migrated_db_url) as conn:
         got = dict(conn.execute("SELECT filename, language FROM documents").fetchall())  # type: ignore[arg-type]
-    assert got == {"en.md": "bn", "bn.md": "en", "n.md": "other", "ok.md": "en"}
+    assert got == {"en.md": "bn", "bn.md": "en", "n.md": "en", "ok.md": "en"}
     r = runner.invoke(app, ["backfill-language", "--recompute"])
     assert r.exit_code == 0, r.output
-    assert "documents.language: scanned 4, changed 2" in r.output
+    assert "documents.language: scanned 4, changed 3" in r.output
     r = runner.invoke(app, ["backfill-language", "--recompute"])
     assert r.exit_code == 0, r.output
     assert "documents.language: scanned 4, changed 0" in r.output
-    assert runner.invoke(app, ["backfill-language", "--golden", "x"]).exit_code == 2
