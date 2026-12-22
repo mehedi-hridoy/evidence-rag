@@ -2311,6 +2311,15 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
+            /** @description Draft already existed */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoldenDraftOut"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
