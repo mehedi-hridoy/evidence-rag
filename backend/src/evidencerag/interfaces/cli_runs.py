@@ -86,6 +86,7 @@ def _answer_setup(
         query_embedder=embedder,
         llm=cached,
         llm_provider=settings.llm_provider,
+        num_ctx=settings.llm_num_ctx,
     )
     verifier = (
         None

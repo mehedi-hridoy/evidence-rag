@@ -14,7 +14,14 @@ from dataclasses import dataclass, field
 from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.claims import strip_markers
-from evidencerag.core.context import abstain_phrase, approx_tokens, render_prompt, window_history
+from evidencerag.core.context import (
+    ContextOverflow,
+    abstain_phrase,
+    approx_tokens,
+    fit_history,
+    render_prompt,
+    window_history,
+)
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.llm import LLMClient, Message, Usage
@@ -56,6 +63,7 @@ class EngineDeps:
     reranker: Reranker | None = None  # required only by configs with rerank.enabled
     verifier: Verifier | None = None  # ANS-4: None skips verification
     verify_timeout_s: float = 10.0
+    num_ctx: int = 8192  # the LLM context window (ADR-0041); history is trimmed to fit it
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -205,6 +213,14 @@ async def answer_question(
     retrieval_ms = _ms(t0)
 
     selected = tuple(select_within_budget(ranked, config.budget_tokens))
+    try:
+        fitted = fit_history(kept, selected, question, num_ctx=deps.num_ctx)
+    except ContextOverflow as exc:
+        raise EngineError(str(exc)) from exc
+    if len(fitted) < len(kept):  # the context window, not the history cap, dropped more turns
+        kept = fitted
+        dropped = len(shown) - len(kept)
+        dropped_ids = tuple(str(t.id) for t in shown[:dropped] if t.id is not None)
     messages = render_prompt(kept, selected, question)
     prepared = Prepared(
         vector=retrieved.vector,
