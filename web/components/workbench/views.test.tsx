@@ -85,6 +85,23 @@ describe("Compare splits", () => {
     render(<CompareView data={base} />);
     expect(screen.queryByTestId("compare-splits")).toBeNull();
   });
+  it("labels McNemar with its metric and shows lower-is-better caption", () => {
+    render(<SplitsSection splits={splits} />);
+    expect(screen.getAllByText("McNemar p (hit_at_budget)").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Lower is better/)).toBeNull();
+    cleanup();
+    render(<SplitsSection splits={splits} higherIsBetter={false} />);
+    expect(screen.getByText(/Lower is better/)).toBeTruthy();
+  });
+  it("renders a dash when a cell has no McNemar (non-binary metric)", () => {
+    const noMc = JSON.parse(JSON.stringify(splits)) as CompareSplits;
+    for (const c of [...noMc.by_register, ...noMc.by_language_pair, ...noMc.by_query_language])
+      if (c.comparison) c.comparison.mcnemar = null;
+    render(<SplitsSection splits={noMc} />);
+    const row = screen.getByText("standard").closest("tr") as HTMLElement;
+    expect(row.lastElementChild?.textContent).toBe("-");
+    expect(screen.getAllByText("McNemar p").length).toBeGreaterThan(0);
+  });
   it("shows the strata mismatch notice only when > 0", () => {
     render(<SplitsSection splits={splits} />);
     expect(screen.queryByRole("note")).toBeNull();
