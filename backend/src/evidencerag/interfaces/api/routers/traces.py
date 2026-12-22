@@ -15,7 +15,11 @@ async def get_trace(trace_id: UUID, request: Request) -> TraceViewOut:
     )
 
 
-@router.post("/traces/{trace_id}/promote", status_code=201)
+@router.post(
+    "/traces/{trace_id}/promote",
+    status_code=201,
+    responses={200: {"model": GoldenDraftOut, "description": "Draft already existed"}},
+)
 async def promote_trace(trace_id: UUID, request: Request, response: Response) -> GoldenDraftOut:
     draft, created = await drafts.promote_trace(request.app.state.pool, trace_id)
     response.status_code = 201 if created else 200
