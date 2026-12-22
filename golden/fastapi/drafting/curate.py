@@ -172,7 +172,7 @@ def freeze(force: bool) -> None:
             "answerable": False,
             "reference_answer": "",
             "evidence": [],
-            "drafted_by": "user",
+            "drafted_by": "agent",  # agent-authored under the 2026-12-19 delegation
             "edited": False,
         }
         for qid, b in blocks.items()

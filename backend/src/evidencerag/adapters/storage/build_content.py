@@ -69,3 +69,13 @@ async def chunk_texts(conn: Conn, build_id: UUID) -> list[tuple[ChunkId, str]]:
         (build_id,),
     )
     return [(ChunkId(r[0]), r[1]) for r in await cur.fetchall()]
+
+
+async def texts_of_chunks(conn: Conn, chunk_ids: Sequence[UUID]) -> dict[ChunkId, str]:
+    """Text of the given chunks (``text[start:end]`` of their document)."""
+    cur = await conn.execute(
+        "SELECT c.id, substr(d.text, c.start_char + 1, c.end_char - c.start_char)"
+        " FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ANY(%s)",
+        (list(chunk_ids),),
+    )
+    return {ChunkId(r[0]): r[1] for r in await cur.fetchall()}
