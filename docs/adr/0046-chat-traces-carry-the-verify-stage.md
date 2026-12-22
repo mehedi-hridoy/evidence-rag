@@ -1,8 +1,8 @@
 # ADR-0046: Chat Traces Carry the `verify` Stage
 
-- **Status:** Proposed
+- **Status:** Accepted (tech-lead, 2026-12-23)
 - **Date:** 2026-12-23
-- **Supersedes:** ADR-0038 §7, in part (the sentence "the trace stays immutable" is kept; "chat traces carry no `verify` stage" is replaced)
+- **Supersedes:** ADR-0038 §7, in part (trace immutability is kept; the rule that only evaluation traces carry a `verify` stage is replaced)
 
 ## Context
 
@@ -19,4 +19,4 @@ ADR-0038 §7 said that for chat the `citations` table is the record and the chat
 
 - New chat traces hash differently from before, since the stage is part of the hash. Existing traces are not rewritten.
 - The trace viewer and promote read `verify` if present and tolerate its absence (old traces, no verifier, failed verifier).
-- Evaluation traces are unchanged.
+- This ADR does not change evaluation traces. Their `verify` stage gains `language` and `context_languages` in the same PR (#183), as ADR-0040 §4 already specifies, so new evaluation traces with a `verify` stage also hash differently from older ones.
