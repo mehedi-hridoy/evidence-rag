@@ -541,7 +541,7 @@ def test_variance_namespaces_replay_and_stable_sample(
 
 ML_CONFIG: dict[str, Any] = {
     **CONFIG,
-    "verify": {"kind": "nli", "multilingual": {"kind": "fake"}},
+    "verify": {"kind": "nli", "multilingual": {"kind": "fake", "supported_threshold": 0.7}},
 }
 
 
@@ -560,7 +560,9 @@ def ml_verifiers(deps: EngineDeps) -> tuple[Any, Any]:
     multilingual verifier."""
     primary = EntailmentVerifier(FakeEntailment(), name="nli")
     multi = make_multilingual_verifier(
-        MultilingualVerifyConfig(kind="fake"), llm=deps.llm, default_model="fake-model"
+        MultilingualVerifyConfig(kind="fake", supported_threshold=0.7),
+        llm=deps.llm,
+        default_model="fake-model",
     )
     return primary, multi
 
@@ -611,6 +613,9 @@ def test_bangla_items_route_to_the_multilingual_verifier(
                 assert t.verify.error is None and t.verify.verdicts
                 assert t.verify.verifier == ("fake" if qid in bangla else "nli")
                 assert t.verify.language == ("bn" if qid in bangla else "en")
+                # thresholds come from the verifier that ran, not always the primary
+                assert t.verify.thresholds is not None
+                assert dict(t.verify.thresholds)["supported"] == (0.7 if qid in bangla else 0.5)
 
     run_async(migrated_db_url, scenario)
 
@@ -636,7 +641,9 @@ def test_missing_or_changed_multilingual_verifier_is_refused(
                 "UPDATE runs SET environment = environment - 'multilingual_verifier' WHERE id = %s",
                 (rid,),
             )
-        with pytest.raises(RunMismatch, match="multilingual_verifier"):
+        with pytest.raises(
+            RunMismatch, match=r"multilingual_verifier \(none recorded; start a new run\)"
+        ):
             await execute(
                 pool,
                 rid,

@@ -325,7 +325,11 @@ async def _execute(
         other = answer.engine.multilingual_verifier
         theirs = run.environment.get("multilingual_verifier")
         if theirs != (None if other is None else _plain(other.identity)):
-            mismatches.append("multilingual_verifier")
+            mismatches.append(
+                "multilingual_verifier (none recorded; start a new run)"
+                if theirs is None
+                else "multilingual_verifier"
+            )
     if build_id is not None and build_id != run.build_id:
         mismatches.append("build_id")
     if split is not None and split.value != run.split:
