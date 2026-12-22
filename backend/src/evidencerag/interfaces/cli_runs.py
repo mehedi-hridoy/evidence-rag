@@ -118,6 +118,8 @@ def _echo_variance(out: variance.VarianceOutcome) -> None:
     typer.echo(f"variance: repeats={len(out.run_ids)} questions={len(out.question_ids)}")
     for rid, status, fresh in zip(out.run_ids, out.statuses, out.fresh_calls, strict=True):
         typer.echo(f"run {rid} {status}: fresh_calls={fresh}")
+    if out.incomplete_run_id is not None:
+        typer.echo(f"incomplete repeat excluded from the summary: run {out.incomplete_run_id}")
     for metric, st in out.summary.items():
         sd = "n/a" if st.sd is None else f"{st.sd:.4f}"
         typer.echo(

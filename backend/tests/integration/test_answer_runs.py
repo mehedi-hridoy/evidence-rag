@@ -668,3 +668,58 @@ def test_cli_setup_builds_llm_multilingual_verifier_on_the_cached_client(
         assert multi._llm is deps.llm  # shared replay cache, namespace and call accounting
 
     run_async(migrated_db_url, scenario)
+
+
+class FailingAfterLLM(FakeLLMClient):
+    """Behaves like the fake, then raises a non-retryable error from call ``ok + 1`` on."""
+
+    def __init__(self, ok: int) -> None:
+        super().__init__()
+        self.ok = ok
+
+    async def stream(self, messages: list[Message], model: str, **kw: Any) -> AsyncGenerator[Delta]:
+        if self.calls >= self.ok:
+            self.calls += 1
+            raise LLMBadRequestError("injected")
+        async for d in super().stream(messages, model, **kw):
+            yield d
+
+
+def test_variance_excludes_an_incomplete_repeat_from_the_summary(
+    migrated_db_url: str, golden: GoldenSet
+) -> None:
+    from evidencerag.services import variance
+
+    async def scenario(pool: Pool) -> None:
+        world = await make_world(pool)
+        # repeat 0 is calls 1-4; repeat 1 gets 2 answers, then 2 failures
+        base = make_engine(pool, FailingAfterLLM(ok=6))
+        base_llm = base.llm
+        assert isinstance(base_llm, CachedLLMClient)
+
+        def setup(suffix: str) -> tuple[EngineDeps, Any]:
+            llm = base_llm.with_namespace_suffix(suffix)
+            deps = EngineDeps(pool=pool, query_embedder=FakeEmbedder(), llm=llm)
+            return deps, verifier_for(deps)
+
+        out = await variance.run_variance(
+            pool,
+            repeats=3,
+            sample=4,
+            seed=5,
+            tag="t",
+            build_id=world.build_id,
+            config_body=CONFIG,
+            config_name="v",
+            golden=golden,
+            split=Split.DEV,
+            git_commit=COMMIT,
+            embedder=FakeEmbedder(),
+            setup=setup,
+            verify_timeout_s=120.0,
+        )
+        assert out.statuses == ("completed", "incomplete")
+        assert out.incomplete_run_id == out.run_ids[1]
+        assert out.summary and all(s.n == 1 for s in out.summary.values())
+
+    run_async(migrated_db_url, scenario)
