@@ -60,21 +60,26 @@ async def build_documents(conn: Conn, build_id: UUID) -> list[BuildDocument]:
 async def chunk_texts(conn: Conn, build_id: UUID) -> list[tuple[ChunkId, str]]:
     """``(chunk id, text)`` of every chunk of a build in ``(document_id, ord)`` order (ADR-0034).
 
-    Text is ``substr(documents.text, start + 1, end - start)``, equal to ``text[start:end]``.
+    Text is ``documents.text[start:end]``, sliced here: offsets are code points, as Python's are.
+    Each document is read once. Slicing in SQL would detoast the whole document per chunk.
     """
+    texts = {d.id: d.text for d in await build_documents(conn, build_id)}
     cur = await conn.execute(
-        "SELECT c.id, substr(d.text, c.start_char + 1, c.end_char - c.start_char)"
-        " FROM chunks c JOIN documents d ON d.id = c.document_id"
-        " WHERE c.build_id = %s ORDER BY c.document_id, c.ord",
+        "SELECT id, document_id, start_char, end_char FROM chunks"
+        " WHERE build_id = %s ORDER BY document_id, ord",
         (build_id,),
     )
-    return [(ChunkId(r[0]), r[1]) for r in await cur.fetchall()]
+    return [(ChunkId(r[0]), texts[DocumentId(r[1])][r[2] : r[3]]) for r in await cur.fetchall()]
 
 
 async def texts_of_chunks(conn: Conn, chunk_ids: Sequence[UUID]) -> dict[ChunkId, str]:
-    """Text of the given chunks (``text[start:end]`` of their document)."""
+    """Text of the given chunks (``text[start:end]`` of their document).
+
+    Queries that slice in SQL pass ``text || ''``
+    (see ``tests/integration/test_multibyte_slices.py``).
+    """
     cur = await conn.execute(
-        "SELECT c.id, substr(d.text, c.start_char + 1, c.end_char - c.start_char)"
+        "SELECT c.id, substr(d.text || '', c.start_char + 1, c.end_char - c.start_char)"
         " FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ANY(%s)",
         (list(chunk_ids),),
     )

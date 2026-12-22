@@ -1,3 +1,25 @@
+# Experiments
+
+## Reports
+
+| Date | Report | What it answers |
+|---|---|---|
+| 2026-12-23 | [Baseline retrieval, FastAPI golden v1](2026-12-23-baseline-fastapi-v1.md) | Vector baseline numbers, θ and budget sensitivity, determinism, timings (#51) |
+| 2026-12-23 | [Retrieval comparisons, FastAPI golden v1](2026-12-23-retrieval-comparisons-fastapi-v1.md) | BM25, hybrid RRF, rerank and structure chunks against the baseline (#51) |
+| 2026-12-23 | [Bangla tokens per character](2026-12-23-bangla-tokens-per-char.md) | Token density of Bangla text |
+| 2026-12-23 | [Generator tokens per character](2026-12-23-generator-tokens-per-char.md) | Token density of the generator tokenizer, English against Bangla (#189) |
+| 2026-12-19 | [Local model bake-off](2026-12-19-local-model-bakeoff.md) | Choice of local model |
+| 2026-12-19 | [Gemma judge JSON validity](2026-12-19-gemma-judge-json-validity.md) | Whether the judge returns valid JSON |
+
+Commands to reproduce the #51 reports (from `backend/`; full list in each report):
+
+```
+uv run --extra model python scripts/baseline51/build_indexes.py --collection exp-fastapi-v1
+uv run --extra model evidencerag run --golden ../golden/fastapi/v1.jsonl --config ../configs/<name>.yaml --build <BUILD_ID>
+uv run --extra model evidencerag metrics <RUN_ID> --golden ../golden/fastapi/v1.jsonl
+uv run --extra model python scripts/baseline51/analyze.py --run a=<RUN_ID> --run b=<RUN_ID> --compare a=b
+```
+
 
 ## Determinism gate (Phase 2, EVAL-13)
 
