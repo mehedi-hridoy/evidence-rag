@@ -29,6 +29,7 @@ from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import Reranker
 from evidencerag.domain.verification import Verifier
 from evidencerag.services import metrics, runs, variance
+from evidencerag.services.call_budget import DEFAULT_MAX_LLM_CALLS
 from evidencerag.services.engine import EngineDeps
 from evidencerag.services.errors import (
     InvalidPipelineConfig,
@@ -86,7 +87,8 @@ def _answer_setup(
     clients = make_llm_clients(settings, pool, cache_fake=True)
     cached = clients.cached
     if namespace_suffix is not None:
-        assert isinstance(cached, CachedLLMClient)
+        if not isinstance(cached, CachedLLMClient):
+            raise InvalidPipelineConfig("variance mode needs the cached LLM client")
         cached = cached.with_namespace_suffix(namespace_suffix)
     http = clients.http
     deps = EngineDeps(
@@ -154,7 +156,7 @@ def register(app: typer.Typer) -> None:
                 min=0,
                 help="Cap on uncached LLM calls in an answer run (cache hits are free).",
             ),
-        ] = runs.DEFAULT_MAX_LLM_CALLS,
+        ] = DEFAULT_MAX_LLM_CALLS,
         repeats: Annotated[
             int | None,
             typer.Option(
@@ -179,6 +181,10 @@ def register(app: typer.Typer) -> None:
 
         With --answer the run generates and verifies answers (config needs `model`). Exit code 2:
         the cost cap would be exceeded, or the run does not match (mode, verifier, config).
+
+        With --repeats the whole job is checked against --max-llm-calls up front and stops at
+        the first repeat that does not complete. Re-running the same --tag is the resume path
+        (new runs; finished calls replay from the cache). --resume does not apply to variance runs.
         """
         variance_mode = repeats is not None
         if variance_mode:
