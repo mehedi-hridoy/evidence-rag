@@ -1,0 +1,11 @@
+{
+  "budget": 1000,
+  "theta": 0.5,
+  "tolerance": 0.0,
+  "cases": {
+    "bm25": {
+      "mrr_at_k": 0.762643678,
+      "recall_at_budget": 0.913793103
+    }
+  }
+}
