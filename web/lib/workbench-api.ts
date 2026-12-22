@@ -101,9 +101,12 @@ export interface RunDetail extends RunBase {
   sensitivity: Array<{ theta: number; recall_at_budget: Metric; hit_at_budget: Metric }>;
   /** null for runs without language/register tags (#152). */
   splits: RunSplits | null;
+  /** Answer runs only (#139); null or absent otherwise. */
+  answer?: Schema["AnswerReportOut"] | null;
 }
 /** Generated from the API schema (#152). Empty cells: n_questions 0, mean null, n 0. */
 export type RunSplits = Schema["RunSplitsOut"];
+export type AnswerSplits = Schema["AnswerSplitsOut"];
 export type SplitCell = { n_questions: number; metrics: Array<Pick<Metric, "name" | "mean" | "n">> };
 export interface RunItem {
   question_id: string;

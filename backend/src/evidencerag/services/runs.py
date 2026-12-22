@@ -19,7 +19,7 @@ import platform
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib import metadata
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from psycopg import AsyncConnection
@@ -41,6 +41,7 @@ from evidencerag.domain.ids import IndexBuildId, QuestionId, RunId
 from evidencerag.domain.index_build import BuildStatus, IndexBuild
 from evidencerag.domain.pipeline import (
     ChatConfig,
+    MultilingualVerifyConfig,
     RetrievalConfig,
     VerifyConfig,
     normalized_config_hash,
@@ -134,6 +135,7 @@ async def start_run(
     environment: dict[str, Any] | None = None,
     mode: Mode = "retrieval",
     verifier: Verifier | None = None,
+    multilingual_verifier: Verifier | None = None,
     llm: LLMClient | None = None,
     max_llm_calls: int = DEFAULT_MAX_LLM_CALLS,
     question_ids: Sequence[str] | None = None,
@@ -142,7 +144,8 @@ async def start_run(
 
     The config body is stored in ``pipeline_configs`` (idempotent), so ``runs.config_hash``
     always names a stored config (ADR-0028 §1). An answer run needs ``model`` in the config and
-    records the verifier identity and the LLM cache namespace, which a resume must match.
+    records the verifier identities and the LLM cache namespace, which a resume must match.
+    ``multilingual_verifier`` is required exactly when the config has ``verify.multilingual``.
     """
     parsed = parse_retrieval_config(config_body)
     config_body, config_hash = parsed.body, parsed.config_hash
@@ -155,12 +158,14 @@ async def start_run(
     mode_env: dict[str, Any] = {}
     if mode == "answer":
         chat = _chat_config(parsed)
-        _check_verifier(chat.verify, verifier)
+        _check_verifiers(chat.verify, verifier, multilingual_verifier)
         _check_cost_cap(chat, len(questions), max_llm_calls, "new run")
         mode_env = {
             "verifier": None if verifier is None else _plain(verifier.identity),
             "llm_namespace": _namespace(llm),
         }
+        if multilingual_verifier is not None:
+            mode_env["multilingual_verifier"] = _plain(multilingual_verifier.identity)
     elif "verify" in parsed.body:
         raise RunMismatch("a retrieval run cannot have a verify block; use answer mode")
     if not questions:
@@ -208,7 +213,8 @@ async def execute_run(
 
     Answer mode needs ``engine`` (its ``llm`` should be a ``CachedLLMClient``; its embedder,
     lexical cache and reranker are replaced by the ones given here) and, when the config has a
-    ``verify`` block, the matching ``verifier``. It refuses with ``CostCapExceeded`` when the
+    ``verify`` block, the matching ``verifier`` (plus ``engine.multilingual_verifier`` when the
+    block has ``multilingual``). It refuses with ``CostCapExceeded`` when the
     upper-bound estimate of uncached calls exceeds ``max_llm_calls`` and stops mid-run when the
     cap is reached. A ``budget`` given by the caller is used (and updated) instead of a fresh
     one built from ``max_llm_calls``, so several executions can share one cap.
@@ -230,7 +236,7 @@ async def execute_run(
         if verify_timeout_s is None:
             raise ValueError("answer mode needs verify_timeout_s (Settings.eval_verify_timeout_s)")
         chat = _chat_config(parsed)
-        _check_verifier(chat.verify, verifier)
+        _check_verifiers(chat.verify, verifier, engine.multilingual_verifier)
         answer = _AnswerSetup(
             engine=dataclasses.replace(
                 engine,
@@ -315,6 +321,15 @@ async def _execute(
         ):
             if key in run.environment and run.environment[key] != ours:
                 mismatches.append(key)
+        # Stored only when configured; an older run without it never used one, so no resume.
+        other = answer.engine.multilingual_verifier
+        theirs = run.environment.get("multilingual_verifier")
+        if theirs != (None if other is None else _plain(other.identity)):
+            mismatches.append(
+                "multilingual_verifier (none recorded; start a new run)"
+                if theirs is None
+                else "multilingual_verifier"
+            )
     if build_id is not None and build_id != run.build_id:
         mismatches.append("build_id")
     if split is not None and split.value != run.split:
@@ -500,19 +515,34 @@ def _plain(value: Any) -> Any:
     return value
 
 
-def _check_verifier(cfg: VerifyConfig | None, verifier: Verifier | None) -> None:
-    """The verifier handed in must be the one the ``verify`` block names (RunMismatch)."""
+def _check_verifiers(
+    cfg: VerifyConfig | None, verifier: Verifier | None, multilingual: Verifier | None
+) -> None:
+    """The verifiers handed in must be the ones the ``verify`` block names (RunMismatch)."""
     if cfg is None:
-        if verifier is not None:
+        if verifier is not None or multilingual is not None:
             raise RunMismatch("a verifier was given but the config has no verify block")
         return
     if verifier is None:
         raise RunMismatch("the config has a verify block but no verifier was given")
+    _check_identity(cfg, verifier, "verifier")
+    if cfg.multilingual is None:
+        if multilingual is not None:
+            raise RunMismatch("a multilingual verifier was given but the config has none")
+    elif multilingual is None:
+        raise RunMismatch("the config has verify.multilingual but no multilingual verifier")
+    else:
+        _check_identity(cfg.multilingual, multilingual, "multilingual verifier")
+
+
+def _check_identity(
+    cfg: VerifyConfig | MultilingualVerifyConfig, verifier: Verifier, label: str
+) -> None:
     ident = verifier.identity
     if ident.get("verifier") != cfg.kind:
-        raise RunMismatch(f"verifier {ident.get('verifier')!r} differs from config {cfg.kind!r}")
+        raise RunMismatch(f"{label} {ident.get('verifier')!r} differs from config {cfg.kind!r}")
     if cfg.kind == "llm" and cfg.model is not None and ident.get("model") != cfg.model:
-        raise RunMismatch(f"verifier model {ident.get('model')!r} differs from {cfg.model!r}")
+        raise RunMismatch(f"{label} model {ident.get('model')!r} differs from {cfg.model!r}")
     wanted = {
         "supported": cfg.supported_threshold,
         "misattributed": cfg.misattributed_threshold,
@@ -520,7 +550,7 @@ def _check_verifier(cfg: VerifyConfig | None, verifier: Verifier | None) -> None
     have = ident.get("thresholds") or {}
     for key, value in wanted.items():
         if value is not None and have.get(key) != value:
-            raise RunMismatch(f"verifier {key} threshold {have.get(key)!r} differs from {value}")
+            raise RunMismatch(f"{label} {key} threshold {have.get(key)!r} differs from {value}")
 
 
 async def _generate(setup: _AnswerSetup, build: IndexBuild, text: str) -> Any:
@@ -582,20 +612,25 @@ async def _answer_item(
             setup.verifier,
             answered.text,
             prepared.chunks,
+            multilingual=setup.engine.multilingual_verifier,
             timeout_s=setup.verify_timeout_s,
             log_extra={"run_id": str(run_id), "question_id": question_id},
         )
         if vr.call is not None:
             budget.count(vr.call.cache_hit)
             calls.append(to_llm_call(vr.call, setup.engine.llm_provider))
-        ident = setup.verifier.identity
+        ident = vr.identity
         thresholds = ident.get("thresholds")
         verify = dataclasses.replace(
             vr.stage,
             thresholds=None
             if not thresholds
-            else tuple(sorted((str(k), float(v)) for k, v in thresholds.items())),
-            prompt_version=ident.get("prompt_version"),
+            else tuple(
+                sorted(
+                    (str(k), float(v)) for k, v in cast("Mapping[str, float]", thresholds).items()
+                )
+            ),
+            prompt_version=cast("int | None", ident.get("prompt_version")),
             error=vr.error,
             verdicts=vr.verdicts,
         )

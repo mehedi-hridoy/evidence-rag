@@ -277,7 +277,7 @@ async def get_run_detail(pool: Pool, run_id: UUID, *, budget: int, theta: float)
             [ref.key for ref in [*head, *answer]],
             metric_version=version,
         )
-        answer_rep = await answer_block(conn, row)
+        answer_rep = await answer_block(conn, row, strata)
     return {
         **_common(row),
         "answer": answer_rep,

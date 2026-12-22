@@ -3,12 +3,14 @@
 Written by an agent under the core-logic waiver of 2026-12-12 (PRD §3 rule 3); the PR says so.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 from evidencerag.core.claims import parse_citations
+from evidencerag.core.evaluation.strata import StratumItem, has_strata, ordered_keys
 from evidencerag.domain.answer import is_abstention as is_abstention  # re-exported, one definition
+from evidencerag.domain.question import LANGUAGES, REGISTERS
 from evidencerag.domain.verification import VERDICT_LABELS
 
 ANSWER_METRIC_VERSION = 1  # own version: the retrieval ``METRIC_VERSION`` is unrelated
@@ -50,6 +52,7 @@ class AbstentionPR:
     tp: int
     fp: int
     fn: int
+    n_abstained: int  # tp + fp, the denominator of ``precision``
     n_unanswerable: int
     n_answerable: int
     precision: float | None
@@ -93,6 +96,7 @@ def abstention_pr(rows: Sequence[tuple[bool, bool]]) -> AbstentionPR:
         tp=tp,
         fp=fp,
         fn=fn,
+        n_abstained=tp + fp,
         n_unanswerable=n_un,
         n_answerable=len(rows) - n_un,
         precision=tp / (tp + fp) if tp + fp else None,
@@ -132,6 +136,8 @@ def trace_answer_values(
 
 
 class AnswerItemLike(Protocol):
+    @property
+    def question_id(self) -> str: ...
     @property
     def answerable(self) -> bool | None: ...
     @property
@@ -182,6 +188,7 @@ def summarise(items: Sequence[AnswerItemLike]) -> dict[str, Any]:
             "tp": pr.tp,
             "fp": pr.fp,
             "fn": pr.fn,
+            "n_abstained": pr.n_abstained,
             "precision": pr.precision,
             "recall": pr.recall,
         },
@@ -192,4 +199,49 @@ def summarise(items: Sequence[AnswerItemLike]) -> dict[str, Any]:
         },
         "length_count": sum(1 for i in items if i.finish_reason == "length"),
         "citations": {"total": total(CITATIONS), "unresolved": total(CITATIONS_UNRESOLVED)},
+    }
+
+
+def answer_splits(
+    items: Sequence[AnswerItemLike], strata: Mapping[str, StratumItem]
+) -> dict[str, Any] | None:
+    """``summarise`` per query language and per register (ADR-0040 §11, #188). Pure.
+
+    ``strata`` holds the labels of every run item by question id; ``items`` are the done
+    ones. None when no item carries a label. A cell's ``n_questions`` counts run items
+    of any status and ``n_items`` the done ones. The full grid is returned, empty cells
+    included, then labels outside it. ``unlabelled_*`` counts the questions (from either
+    input) that have no label for that split and so are in none of its cells.
+    """
+    if not has_strata(list(strata.values())):
+        return None
+    ids = set(strata) | {i.question_id for i in items}
+
+    def split(
+        name: str, label: Callable[[StratumItem], str | None], grid: Sequence[str]
+    ) -> tuple[list[dict[str, Any]], int]:
+        labels = {q: label(strata[q]) if q in strata else None for q in ids}
+        seen = [(v,) for v in labels.values() if v is not None]
+        cells = []
+        for (value,) in ordered_keys([(g,) for g in grid], seen):
+            block = summarise([i for i in items if labels[i.question_id] == value])
+            cells.append(
+                {
+                    name: value,
+                    "n_questions": sum(1 for v in labels.values() if v == value),
+                    **{
+                        k: block[k]
+                        for k in ("n_items", "abstention", "verdicts", "verify_parse_error")
+                    },
+                }
+            )
+        return cells, sum(1 for v in labels.values() if v is None)
+
+    languages, no_language = split("language", lambda s: s.query_language, LANGUAGES)
+    registers, no_register = split("register", lambda s: s.register, REGISTERS)
+    return {
+        "by_query_language": languages,
+        "by_register": registers,
+        "unlabelled_query_language": no_language,
+        "unlabelled_register": no_register,
     }
