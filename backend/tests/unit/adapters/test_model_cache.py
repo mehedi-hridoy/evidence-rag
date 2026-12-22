@@ -13,6 +13,7 @@ def test_pins_match_adapter_constants() -> None:
         e5.MODEL_ID: e5.REVISION,
         cross_encoder.MODEL_ID: cross_encoder.REVISION,
         entailment.NLI_MODEL_ID: entailment.NLI_REVISION,
+        entailment.MNLI_MODEL_ID: entailment.MNLI_REVISION,
     }
     assert RERANKER_MODEL == cross_encoder.MODEL_ID
 

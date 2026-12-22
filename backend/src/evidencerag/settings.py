@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # The local NLI model (nli-deberta-v3-xsmall) is English-only (ADR-0038); llm is the
     # multilingual option (one cached call per answer, logged in llm_calls).
     verifier: Literal["nli", "llm", "fake"] | None = None
+    # Verifier for answers or contexts containing Bangla (ADR-0041 §8). None means mnli when the
+    # models are installed (embedder=e5), else fake. The English NLI never sees Bangla.
+    multilingual_verifier: Literal["mnli", "llm", "fake"] | None = None
     verifier_supported_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     verifier_misattributed_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     # The 10 s default fits nli/mnli (chat uses mnli, ADR-0041 §8), not the llm verifier, which

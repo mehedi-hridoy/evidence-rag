@@ -8,13 +8,15 @@ import re
 import threading
 from typing import Any
 
-from evidencerag.model_pins import NLI_MODEL_ID, NLI_REVISION
+from evidencerag.model_pins import MNLI_MODEL_ID, MNLI_REVISION, NLI_MODEL_ID, NLI_REVISION
 
 
 class NliEntailment:
     """Local NLI cross-encoder; entailment probability from the softmaxed logits."""
 
     name = "nli"
+    model_id = NLI_MODEL_ID
+    revision = NLI_REVISION
 
     def __init__(self, model: Any = None) -> None:
         """``model`` injects a CrossEncoder-like object (tests); None loads the real one lazily."""
@@ -34,8 +36,8 @@ class NliEntailment:
             # Identity: predict(apply_softmax=True) must see raw logits, whatever the model
             # config names as its activation (ADR-0038; same as the reranker).
             model = CrossEncoder(
-                NLI_MODEL_ID,
-                revision=NLI_REVISION,
+                self.model_id,
+                revision=self.revision,
                 device="cpu",
                 activation_fn=torch.nn.Identity(),
             )
@@ -44,7 +46,7 @@ class NliEntailment:
             expected = {"entailment", "contradiction", "neutral"}
             if not expected <= labels.keys():
                 raise RuntimeError(
-                    f"{NLI_MODEL_ID}@{NLI_REVISION}: id2label {id2label!r} does not contain "
+                    f"{self.model_id}@{self.revision}: id2label {id2label!r} does not contain "
                     f"the expected labels {sorted(expected)}"
                 )
             self._entail_idx = labels["entailment"]
@@ -57,6 +59,16 @@ class NliEntailment:
             model = self._load()
             probs = model.predict([(premise, hypothesis)], apply_softmax=True, batch_size=1)
             return float(probs[0][self._entail_idx])
+
+
+class MnliEntailment(NliEntailment):
+    """Multilingual NLI (mDeBERTa, covers Bengali; ADR-0038 pins, ADR-0041 §8). Same lock,
+    batch_size=1, raw logits (Identity activation) and ``id2label`` assertion as the English
+    model; the entailment index is read from the config (it is 0 here, 1 for the English one)."""
+
+    name = "mnli"
+    model_id = MNLI_MODEL_ID
+    revision = MNLI_REVISION
 
 
 _TOKEN_RE = re.compile(r"\w+")

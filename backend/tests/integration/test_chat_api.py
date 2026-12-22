@@ -90,7 +90,10 @@ def test_happy_path_streams_cites_persists_and_reloads(migrated_db_url: str) -> 
         status, text, finish, error, trace_id, last_seq = _gen(migrated_db_url, gid)
         assert (status, error, finish, last_seq) == ("completed", None, "stop", frames[-1].id)
         stages = scalar(migrated_db_url, "SELECT stages FROM traces WHERE id = %s", trace_id)
-        assert set(stages) == {"rewrite", "vector", "context", "generate"}
+        assert set(stages) == {"rewrite", "vector", "context", "generate", "verify"}
+        assert stages["verify"]["verifier"] == "fake"  # ADR-0046
+        assert stages["verify"]["language"] == "en"
+        assert stages["verify"]["context_languages"] == ["en"]
         assert stages["generate"]["finish_reason"] == "stop"
         assert scalar(migrated_db_url, "SELECT count(*) FROM llm_calls") == 1
         title = client.get(f"/conversations/{conv}").json()["title"]

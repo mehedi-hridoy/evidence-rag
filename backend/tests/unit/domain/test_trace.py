@@ -266,3 +266,19 @@ def test_rewrite_stage_and_dropped_ids_roundtrip_and_ignore_latency_in_det_hash(
     assert doc["stages"]["context"]["dropped_message_ids"] == ["a", "b"]
     assert Trace.from_json(doc) == t
     assert mk(5.0).det_hash() == mk(99.0).det_hash()
+
+
+def test_verify_stage_language_round_trips_and_is_omitted_when_unset() -> None:
+    from evidencerag.domain.trace import VerifyStage
+
+    plain = make(verify=VerifyStage(verifier="nli", ms=1.0, claims=2))
+    assert "language" not in plain.to_json()["stages"]["verify"]
+    assert Trace.from_json(plain.to_json()) == plain
+    routed = make(
+        verify=VerifyStage(
+            verifier="mnli", ms=1.0, claims=2, language="bn", context_languages=("bn", "en")
+        )
+    )
+    stage = routed.to_json()["stages"]["verify"]
+    assert (stage["language"], stage["context_languages"]) == ("bn", ["bn", "en"])
+    assert Trace.from_json(json.loads(json.dumps(routed.to_json()))) == routed

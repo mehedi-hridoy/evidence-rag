@@ -159,6 +159,10 @@ class VerifyStage:
     claims: int
     model: str | None = None
     revision: str | None = None
+    # Routing inputs (#145): language of the answer and the distinct languages of the context
+    # chunks that have letters ("en" | "bn" | "other"). None on traces written before routing.
+    language: str | None = None
+    context_languages: tuple[str, ...] | None = None
     # Eval answer runs only (ADR-0040 §4); each is emitted only when set.
     thresholds: tuple[tuple[str, float], ...] | None = None  # nli/fake, sorted by name
     prompt_version: int | None = None  # llm
@@ -261,6 +265,9 @@ class Trace:
                 "model": self.verify.model,
                 "revision": self.verify.revision,
             }
+            if self.verify.language is not None:  # omitted when unset: older hashes stay valid
+                stages["verify"]["language"] = self.verify.language
+                stages["verify"]["context_languages"] = list(self.verify.context_languages or ())
             v = stages["verify"]
             if self.verify.thresholds is not None:
                 v["thresholds"] = dict(self.verify.thresholds)
@@ -394,6 +401,10 @@ class Trace:
                 claims=int(v["claims"]),
                 model=v.get("model"),
                 revision=v.get("revision"),
+                language=v.get("language"),
+                context_languages=(
+                    None if v.get("context_languages") is None else tuple(v["context_languages"])
+                ),
                 thresholds=(
                     None
                     if "thresholds" not in v

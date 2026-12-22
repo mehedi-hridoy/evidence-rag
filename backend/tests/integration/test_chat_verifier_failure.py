@@ -66,6 +66,15 @@ def _run(db_url: str, outcome: VerifyOutcome | None) -> str:
         return gid
 
 
+def _verify_stage(db_url: str, gid: str) -> dict[str, object] | None:
+    stages = scalar(
+        db_url,
+        "SELECT t.stages FROM traces t JOIN generations g ON g.trace_id = t.id WHERE g.id = %s",
+        gid,
+    )
+    return stages.get("verify")  # type: ignore[no-any-return]
+
+
 def test_raising_verifier_completes_the_answer(migrated_db_url: str) -> None:
     gid = _run(migrated_db_url, None)
     n = scalar(
@@ -75,6 +84,7 @@ def test_raising_verifier_completes_the_answer(migrated_db_url: str) -> None:
         gid,
     )
     assert n == 0
+    assert _verify_stage(migrated_db_url, gid) is None  # ADR-0046: failure or timeout, no stage
 
 
 def test_parse_error_completes_and_records_the_verify_call(migrated_db_url: str) -> None:
@@ -86,6 +96,8 @@ def test_parse_error_completes_and_records_the_verify_call(migrated_db_url: str)
         gid,
     )
     assert n == 1
+    stage = _verify_stage(migrated_db_url, gid)
+    assert stage is not None and stage["error"] == "parse_error"  # ADR-0046: a result, so a stage
 
 
 class ReplayedLLM(FakeLLMClient):

@@ -66,7 +66,8 @@ class VerificationCompleted:
     type: ClassVar[str] = "verification.completed"
     sentences: tuple[dict[str, Any], ...]
     verifier: str = "none"
-    error: str | None = None  # "verifier_unavailable": verdicts stay null (ADR-0038 §7)
+    # "verifier_unavailable" (outage) or "unsupported_language" (policy); verdicts stay null
+    error: str | None = None
 
     def payload(self) -> dict[str, Any]:
         out: dict[str, Any] = {"verifier": self.verifier, "sentences": list(self.sentences)}

@@ -32,4 +32,6 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0042: Bake-off Outcome: Generator, Abstain Prompt, LLM Memory and Regenerate Seed](0042-bakeoff-outcome-generator-prompt-and-llm-memory.md)
 - [ADR-0043: Golden Sets Are Agent-Curated Under User Delegation](0043-agent-curated-golden-sets.md)
 - [ADR-0044: Language and Register Splits in Run Compare Are Exploratory](0044-compare-split-cells-exploratory.md)
+- [ADR-0045: Multilingual NLI Model for the `mnli` Verifier](0045-multilingual-nli-model-mdeberta-xnli.md)
+- [ADR-0046: Chat Traces Carry the `verify` Stage](0046-chat-traces-carry-the-verify-stage.md)
 - [ADR-0047: Script-Aware Token Estimate and the Context-Window Check](0047-script-aware-token-estimate-and-context-window.md)
