@@ -1,0 +1,310 @@
+{
+  "source": "https://github.com/fastapi/fastapi",
+  "tag": "0.165.0",
+  "commit": "05e6df7e906c3decba377c37548019973f40bf15",
+  "scope": "docs/en/docs/**/*.md subset; paths relative to docs/en/docs/",
+  "selection": "every document cited by golden/fastapi/v1.jsonl plus 12 distractors: non-evidence files of 3000-12000 bytes, excluding release notes and index.md, first 12 by sha256(path)",
+  "total_bytes": 318074,
+  "files": [
+    {
+      "path": "advanced/additional-status-codes.md",
+      "role": "evidence",
+      "size": 1993,
+      "sha256": "0d98e5a16f84e518f7b08e11f2dc5aa4c1f03a37286e3fe4d3b07bf1022f9d97"
+    },
+    {
+      "path": "advanced/async-tests.md",
+      "role": "distractor",
+      "size": 3849,
+      "sha256": "ed15db0cd641a8102b96b8ddaf6478cf5103efb19b244acb371b7eb9dd3d8f59"
+    },
+    {
+      "path": "advanced/behind-a-proxy.md",
+      "role": "evidence",
+      "size": 14857,
+      "sha256": "25f5a7e667a541a38604175f3367269b4f77e2bfa77d41924ea849818ff478a6"
+    },
+    {
+      "path": "advanced/custom-response.md",
+      "role": "evidence",
+      "size": 11207,
+      "sha256": "28083ea9bd282e35d0988b748944c3fdcfc2d69ac8c55ad197993a68c474335b"
+    },
+    {
+      "path": "advanced/events.md",
+      "role": "evidence",
+      "size": 7949,
+      "sha256": "bbc4e252c6f2d3b9a7b8569f328790a87000ac699947907fd965e47e15076792"
+    },
+    {
+      "path": "advanced/middleware.md",
+      "role": "evidence",
+      "size": 4182,
+      "sha256": "7f5135045004b86a50bc6d8db08b69f055c73af031b1a15f03868e4c340506ff"
+    },
+    {
+      "path": "advanced/request-body-limits.md",
+      "role": "evidence",
+      "size": 3876,
+      "sha256": "7a9a7fc4fba406d5a8897c5b0dcdafe7e030fb9b925770c8cc8fb5386c704482"
+    },
+    {
+      "path": "advanced/security/http-basic-auth.md",
+      "role": "distractor",
+      "size": 5097,
+      "sha256": "0a3bb9546f8054419968b310500879aee419aff72ca4b2c8fbf99a53e71e4264"
+    },
+    {
+      "path": "advanced/settings.md",
+      "role": "evidence",
+      "size": 11738,
+      "sha256": "979f0a7a259bc128383096b01241595760d29688841d18cbe95e7a3cf1589706"
+    },
+    {
+      "path": "advanced/stream-data.md",
+      "role": "evidence",
+      "size": 5446,
+      "sha256": "f2236244fecf992cd5a26dc58e2060c47f1f99febdfdd73e973e7b97569ded36"
+    },
+    {
+      "path": "advanced/strict-content-type.md",
+      "role": "distractor",
+      "size": 3286,
+      "sha256": "03670025402801ce72d93769da779e6dba2efb9abb17c312ca6f6c8b0f2a646e"
+    },
+    {
+      "path": "advanced/sub-applications.md",
+      "role": "evidence",
+      "size": 2938,
+      "sha256": "c9a327efb4ea3654a503a16a4fd3f2ee662fa26f4bd253bc758233610e00f3d4"
+    },
+    {
+      "path": "advanced/testing-dependencies.md",
+      "role": "evidence",
+      "size": 2404,
+      "sha256": "e47d7ded4a25aad464ad4e237d375285762846e55039b27d0c661559f44dd710"
+    },
+    {
+      "path": "advanced/websockets.md",
+      "role": "evidence",
+      "size": 5361,
+      "sha256": "1ab125c65801ab9ef029ac5a3bbbcbd36e48d59b31ceecfb2960640eebf20f1b"
+    },
+    {
+      "path": "advanced/wsgi.md",
+      "role": "evidence",
+      "size": 1472,
+      "sha256": "ae2c14def40da4b3fadd0a6a6f9598f5c16b1b6af548cad593d54c26687001bb"
+    },
+    {
+      "path": "async.md",
+      "role": "evidence",
+      "size": 23978,
+      "sha256": "5c112ab0e608d07324b13d9e8e61f670a932437a159d34e6a73779f65bfc9960"
+    },
+    {
+      "path": "benchmarks.md",
+      "role": "distractor",
+      "size": 3503,
+      "sha256": "8834332af09b28fdee2c2490a8f9422b8f6d4952d4fd0517edf7a09f213608c6"
+    },
+    {
+      "path": "deployment/docker.md",
+      "role": "evidence",
+      "size": 28940,
+      "sha256": "0337b98d51778755f59aa1b96ba319f0decc20136f3b3ff1b7547619a5c71100"
+    },
+    {
+      "path": "deployment/https.md",
+      "role": "evidence",
+      "size": 14304,
+      "sha256": "96ab47d0bdd57399bc93fcf44877c6849e7f0513377273e25f783b5bb3117ad6"
+    },
+    {
+      "path": "deployment/manually.md",
+      "role": "evidence",
+      "size": 6603,
+      "sha256": "092f1a9a7b85634c20c2fd9a709f274201d109accdf620ccda12ff7be285c410"
+    },
+    {
+      "path": "deployment/server-workers.md",
+      "role": "distractor",
+      "size": 8379,
+      "sha256": "5b4bd1b6afe1c9ef70bd210aa101ce386f6c48ee9f8c97e4066ab667545b74da"
+    },
+    {
+      "path": "deployment/versions.md",
+      "role": "distractor",
+      "size": 3510,
+      "sha256": "be142679260fcd584d5b67d82099ef853ff095b0ba9b436d464794c08ab20432"
+    },
+    {
+      "path": "environment-variables.md",
+      "role": "evidence",
+      "size": 771,
+      "sha256": "a2e41b48587953b605929203b7ab6c4cec51e6bec79c22e8b2c55aa37b356277"
+    },
+    {
+      "path": "fastapi-cli.md",
+      "role": "evidence",
+      "size": 6710,
+      "sha256": "ad3860dd30364ab774324d61580dd2b7b175e28a0a3fbd3fc1b2c5ec779ffe3f"
+    },
+    {
+      "path": "history-design-future.md",
+      "role": "evidence",
+      "size": 4086,
+      "sha256": "c557c39563c2d67ce6516d0753aa9e12b22e6208d066c698dfbf59b2c269e16a"
+    },
+    {
+      "path": "how-to/authentication-error-status-code.md",
+      "role": "evidence",
+      "size": 1181,
+      "sha256": "bc9913a8337366520584825c53b6dfe9d45bffd5209aafb6834eb8c12cf81c6a"
+    },
+    {
+      "path": "how-to/conditional-openapi.md",
+      "role": "evidence",
+      "size": 2430,
+      "sha256": "b73412e57dab947f1199b20ec196eebc7d489030bc280fe3e04d987a3b6824f8"
+    },
+    {
+      "path": "how-to/configure-swagger-ui.md",
+      "role": "evidence",
+      "size": 2873,
+      "sha256": "726198f071374e270dd513acd2a2ce2746cd648fb845fae69a5bbb28a2c58af0"
+    },
+    {
+      "path": "how-to/custom-request-and-route.md",
+      "role": "distractor",
+      "size": 4504,
+      "sha256": "f22f7309453123859584576d2c566edbfddf2ccf44285d5d987289171a057857"
+    },
+    {
+      "path": "how-to/graphql.md",
+      "role": "evidence",
+      "size": 2779,
+      "sha256": "fe103fde3a61f9badf26cadc7ee0d99f6c49d90364ef2f3d103cc1ddae981263"
+    },
+    {
+      "path": "how-to/migrate-from-pydantic-v1-to-pydantic-v2.md",
+      "role": "distractor",
+      "size": 6287,
+      "sha256": "05ce70438b3a3e28a73db9828bdb7c5f91d6b3e811f50145273ffea111cf8c43"
+    },
+    {
+      "path": "how-to/separate-openapi-schemas.md",
+      "role": "evidence",
+      "size": 4632,
+      "sha256": "51c83c504660ced85c74e0000088842cb3f212610c319d991b22c9907a7320bd"
+    },
+    {
+      "path": "reference/status.md",
+      "role": "evidence",
+      "size": 861,
+      "sha256": "9b7a73cf2afbb76cc22678027f5240c6c676b65bd0ba68a06586e1fe75d86ac3"
+    },
+    {
+      "path": "tutorial/background-tasks.md",
+      "role": "evidence",
+      "size": 4759,
+      "sha256": "2e822de65be155162bd0e3b410503e63be6f9838064fc3c971dd394335df8aa4"
+    },
+    {
+      "path": "tutorial/body-nested-models.md",
+      "role": "distractor",
+      "size": 6758,
+      "sha256": "76c0b2e28c6dd92556ee8331fc438eee442dd6df8a1d71f655491276af038455"
+    },
+    {
+      "path": "tutorial/body.md",
+      "role": "evidence",
+      "size": 6575,
+      "sha256": "c6a169cc7d6c273457811a905acab92edc2db7755445991ca694aaca57645cbc"
+    },
+    {
+      "path": "tutorial/cors.md",
+      "role": "evidence",
+      "size": 5364,
+      "sha256": "e22353c42a79d2e4f1fc4de52ea21148121dc1107cc78a8af927c20e3a51016a"
+    },
+    {
+      "path": "tutorial/frontend.md",
+      "role": "distractor",
+      "size": 6376,
+      "sha256": "868599ad227dd8621f0c87bf385be851683be6188274053d8910ea70df50b238"
+    },
+    {
+      "path": "tutorial/handling-errors.md",
+      "role": "evidence",
+      "size": 9108,
+      "sha256": "02631dd41c0067e7e09090693d99211bb76f089e267db897e87df37be6717b2f"
+    },
+    {
+      "path": "tutorial/middleware.md",
+      "role": "evidence",
+      "size": 3939,
+      "sha256": "cbeaadf4e1a352dcb8f4373f94223f834ff53409626c63094311d92ad739c151"
+    },
+    {
+      "path": "tutorial/path-params.md",
+      "role": "evidence",
+      "size": 8961,
+      "sha256": "3a7d794074c198916ffb114c2b95814cc8e988120663a3876133d82138147279"
+    },
+    {
+      "path": "tutorial/query-params.md",
+      "role": "evidence",
+      "size": 4850,
+      "sha256": "e992ad7135f43859d186dfd87b5cdeb47c97251fef7ede0d41c749be2162010e"
+    },
+    {
+      "path": "tutorial/request-files.md",
+      "role": "evidence",
+      "size": 7017,
+      "sha256": "a3796a64708a8bb58c8bf847ad3db61b7afa5065eeccb20f96a58eebc3dbf060"
+    },
+    {
+      "path": "tutorial/request-form-models.md",
+      "role": "distractor",
+      "size": 4767,
+      "sha256": "5fd864ef77bfccaa8e58204927fe158279ae75689a0d5df8cfd7b79c0603c826"
+    },
+    {
+      "path": "tutorial/response-model.md",
+      "role": "evidence",
+      "size": 15794,
+      "sha256": "20b443e3c8a83615c7ffd4b493a36e60c7fdd7d4455b5bc2a8bb272a7db4c2f3"
+    },
+    {
+      "path": "tutorial/response-status-code.md",
+      "role": "evidence",
+      "size": 3976,
+      "sha256": "9ba821b5a9ea30375dafa6d0c977ff4bcafc96b2ff08f240b9e10b709056d599"
+    },
+    {
+      "path": "tutorial/security/get-current-user.md",
+      "role": "distractor",
+      "size": 4063,
+      "sha256": "d927ba0bca8eefa9fea7e34a2de16d0d3a69cc37aa9fc6f7d84b187d48ab1b9f"
+    },
+    {
+      "path": "tutorial/security/oauth2-jwt.md",
+      "role": "evidence",
+      "size": 10726,
+      "sha256": "c7c0dfee0213c7cc4c72ef7a088425231cd10787ce651d2acf7aafaf61f69e19"
+    },
+    {
+      "path": "tutorial/static-files.md",
+      "role": "evidence",
+      "size": 1915,
+      "sha256": "f9ca5b775d78169fa527b4ae0d2fb6182bdf13337eea59ae7f6e85f149c976bd"
+    },
+    {
+      "path": "virtual-environments.md",
+      "role": "evidence",
+      "size": 1140,
+      "sha256": "c8b41132d9979b10fdb6e469f87f3c0425fec59b710336d2e4e053007ec40dcc"
+    }
+  ]
+}

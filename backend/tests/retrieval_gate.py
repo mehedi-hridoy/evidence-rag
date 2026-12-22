@@ -4,11 +4,18 @@ Runs retrieval-only evaluation runs (no LLM, fake embedder, BM25) over the fixtu
 golden of ``run_fixtures`` and compares the mean ``recall_at_budget`` and ``mrr_at_k`` (as
 ``services/metrics.py`` names them) with ``tests/baselines/retrieval_gate.json``.
 
-Switching to the frozen golden set: replace ``fixture_subject`` with a function that returns a
-``Subject`` built from ``load_golden(<repo>/golden/fastapi/v1.jsonl)`` and a ready build of the
-ingested corpus, then regenerate the baseline (docs/experiments/README.md).
+Frozen golden gate (#170): ``golden_subject`` ingests the committed FastAPI subset
+``tests/baselines/fastapi_gate_subset/`` (MANIFEST.json: pinned commit, every file with sha256;
+the documents cited by golden v1 plus 12 distractors) with the real markdown parser and the real
+structure chunker (whitespace tokenizer, no model download), and gates BM25 only on the dev split
+of ``golden/fastapi/v1.jsonl`` against ``tests/baselines/retrieval_gate_golden.json``, tolerance 0.
+Refresh after an intentional change:
+``UPDATE_RETRIEVAL_BASELINE=1 uv run pytest -q -k match_baseline
+  tests/integration/test_retrieval_gate_golden.py``
+then review and commit the JSON (docs/experiments/README.md). Never refresh to hide a regression.
 """
 
+import hashlib
 import json
 import os
 from collections.abc import Sequence
@@ -23,10 +30,12 @@ from run_fixtures import question, write_golden
 from evidencerag.adapters.embedders.cache import CachedEmbedder
 from evidencerag.adapters.embedders.fake import FakeEmbedder
 from evidencerag.adapters.golden import GoldenSet, load_golden
+from evidencerag.adapters.parsers.markdown import parse as parse_markdown
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
+from evidencerag.core.chunking.structure import StructureChunkerConfig
 from evidencerag.core.evaluation.split import Split
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import Section
@@ -34,10 +43,16 @@ from evidencerag.domain.ids import DocumentId
 from evidencerag.domain.index_build import ChunkerSpec
 from evidencerag.services import index_build as build_svc
 from evidencerag.services import metrics, run_reports, runs
+from evidencerag.services.chunkers import structure_chunker_spec
 
 CORPUS = Path(__file__).parent / "baselines" / "gate_corpus.txt"
 QUESTIONS = Path(__file__).parent / "baselines" / "gate_questions.json"
 BASELINE_PATH = Path(__file__).parent / "baselines" / "retrieval_gate.json"
+GOLDEN_BASELINE_PATH = Path(__file__).parent / "baselines" / "retrieval_gate_golden.json"
+SUBSET = Path(__file__).parent / "baselines" / "fastapi_gate_subset"
+GOLDEN_V1 = Path(__file__).parents[2] / "golden" / "fastapi" / "v1.jsonl"
+GOLDEN_V1_SHA256 = "d31713637a64b386ef32716583bce1142ceaa276e5033587b73ef6262a5bc77a"
+GOLDEN_CONFIGS: dict[str, dict[str, Any]] = {"bm25": {"retriever": "bm25", "retrieval_k": 8}}
 BUDGET = 1000  # 3 of the 6 fixture chunks fit (300 tokens each)
 THETA = 0.5
 GATED = ("recall_at_budget", "mrr_at_k")
@@ -108,6 +123,7 @@ async def fixture_subject(pool: Pool, directory: Path) -> Subject:
             filename="corpus.md",
             content_hash=content_hash(text),
             parsed=fake_parser(text.encode()),
+            language="en",
         )
     out = await build_svc.build_index(
         pool,
@@ -118,6 +134,51 @@ async def fixture_subject(pool: Pool, directory: Path) -> Subject:
         activate=True,
     )
     return Subject(fixture_golden(directory), out.build.id)
+
+
+def verify_subset() -> list[str]:
+    """Problems with the committed subset vs MANIFEST.json (empty means it is intact)."""
+    manifest = json.loads((SUBSET / "MANIFEST.json").read_text("utf-8"))
+    problems: list[str] = []
+    listed = {f["path"] for f in manifest["files"]}
+    for f in manifest["files"]:
+        path = SUBSET / f["path"]
+        if not path.is_file():
+            problems.append(f"missing: {f['path']}")
+        elif hashlib.sha256(path.read_bytes()).hexdigest() != f["sha256"]:
+            problems.append(f"modified: {f['path']}")
+    on_disk = {p.relative_to(SUBSET).as_posix() for p in SUBSET.rglob("*.md")}
+    problems += [f"unexpected: {p}" for p in sorted(on_disk - listed)]
+    return problems
+
+
+async def golden_subject(pool: Pool) -> Subject:
+    """Real golden v1 (hash-checked) over the committed corpus subset; BM25-only gate."""
+    golden = load_golden(GOLDEN_V1)
+    assert golden.sha256 == GOLDEN_V1_SHA256, "golden v1 changed; it is frozen (EVAL-4)"
+    assert not verify_subset()
+    manifest = json.loads((SUBSET / "MANIFEST.json").read_text("utf-8"))
+    async with pool.connection() as conn, conn.transaction():
+        coll = await collections_repo.insert(conn, "gate-golden")
+        for f in manifest["files"]:
+            data = (SUBSET / f["path"]).read_bytes()
+            await documents_repo.insert_or_get(
+                conn,
+                collection_id=coll.id,
+                filename=f["path"],
+                content_hash=f["sha256"],
+                parsed=parse_markdown(data),
+                language="en",
+            )
+    out = await build_svc.build_index(
+        pool,
+        collection_id=coll.id,
+        chunker=structure_chunker_spec(StructureChunkerConfig(chunk_tokens=200, overlap_tokens=40)),
+        tokenizer=FakeTokenizer(),
+        embedder=CachedEmbedder(FakeEmbedder(), PgEmbeddingCache(pool)),
+        activate=True,
+    )
+    return Subject(golden, out.build.id)
 
 
 async def measure(pool: Pool, subject: Subject, config: dict[str, Any]) -> dict[str, float]:
@@ -152,16 +213,16 @@ async def measure_all(
     return {name: await measure(pool, subject, cfg) for name, cfg in (configs or CONFIGS).items()}
 
 
-def load_baseline() -> dict[str, Any]:
-    data: dict[str, Any] = json.loads(BASELINE_PATH.read_text(encoding="utf-8"))
+def load_baseline(path: Path = BASELINE_PATH) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return data
 
 
-def write_baseline(measured: dict[str, dict[str, float]]) -> None:
+def write_baseline(measured: dict[str, dict[str, float]], path: Path = BASELINE_PATH) -> None:
     """Rewrite the baseline values; budget, theta and the existing tolerance are kept."""
     if os.environ.get("CI"):
         raise RuntimeError("refusing to rewrite the retrieval baseline in CI")
-    old = load_baseline()
+    old = load_baseline(path)
     doc = {
         "budget": BUDGET,
         "theta": THETA,
@@ -171,7 +232,7 @@ def write_baseline(measured: dict[str, dict[str, float]]) -> None:
             for k, c in sorted(measured.items())
         },
     }
-    BASELINE_PATH.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
+    path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
 
 
 def compare(baseline: dict[str, Any], measured: dict[str, dict[str, float]]) -> list[str]:
