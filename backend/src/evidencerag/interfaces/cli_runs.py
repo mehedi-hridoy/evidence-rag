@@ -39,7 +39,7 @@ from evidencerag.settings import Settings
 EXIT_2_CODES = frozenset({"cost_cap_exceeded", "run_mismatch"})
 
 
-def _with_pool[T](fn: Callable[[Pool], Awaitable[T]]) -> T:
+def with_pool[T](fn: Callable[[Pool], Awaitable[T]]) -> T:
     async def main() -> T:
         pool = create_pool(Settings().database_url)
         await pool.open()
@@ -250,7 +250,7 @@ def register(app: typer.Typer) -> None:
                 if close is not None:
                     await close()
 
-        out = _with_pool(go)
+        out = with_pool(go)
         typer.echo(
             f"run {out.run_id} {out.status}: done={out.done} failed={out.failed}"
             f" unfinished={out.unfinished}"
@@ -280,7 +280,7 @@ def register(app: typer.Typer) -> None:
     ) -> None:
         """Compute (or complete) the retrieval metrics of a run from its stored traces."""
         golden_set = _load_golden(golden)
-        out = _with_pool(
+        out = with_pool(
             lambda pool: metrics.compute_run_metrics(pool, run_id=run_id, golden=golden_set)
         )
         typer.echo(
@@ -293,7 +293,7 @@ def register(app: typer.Typer) -> None:
     ) -> None:
         """Recompute missing metric values for every run (after a metric or golden bump)."""
         sets = [_load_golden(p) for p in golden]
-        outcomes, unmatched = _with_pool(
+        outcomes, unmatched = with_pool(
             lambda pool: metrics.backfill_metrics(pool, golden_sets=sets)
         )
         for o in outcomes:
