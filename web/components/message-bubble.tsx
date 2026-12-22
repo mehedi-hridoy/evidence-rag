@@ -5,7 +5,7 @@ import { memo, useCallback, useState } from "react";
 import { AlertTriangle, ChevronLeft, ChevronRight, RefreshCw, SearchX } from "lucide-react";
 import { listGenerations } from "@/lib/api";
 import { fromApiMessage, isAbstain, type ChatMessage, type Source } from "@/lib/chat-model";
-import { detectLang } from "@/lib/lang";
+import { langAttr } from "@/lib/lang";
 import { traceHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { MarkdownText } from "@/components/markdown-text";
@@ -80,7 +80,7 @@ export const MessageBubble = memo(function MessageBubble({
   const open = useCallback((src: Source) => onOpenSource(m.id, src), [onOpenSource, m.id]);
   return (
     <div
-      lang={detectLang(view.text)}
+      lang={langAttr(view)}
       data-testid={`message-${view.role}`}
       className={cn(
         "max-w-[75%] rounded-lg px-3 py-2 text-sm",

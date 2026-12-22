@@ -143,7 +143,10 @@ export interface Comparison {
     trace_a: string | null;
     trace_b: string | null;
   }>;
+  /** Exploratory per-cell comparisons (ADR-0044); null when a run lacks strata or on golden v1. */
+  splits?: CompareSplits | null;
 }
+export type CompareSplits = Schema["CompareSplitsOut"];
 
 export interface TraceHit {
   chunk: string;

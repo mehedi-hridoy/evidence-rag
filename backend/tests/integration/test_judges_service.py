@@ -233,6 +233,21 @@ def test_call_cap_stops_and_a_rerun_resumes(migrated_db_url: str, golden: Golden
     run_async(migrated_db_url, scenario)
 
 
+def test_cap_equal_to_needed_calls_is_not_a_stop_and_cache_hits_are_free(
+    migrated_db_url: str, golden: GoldenSet
+) -> None:
+    async def scenario(pool: Pool) -> None:
+        rid, _ = await seed(pool, golden)
+        llm = CachedLLMClient(ScriptedJudge(), PgLLMCacheStore(pool), namespace="t")  # type: ignore[arg-type]
+        kw: dict[str, Any] = {"run_id": rid, "golden": golden, "llm": llm, "judge_model": JUDGE}
+        exact = await judges.judge_run(pool, max_llm_calls=4, **kw)
+        assert (exact.calls, exact.stopped) == (4, None)
+        again = await judges.judge_run(pool, max_llm_calls=1, **kw)
+        assert (again.calls, again.stopped) == (0, None)
+
+    run_async(migrated_db_url, scenario)
+
+
 def test_bad_reply_writes_nothing_and_errors_are_counted(
     migrated_db_url: str, golden: GoldenSet
 ) -> None:
