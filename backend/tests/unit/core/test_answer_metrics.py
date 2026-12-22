@@ -1,8 +1,11 @@
 """Answer metrics (#139): hand-worked values."""
 
+from dataclasses import dataclass
+
 import pytest
 
 from evidencerag.core.evaluation import answer_metrics as am
+from evidencerag.core.evaluation.strata import StratumItem
 from evidencerag.domain.answer import ABSTAIN_PHRASE, ABSTAIN_PHRASES, is_abstention
 
 
@@ -151,3 +154,76 @@ def test_direction_map_covers_only_comparable_metrics() -> None:
         assert d[lower] == "lower"
     assert d[am.CITATIONS_UNRESOLVED] == d[am.VERIFY_PARSE_ERROR] == "lower"
     assert set(d) >= am.BINARY_ANSWER_METRICS
+
+
+@dataclass(frozen=True)
+class Item:
+    question_id: str
+    answerable: bool | None
+    values: dict[str, float | None]
+    finish_reason: str | None = None
+
+
+def scored(qid: str, answerable: bool, abstained: int, total: int, supported: int) -> Item:
+    values: dict[str, float | None] = {
+        "abstained": abstained,
+        "claims_total": total,
+        "claims_supported": supported,
+        "verify_parse_error": 0,
+    }
+    return Item(qid, answerable, values)
+
+
+def labels(language: str | None, register: str | None) -> StratumItem:
+    return StratumItem(
+        query_language=language, register=register, evidence_language=None, values={}
+    )
+
+
+def test_answer_splits_cells_unlabelled_and_zero_denominators() -> None:
+    # en: q1 (3 of 4 supported), q2 unanswerable abstaining (tp): P 1/1, R 1/1, micro 3/4.
+    # bn: q3 only, answerable and abstaining with no claims: P 0/1, R undefined, micro undefined.
+    # q4 failed (not scored): counted in n_questions only. q5 has no language; q6 is scored but
+    # has no label row at all. Both are unlabelled for language, q6 also for register.
+    items = [
+        scored("q1", True, 0, 4, 3),
+        scored("q2", False, 1, 0, 0),
+        scored("q3", True, 1, 0, 0),
+        scored("q5", True, 0, 1, 1),
+        scored("q6", True, 0, 1, 1),
+    ]
+    strata = {
+        "q1": labels("en", "standard"),
+        "q2": labels("en", "standard"),
+        "q3": labels("bn", "dialect"),
+        "q4": labels("bn", "standard"),
+        "q5": labels(None, "standard"),
+    }
+    out = am.answer_splits(items, strata)
+    assert out is not None
+    assert (out["unlabelled_query_language"], out["unlabelled_register"]) == (2, 1)
+    en, bn = out["by_query_language"]
+    assert (en["language"], en["n_questions"], en["n_items"]) == ("en", 2, 2)
+    assert (en["abstention"]["precision"], en["abstention"]["recall"]) == (1.0, 1.0)
+    assert en["verdicts"]["micro"]["supported"] == 0.75
+    assert (bn["language"], bn["n_questions"], bn["n_items"]) == ("bn", 2, 1)
+    assert (bn["abstention"]["precision"], bn["abstention"]["recall"]) == (0.0, None)
+    assert bn["verdicts"]["micro"]["supported"] is None
+    assert bn["verify_parse_error"] == {"rate": 0.0, "n": 1}
+
+    standard, colloquial, dialect = out["by_register"]
+    assert (standard["n_questions"], standard["n_items"]) == (4, 3)
+    assert (colloquial["register"], colloquial["n_questions"], colloquial["n_items"]) == (
+        "colloquial",
+        0,
+        0,
+    )
+    assert colloquial["abstention"]["precision"] is None
+    assert colloquial["abstention"]["recall"] is None
+    assert colloquial["verify_parse_error"] == {"rate": None, "n": 0}
+    assert dialect["n_items"] == 1
+
+
+def test_answer_splits_is_none_without_strata() -> None:
+    assert am.answer_splits([scored("q1", True, 0, 1, 1)], {"q1": labels(None, None)}) is None
+    assert am.answer_splits([], {}) is None

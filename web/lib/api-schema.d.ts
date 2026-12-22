@@ -406,6 +406,30 @@ export interface components {
             /** Tp */
             tp: number;
         };
+        /** AnswerLanguageCellOut */
+        AnswerLanguageCellOut: {
+            abstention: components["schemas"]["AbstentionOut"];
+            /** Language */
+            language: string;
+            /** N Items */
+            n_items: number;
+            /** N Questions */
+            n_questions: number;
+            verdicts: components["schemas"]["VerdictsOut"];
+            verify_parse_error: components["schemas"]["ParseErrorOut"];
+        };
+        /** AnswerRegisterCellOut */
+        AnswerRegisterCellOut: {
+            abstention: components["schemas"]["AbstentionOut"];
+            /** N Items */
+            n_items: number;
+            /** N Questions */
+            n_questions: number;
+            /** Register */
+            register: string;
+            verdicts: components["schemas"]["VerdictsOut"];
+            verify_parse_error: components["schemas"]["ParseErrorOut"];
+        };
         /** AnswerReportOut */
         AnswerReportOut: {
             abstention: components["schemas"]["AbstentionOut"];
@@ -416,8 +440,20 @@ export interface components {
             metric_version: number;
             /** N Items */
             n_items: number;
+            splits: components["schemas"]["AnswerSplitsOut"] | null;
             verdicts: components["schemas"]["VerdictsOut"];
             verify_parse_error: components["schemas"]["ParseErrorOut"];
+        };
+        /** AnswerSplitsOut */
+        AnswerSplitsOut: {
+            /** By Query Language */
+            by_query_language: components["schemas"]["AnswerLanguageCellOut"][];
+            /** By Register */
+            by_register: components["schemas"]["AnswerRegisterCellOut"][];
+            /** Unlabelled Query Language */
+            unlabelled_query_language: number;
+            /** Unlabelled Register */
+            unlabelled_register: number;
         };
         /** Body_upload_documents_api_v1_collections__collection_id__documents_post */
         Body_upload_documents_api_v1_collections__collection_id__documents_post: {

@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { COLS, Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric } from "@/components/workbench/common";
-import { SplitsView } from "@/components/workbench/splits-view";
+import { AnswerSplitsView, SplitsView } from "@/components/workbench/splits-view";
 import { BUDGETS, THETAS, getRun, getRunItems } from "@/lib/workbench-api";
 
 export default function RunDetailPage() {
@@ -104,6 +104,7 @@ export default function RunDetailPage() {
             )}
           </section>
           <SplitsView splits={d.splits} />
+          <AnswerSplitsView splits={d.answer?.splits} />
           <section>
             <h2 className="mb-1 font-medium">Theta sensitivity</h2>
             <table className={TABLE}>

@@ -3,13 +3,13 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { IntervalBar, VerdictBadge, verdictLabel } from "./common";
 import { CompareView, SplitsSection } from "./compare-view";
-import { SplitsView } from "./splits-view";
+import { AnswerSplitsView, SplitsView } from "./splits-view";
 import { TraceDetail, orderStages } from "./trace-view";
 import comparison from "@/lib/fixtures/workbench/comparison.json";
 import splitsFixture from "@/lib/fixtures/workbench/compare-splits.json";
 import traceChat from "@/lib/fixtures/workbench/trace-chat.json";
 import traceEval from "@/lib/fixtures/workbench/trace-eval.json";
-import type { CompareSplits, Comparison, TraceView } from "@/lib/workbench-api";
+import type { AnswerSplits, CompareSplits, Comparison, TraceView } from "@/lib/workbench-api";
 
 afterEach(cleanup);
 
@@ -186,5 +186,69 @@ describe("SplitsView", () => {
   it("does not render other as other (other)", () => {
     render(<SplitsView splits={{ document_language_basis: "evidence", by_language_pair: [{ query_language: "en", document_language: "other", n_questions: 1, metrics: ALL(0.1, 1) }], by_register: [], by_query_language: [] }} />);
     expect(screen.getByRole("rowheader").textContent).toBe("English (en) / other");
+  });
+});
+
+describe("AnswerSplitsView", () => {
+  const verdicts = (claims: number, share: number | null) => ({
+    n_questions: claims ? 2 : 0,
+    claims_total: claims,
+    supported: claims / 2,
+    misattributed: 0,
+    unsupported: claims / 2,
+    uncited: 0,
+    micro: { supported: share, misattributed: claims ? 0 : null, unsupported: share, uncited: claims ? 0 : null },
+    macro_supported_share: { mean: share, n: claims ? 2 : 0 },
+  });
+  const splits: AnswerSplits = {
+    by_query_language: [
+      {
+        language: "bn",
+        n_questions: 4,
+        n_items: 3,
+        abstention: { n_unanswerable: 1, n_answerable: 2, tp: 1, fp: 0, fn: 0, precision: 1, recall: 1 },
+        verdicts: verdicts(4, 0.5),
+        verify_parse_error: { rate: 0, n: 2 },
+      },
+    ],
+    by_register: [
+      {
+        register: "dialect",
+        n_questions: 0,
+        n_items: 0,
+        abstention: { n_unanswerable: 0, n_answerable: 0, tp: 0, fp: 0, fn: 0, precision: null, recall: null },
+        verdicts: verdicts(0, null),
+        verify_parse_error: { rate: null, n: 0 },
+      },
+    ],
+    unlabelled_query_language: 2,
+    unlabelled_register: 0,
+  };
+  const cells = (title: string) =>
+    within(screen.getByTestId(`answer-split-${title}`))
+      .getAllByRole("cell")
+      .map((c) => c.textContent);
+
+  it("renders nothing for retrieval runs", () => {
+    expect(render(<AnswerSplitsView splits={undefined} />).container.innerHTML).toBe("");
+    expect(render(<AnswerSplitsView splits={null} />).container.innerHTML).toBe("");
+  });
+  it("shows n beside every value, dashes for empty cells and the unlabelled count", () => {
+    render(<AnswerSplitsView splits={splits} />);
+    expect(cells("By question language")).toEqual([
+      "4", "3", "1.000 (n=1)", "1.000 (n=1)", "0.500 (n=4)", "0.000 (n=4)",
+      "0.500 (n=4)", "0.000 (n=4)", "0.500 (n=2)", "0.000 (n=2)",
+    ]);
+    expect(cells("By register")).toEqual(["0", "0", "-", "-", "-", "-", "-", "-", "-", "-"]);
+    expect(screen.getByRole("note").textContent).toContain("2 question(s) have no label");
+  });
+  it("shows a null value as a dash with its n, never 0", () => {
+    const [cell] = splits.by_query_language;
+    render(
+      <AnswerSplitsView
+        splits={{ ...splits, by_query_language: [{ ...cell, abstention: { ...cell.abstention, recall: null, n_unanswerable: 0 } }] }}
+      />,
+    );
+    expect(cells("By question language")[3]).toBe("- (n=0)");
   });
 });

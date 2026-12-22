@@ -350,6 +350,30 @@ class CitationsOut(BaseModel):
     unresolved: int
 
 
+class _AnswerCellOut(BaseModel):
+    n_questions: int  # run items in the cell, any status
+    n_items: int  # scored (done) items
+    abstention: AbstentionOut
+    verdicts: VerdictsOut
+    verify_parse_error: ParseErrorOut
+
+
+class AnswerLanguageCellOut(_AnswerCellOut):
+    language: str
+
+
+class AnswerRegisterCellOut(_AnswerCellOut):
+    # "register" shadows a BaseModel attribute, so the field is renamed and aliased.
+    register_: str = Field(alias="register")
+
+
+class AnswerSplitsOut(BaseModel):
+    by_query_language: list[AnswerLanguageCellOut]
+    by_register: list[AnswerRegisterCellOut]
+    unlabelled_query_language: int
+    unlabelled_register: int
+
+
 class AnswerReportOut(BaseModel):
     metric_version: int
     n_items: int
@@ -358,6 +382,7 @@ class AnswerReportOut(BaseModel):
     verify_parse_error: ParseErrorOut
     length_count: int
     citations: CitationsOut
+    splits: AnswerSplitsOut | None  # None when the run has no strata
 
 
 class RunDetailOut(_RunBase):
