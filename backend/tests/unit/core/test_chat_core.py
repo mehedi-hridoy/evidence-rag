@@ -12,7 +12,13 @@ from evidencerag.core.claims import (
     strip_markers,
     verification_sentences,
 )
-from evidencerag.core.context import approx_tokens, render_prompt, window_history
+from evidencerag.core.context import (
+    ContextOverflow,
+    approx_tokens,
+    fit_history,
+    render_prompt,
+    window_history,
+)
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.events import (
     EventLog,
@@ -164,8 +170,82 @@ def test_verification_sentences_shape() -> None:
 # --- context ---
 
 
-def test_approx_tokens_is_ceil_len_over_4() -> None:
+def test_approx_tokens_ascii_is_ceil_len_over_4() -> None:
     assert [approx_tokens("x" * n) for n in (0, 1, 4, 5, 8)] == [0, 1, 1, 2, 2]
+    assert all(approx_tokens("a" * n) == -(-n // 4) for n in range(200))
+
+
+def test_approx_tokens_bengali_chars_cost_about_half_a_token() -> None:
+    assert approx_tokens("ক" * 100) == 51  # 100 * 0.51
+    assert approx_tokens("ক" * 100 + "a" * 100) == 76  # 51 + 25
+
+
+# Samples with their Qwen3.5-4B token counts, measured once (tokenizers 0.22.2,
+# add_special_tokens=False) with tokenizer.json of Qwen/Qwen3.5-4B at revision
+# 851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a; see the 2026-12-23 generator-tokens experiment doc.
+_QWEN_SAMPLES = [
+    (  # bn, 69 tokens
+        "বাংলাদেশ দক্ষিণ এশিয়ার একটি সার্বভৌম রাষ্ট্র। দেশটির রাজধানী ঢাকা এবং এর সরকারি ভাষা বাংলা। "
+        "পদ্মা, মেঘনা ও যমুনা নদী দেশের ভূগোলকে গড়ে তুলেছে।",
+        69,
+    ),
+    (  # bn, 58 tokens (Bengali digits)
+        "১৯৭১ সালের ২৬ মার্চ বাংলাদেশ স্বাধীনতার ঘোষণা দেয় এবং নয় মাসের মুক্তিযুদ্ধের পর "
+        "১৬ ডিসেম্বর বিজয় অর্জন করে।",
+        58,
+    ),
+    (  # bn, 58 tokens
+        "ঢাকা বিশ্ববিদ্যালয় ১৯২১ সালে প্রতিষ্ঠিত হয়। এটি বাংলাদেশের প্রাচীনতম পাবলিক বিশ্ববিদ্যালয় "
+        "এবং ভাষা আন্দোলনের কেন্দ্রস্থল ছিল।",
+        58,
+    ),
+    (  # mixed, 66 tokens
+        "FastAPI-তে পথ প্যারামিটার ঘোষণা করতে হলে ফাংশনের আর্গুমেন্টে টাইপ হিন্ট ব্যবহার করুন। "
+        "এতে request স্বয়ংক্রিয়ভাবে যাচাই হয় এবং ডকুমেন্টেশনও তৈরি হয়।",
+        66,
+    ),
+    (  # mixed, 53 tokens
+        "নির্ভরতা ইনজেকশন (Dependency Injection) ব্যবহার করে আপনি Depends() দিয়ে শেয়ার্ড লজিক "
+        "পুনরায় ব্যবহার করতে পারেন, যেমন ডাটাবেস সেশন বা current user।",
+        53,
+    ),
+]
+
+
+def test_approx_tokens_within_15_percent_of_qwen_counts() -> None:
+    for text, qwen in _QWEN_SAMPLES:
+        assert abs(approx_tokens(text) - qwen) / qwen <= 0.15, text
+
+
+def test_old_chars_over_4_underestimates_bangla_by_about_half() -> None:
+    text, qwen = _QWEN_SAMPLES[0]
+    assert -(-len(text) // 4) < 0.6 * qwen < approx_tokens(text)
+
+
+def test_fit_history_trims_oldest_turns_and_keeps_evidence() -> None:
+    chunks = [_chunk(1)]
+    turns = _turns("q" * 400, "a" * 400, "q" * 40, "a" * 40)
+    full = fit_history(turns, chunks, "why?", num_ctx=100_000)
+    assert full == turns
+    # system prompt + evidence + question ~ base; room for only the two short turns
+    base = sum(approx_tokens(m.content) for m in render_prompt([], chunks, "why?"))
+    fitted = fit_history(turns, chunks, "why?", num_ctx=base + 40, reserve=0)
+    assert [t.text for t in fitted] == ["q" * 40, "a" * 40]
+    assert "[c1]" in render_prompt(fitted, chunks, "why?")[-1].content
+
+
+def test_fit_history_counts_bangla_at_the_script_rate() -> None:
+    chunks = [_chunk(1)]
+    bn, en = "ক" * 400, "a" * 400  # 196 vs 100 tokens
+    base = sum(approx_tokens(m.content) for m in render_prompt([], chunks, "why?"))
+    limit = base + 150
+    assert fit_history(_turns(en), chunks, "why?", num_ctx=limit, reserve=0) != []
+    assert fit_history(_turns(bn), chunks, "why?", num_ctx=limit, reserve=0) == []
+
+
+def test_fit_history_raises_when_evidence_alone_overflows() -> None:
+    with pytest.raises(ContextOverflow):
+        fit_history(_turns("hi"), [_chunk(1)], "why?", num_ctx=10, reserve=0)
 
 
 def _turns(*texts: str) -> list[Turn]:
