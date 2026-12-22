@@ -74,5 +74,21 @@ Backups (host cron, daily 03:15, keep 14 days):
 
 Updating: `git pull && dcp up -d --build` (migrations run on api start; Caddy keeps its
 certificates in the `caddy_data` volume).
+If the update changes the `db` image, follow "Upgrading the Postgres image" below first.
 
 Logs: `dcp logs -f --tail=100 api` (also `web`, `caddy`, `db`).
+
+## Upgrading the Postgres image (18.2 to 18.7, #204)
+Same major version and same Debian release, so an existing `pgdata` volume starts on the new image without a dump and restore, and no reindex is needed. Take a backup first, outside the repo.
+
+Local development:
+
+```bash
+docker compose exec -T db pg_dump -U evidencerag -Fc evidencerag > ~/evidencerag-before-18.7.dump
+docker compose up -d --wait db    # recreates the container on the new image, keeps the volume
+docker compose exec db psql -U evidencerag -d evidencerag -c 'ALTER EXTENSION vector UPDATE'
+```
+
+Production: the same three steps with the `dcp` alias above instead of `docker compose` (same database user and name), and the dump in `/var/backups`. Do them after `git pull` and before `dcp up -d --build`.
+
+`ALTER EXTENSION` applies per database. Until it is run, vector search keeps working with the older extension version.
