@@ -408,7 +408,8 @@ async def chunk_infos(conn: Conn, chunk_ids: Sequence[UUID]) -> dict[UUID, Chunk
         return {}
     cur = await conn.execute(
         "SELECT c.id, c.document_id, d.filename, c.heading_path, c.start_char, c.end_char,"
-        " c.token_count, substr(d.text, c.start_char + 1, LEAST(c.end_char - c.start_char, 300))"
+        " c.token_count,"
+        " substr(d.text || '', c.start_char + 1, LEAST(c.end_char - c.start_char, 300))"
         " FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ANY(%s)",
         (list(chunk_ids),),
     )

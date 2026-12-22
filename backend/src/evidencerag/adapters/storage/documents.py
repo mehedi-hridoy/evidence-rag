@@ -137,8 +137,11 @@ async def get_passage(
         raise ValueError("passage range is outside the document")
     lo = max(start - context_chars, 0)
     cur = await conn.execute(
-        "SELECT filename, char_length(text), substr(text, %s + 1, %s),"
-        " substr(text, %s + 1, %s), substr(text, %s + 1, %s) FROM documents WHERE id = %s",
+        # ``text || ''`` detoasts the whole value first: PostgreSQL 18.2 fails on substr of a
+        # compressed multibyte column (tests/integration/test_multibyte_slices.py).
+        "SELECT filename, char_length(text), substr(text || '', %s + 1, %s),"
+        " substr(text || '', %s + 1, %s), substr(text || '', %s + 1, %s)"
+        " FROM documents WHERE id = %s",
         (
             lo,
             start - lo,
