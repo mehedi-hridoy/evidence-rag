@@ -3,7 +3,7 @@ import { expect, test, ask, seedIndexedCollection } from "./helpers";
 test("create collection, upload, index, ask, cite, reload", async ({ page, consoleErrors }) => {
   const name = `e2e-chat-${Date.now()}`;
   await seedIndexedCollection(page, name);
-  await page.getByRole("link", { name: "Start a chat" }).click();
+  await page.getByRole("link", { name: "Ask", exact: true }).click();
 
   await ask(page, "How many vacation days do Aurora employees get?");
   await expect(page.getByTestId("message-user")).toContainText("vacation days");
