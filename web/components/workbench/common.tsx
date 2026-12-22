@@ -63,7 +63,8 @@ export const TD = "border-b border-neutral-200 px-2 py-1.5 align-top dark:border
 
 export const fmt = (v: number | null | undefined, digits = 3) =>
   v == null ? "-" : v.toFixed(digits);
-export const fmtMetric = (m: Metric | undefined) =>
+export const COLS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
+export const fmtMetric = (m: Pick<Metric, "mean" | "n"> | undefined) =>
   m ? (m.mean == null ? `- (n=${m.n})` : `${m.mean.toFixed(3)} (n=${m.n})`) : "-";
 const DATE = new Intl.DateTimeFormat("en-CA", {
   dateStyle: "short",

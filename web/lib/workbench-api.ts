@@ -8,7 +8,7 @@ const V1 = `${API_BASE}/api/v1`;
 
 export { ApiError };
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestWithStatus<T>(path: string, init?: RequestInit): Promise<{ data: T; status: number }> {
   let res: Response;
   try {
     res = await fetch(`${V1}${path}`, withAuth(init));
@@ -25,7 +25,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw envelopeError(res.status, body);
   }
-  return (await res.json()) as T;
+  return { data: (await res.json()) as T, status: res.status };
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await requestWithStatus<T>(path, init)).data;
 }
 
 const enc = encodeURIComponent;
@@ -84,7 +88,12 @@ export interface RunDetail extends RunBase {
   metric_version: number;
   by_type: Array<{ type: string; n_questions: number; metrics: Metric[] }>;
   sensitivity: Array<{ theta: number; recall_at_budget: Metric; hit_at_budget: Metric }>;
+  /** null for runs without language/register tags (#152). */
+  splits: RunSplits | null;
 }
+/** Generated from the API schema (#152). Empty cells: n_questions 0, mean null, n 0. */
+export type RunSplits = Schema["RunSplitsOut"];
+export type SplitCell = { n_questions: number; metrics: Array<Pick<Metric, "name" | "mean" | "n">> };
 export interface RunItem {
   question_id: string;
   question_type: string;
@@ -197,7 +206,11 @@ export const getRunItems = (id: string, p: SelectorParams = {}, cursor?: string 
 export const getComparison = (a: string, b: string, p: SelectorParams & { metric?: string } = {}) =>
   request<Comparison>(`/comparisons${qs({ a, b, ...p })}`);
 export const getTrace = (id: string) => request<TraceView>(`/traces/${enc(id)}`);
-export const promoteTrace = (id: string) => request<GoldenDraft>(`/traces/${enc(id)}/promote`, post());
+/** 201 = draft created now; 200 = the trace was already promoted (idempotent). */
+export const promoteTrace = async (id: string): Promise<{ draft: GoldenDraft; created: boolean }> => {
+  const { data, status } = await requestWithStatus<GoldenDraft>(`/traces/${enc(id)}/promote`, post());
+  return { draft: data, created: status === 201 };
+};
 export const listPipelineConfigs = () => request<{ items: PipelineConfig[] }>("/pipeline-configs");
 export const createPipelineConfig = (name: string, body: Record<string, unknown>) =>
   request<PipelineConfig>("/pipeline-configs", post({ name, body }));
