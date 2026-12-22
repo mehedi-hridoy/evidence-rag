@@ -80,4 +80,7 @@ cd backend && UPDATE_RETRIEVAL_BASELINE=1 uv run pytest -q -k match_baseline tes
 ```
 
 Same rules as above: review the diff and link the run comparison in the PR. Changing the subset means
-regenerating `MANIFEST.json` and the baseline together; the golden itself is frozen (new version = new gate).
+regenerating `MANIFEST.json` and the baseline together (`python backend/scripts/gate_subset.py <fastapi checkout at the
+pinned commit>` rewrites the files and the manifest; `LICENSE` is the upstream MIT notice and stays); the golden itself
+is frozen (new version = new gate). Subset metrics (50 files, distractors capped at 12) are not comparable to
+full-corpus run reports.

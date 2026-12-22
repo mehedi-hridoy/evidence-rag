@@ -2,6 +2,7 @@
   "source": "https://github.com/fastapi/fastapi",
   "tag": "0.165.0",
   "commit": "05e6df7e906c3decba377c37548019973f40bf15",
+  "license": "MIT, see LICENSE",
   "scope": "docs/en/docs/**/*.md subset; paths relative to docs/en/docs/",
   "selection": "every document cited by golden/fastapi/v1.jsonl plus 12 distractors: non-evidence files of 3000-12000 bytes, excluding release notes and index.md, first 12 by sha256(path)",
   "total_bytes": 318074,
