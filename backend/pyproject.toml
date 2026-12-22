@@ -13,6 +13,7 @@ dependencies = [
     "httpx>=0.28.1",
     "numpy>=2.5.5",
     "pdfplumber>=0.11.11",
+    "regex>=2026.12.10",
     "psycopg[binary,pool]>=3.3.6",
     "pydantic-settings>=2.16.2",
     "python-multipart>=0.0.34",
@@ -81,7 +82,7 @@ layers = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["sentence_transformers", "torch", "transformers", "huggingface_hub"]
+module = ["sentence_transformers", "torch", "transformers", "huggingface_hub", "regex"]
 ignore_missing_imports = true
 
 # CPU-only torch: keeps CUDA/nvidia/triton wheels out of uv.lock (ADR-0026 is CPU-only).

@@ -23,12 +23,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from evidencerag.core.chunking.fixed import TokenSpan
+from evidencerag.core.chunking.graphemes import GraphemeSnapper
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import HeadingPath, Section
 from evidencerag.domain.ids import DocumentId
 
 # Bump when chunk_structure output can change for the same input (ADR-0027, config_hash).
-VERSION = "structure-1"
+VERSION = "structure-2"  # structure-2: edges snapped to grapheme clusters (#186)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -87,10 +88,11 @@ def chunk_structure(
             first_tok[idx] = i
         counts[idx] += 1
 
+    snapper = GraphemeSnapper(text)
     chunks: list[Chunk] = []
 
     def emit(path: HeadingPath, a: int, b: int) -> None:
-        start, end = tokens[a][0], tokens[b - 1][1]
+        start, end = snapper.snap(tokens[a][0], tokens[b - 1][1])
         chunks.append(
             Chunk(
                 document_id=document_id,
