@@ -1,0 +1,11 @@
+# Vector + BM25 fused with RRF (RET-3), same final k and budget as the baseline.
+name: hybrid-rrf
+retriever: hybrid
+retrieval_k: 20
+budget_tokens: 2000
+vector_k: 50
+bm25_k: 50
+rrf_k: 60
+bm25_k1: 1.2
+bm25_b: 0.75
+bm25_stopwords: none

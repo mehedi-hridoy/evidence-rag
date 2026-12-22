@@ -1,0 +1,8 @@
+# Lexical only (RET-2): BM25 with the pipeline defaults, same k and budget as the baseline.
+name: bm25
+retriever: bm25
+retrieval_k: 20
+budget_tokens: 2000
+bm25_k1: 1.2
+bm25_b: 0.75
+bm25_stopwords: none
