@@ -1,9 +1,5 @@
 import type { AnswerReport } from "@/lib/workbench-api";
-import { TABLE, TD, TH, fmtMetric } from "./common";
-
-const LABELS = ["supported", "misattributed", "unsupported", "uncited"] as const;
-
-const rate = (mean: number | null | undefined, n: number) => fmtMetric({ mean: mean ?? null, n });
+import { CLAIM_VERDICTS, TABLE, TD, TH, rate } from "./common";
 
 function Table({ caption, head, rows }: { caption: string; head: string[]; rows: Array<Array<string | number>> }) {
   return (
@@ -60,7 +56,7 @@ export function AnswerBlockView({ answer }: { answer: AnswerReport | null | unde
       <Table
         caption="Claim verdicts"
         head={["Verdict", "Claims", "Micro share"]}
-        rows={LABELS.map((l) => [l, v[l], rate(v.micro[l], v.claims_total)])}
+        rows={CLAIM_VERDICTS.map((l) => [l, v[l], rate(v.micro[l], v.claims_total)])}
       />
       <Table
         caption="Other"

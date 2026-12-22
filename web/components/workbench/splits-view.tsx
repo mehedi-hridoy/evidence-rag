@@ -1,6 +1,6 @@
 import type { AnswerSplits, RunSplits, SplitCell } from "@/lib/workbench-api";
 import { detectLang } from "@/lib/lang";
-import { COLS, TABLE, TD, TH, fmtMetric } from "./common";
+import { CLAIM_VERDICTS, COLS, TABLE, TD, TH, fmtMetric, rate } from "./common";
 
 const LANG_NAMES: Record<string, string> = { en: "English", bn: "বাংলা", other: "other" };
 
@@ -105,13 +105,11 @@ export function SplitsView({ splits }: { splits: RunSplits | null | undefined })
 
 type AnswerCell = Omit<AnswerSplits["by_register"][number], "register">;
 
-const rate = (mean: number | null | undefined, n: number) => fmtMetric({ mean: mean ?? null, n });
-
 /** Column header and server value with its own denominator. */
 const ANSWER_COLS: Array<[string, (c: AnswerCell) => string]> = [
   ["Abstention precision", (c) => rate(c.abstention.precision, c.abstention.n_abstained)],
   ["Abstention recall", (c) => rate(c.abstention.recall, c.abstention.n_unanswerable)],
-  ...["supported", "misattributed", "unsupported", "uncited"].map(
+  ...CLAIM_VERDICTS.map(
     (label): [string, (c: AnswerCell) => string] => [
       `Claims ${label}`,
       (c) => rate(c.verdicts.micro[label], c.verdicts.claims_total),

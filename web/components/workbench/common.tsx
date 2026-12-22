@@ -158,3 +158,9 @@ export function IntervalBar({
     </figure>
   );
 }
+
+/** Claim verdict labels in display order. */
+export const CLAIM_VERDICTS = ["supported", "misattributed", "unsupported", "uncited"] as const;
+
+/** A server-computed rate with its own denominator. */
+export const rate = (mean: number | null | undefined, n: number) => fmtMetric({ mean: mean ?? null, n });
