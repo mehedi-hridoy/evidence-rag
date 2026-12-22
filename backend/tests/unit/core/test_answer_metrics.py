@@ -32,6 +32,7 @@ def test_abstention_pr_on_answerable_and_unanswerable_fixture() -> None:
     pr = am.abstention_pr(rows)
     assert (pr.tp, pr.fp, pr.fn) == (2, 1, 2)
     assert (pr.n_unanswerable, pr.n_answerable, pr.n) == (4, 3, 7)
+    assert pr.n_abstained == 3  # tp 2 + fp 1
     assert pr.precision == pytest.approx(2 / 3)
     assert pr.recall == pytest.approx(0.5)
 
@@ -209,6 +210,7 @@ def test_answer_splits_cells_unlabelled_and_zero_denominators() -> None:
     assert (bn["language"], bn["n_questions"], bn["n_items"]) == ("bn", 2, 1)
     assert (bn["abstention"]["precision"], bn["abstention"]["recall"]) == (0.0, None)
     assert bn["verdicts"]["micro"]["supported"] is None
+    assert (en["abstention"]["n_abstained"], bn["abstention"]["n_abstained"]) == (1, 1)
     assert bn["verify_parse_error"] == {"rate": 0.0, "n": 1}
 
     standard, colloquial, dialect = out["by_register"]

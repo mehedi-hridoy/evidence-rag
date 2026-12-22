@@ -109,7 +109,7 @@ const rate = (mean: number | null | undefined, n: number) => fmtMetric({ mean: m
 
 /** Column header and server value with its own denominator. */
 const ANSWER_COLS: Array<[string, (c: AnswerCell) => string]> = [
-  ["Abstention precision", (c) => rate(c.abstention.precision, c.abstention.tp + c.abstention.fp)],
+  ["Abstention precision", (c) => rate(c.abstention.precision, c.abstention.n_abstained)],
   ["Abstention recall", (c) => rate(c.abstention.recall, c.abstention.n_unanswerable)],
   ...["supported", "misattributed", "unsupported", "uncited"].map(
     (label): [string, (c: AnswerCell) => string] => [
@@ -142,7 +142,7 @@ function AnswerTable<T extends AnswerCell>({
         <caption className="mb-1 text-left text-sm text-neutral-500">{title}</caption>
         <thead>
           <tr>
-            {[head, "Questions", "Scored", ...ANSWER_COLS.map(([h]) => h)].map((h) => (
+            {[head, "Questions", "Done", ...ANSWER_COLS.map(([h]) => h)].map((h) => (
               <th key={h} scope="col" className={TH}>
                 {h}
               </th>

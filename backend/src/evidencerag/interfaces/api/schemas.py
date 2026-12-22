@@ -320,6 +320,7 @@ class AbstentionOut(BaseModel):
     tp: int
     fp: int
     fn: int
+    n_abstained: int  # tp + fp
     precision: float | None
     recall: float | None
 
@@ -352,7 +353,7 @@ class CitationsOut(BaseModel):
 
 class _AnswerCellOut(BaseModel):
     n_questions: int  # run items in the cell, any status
-    n_items: int  # scored (done) items
+    n_items: int  # done items
     abstention: AbstentionOut
     verdicts: VerdictsOut
     verify_parse_error: ParseErrorOut

@@ -393,6 +393,7 @@ def test_summarise_edge_cases() -> None:
         "tp": 1,
         "fp": 0,
         "fn": 1,
+        "n_abstained": 1,
         "precision": 1.0,
         "recall": 0.5,
     }

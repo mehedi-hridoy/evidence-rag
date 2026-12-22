@@ -52,6 +52,7 @@ class AbstentionPR:
     tp: int
     fp: int
     fn: int
+    n_abstained: int  # tp + fp, the denominator of ``precision``
     n_unanswerable: int
     n_answerable: int
     precision: float | None
@@ -95,6 +96,7 @@ def abstention_pr(rows: Sequence[tuple[bool, bool]]) -> AbstentionPR:
         tp=tp,
         fp=fp,
         fn=fn,
+        n_abstained=tp + fp,
         n_unanswerable=n_un,
         n_answerable=len(rows) - n_un,
         precision=tp / (tp + fp) if tp + fp else None,
@@ -186,6 +188,7 @@ def summarise(items: Sequence[AnswerItemLike]) -> dict[str, Any]:
             "tp": pr.tp,
             "fp": pr.fp,
             "fn": pr.fn,
+            "n_abstained": pr.n_abstained,
             "precision": pr.precision,
             "recall": pr.recall,
         },
@@ -204,9 +207,9 @@ def answer_splits(
 ) -> dict[str, Any] | None:
     """``summarise`` per query language and per register (ADR-0040 §11, #188). Pure.
 
-    ``strata`` holds the labels of every run item by question id; ``items`` are the scored
-    (done) ones. None when no item carries a label. A cell's ``n_questions`` counts run items
-    of any status and ``n_items`` the scored ones. The full grid is returned, empty cells
+    ``strata`` holds the labels of every run item by question id; ``items`` are the done
+    ones. None when no item carries a label. A cell's ``n_questions`` counts run items
+    of any status and ``n_items`` the done ones. The full grid is returned, empty cells
     included, then labels outside it. ``unlabelled_*`` counts the questions (from either
     input) that have no label for that split and so are in none of its cells.
     """

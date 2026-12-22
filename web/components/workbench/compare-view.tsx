@@ -141,7 +141,7 @@ export function CompareView({ data }: { data: Comparison }) {
         </div>
         <div>
           <h2 className="text-sm font-medium">
-            {data.higher_is_better === false ? "Improvement (B vs A)" : "Delta (B - A)"}
+            {diffLabel(data.higher_is_better !== false)}
           </h2>
           <p className="text-lg">{fmt(data.mean_diff)}</p>
         </div>
@@ -189,7 +189,7 @@ export function CompareView({ data }: { data: Comparison }) {
                 "Type",
                 "A",
                 "B",
-                data.higher_is_better === false ? "Improvement (B vs A)" : "Diff (B - A)",
+                diffLabel(data.higher_is_better !== false),
                 "Hit A",
                 "Hit B",
                 "Traces",

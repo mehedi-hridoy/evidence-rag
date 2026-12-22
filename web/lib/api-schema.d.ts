@@ -395,6 +395,8 @@ export interface components {
             fn: number;
             /** Fp */
             fp: number;
+            /** N Abstained */
+            n_abstained: number;
             /** N Answerable */
             n_answerable: number;
             /** N Unanswerable */
