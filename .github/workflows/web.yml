@@ -87,7 +87,9 @@ jobs:
       - name: Start API and web
         run: |
           (cd backend && uv run evidencerag migrate)
-          (cd backend && nohup uv run uvicorn evidencerag.interfaces.api.app:create_app --factory --port 8000 > ../api.log 2>&1 &)
+          # Not `uv run`: it holds the uv cache lock, and setup-uv's post step then times out
+          # pruning the cache whenever uv.lock changed.
+          (cd backend && nohup .venv/bin/uvicorn evidencerag.interfaces.api.app:create_app --factory --port 8000 > ../api.log 2>&1 &)
           (cd web && nohup npm run start -- --hostname 127.0.0.1 --port 3000 > ../web.log 2>&1 &)
           for i in $(seq 1 60); do
             curl -fsS http://127.0.0.1:8000/api/v1/runs >/dev/null 2>&1 \

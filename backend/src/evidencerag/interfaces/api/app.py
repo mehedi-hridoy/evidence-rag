@@ -109,6 +109,7 @@ def create_app(
                 query_embedder=embedder,
                 llm=chat_llm,
                 llm_provider=settings.llm_provider,
+                num_ctx=settings.llm_num_ctx,
                 rewrite_timeout_s=settings.rewrite_timeout_s,
                 lexical=LexicalIndexCache(),
                 reranker=reranker,
