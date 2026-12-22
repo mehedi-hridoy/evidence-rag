@@ -35,6 +35,10 @@ FAILURE_MESSAGES: dict[str, tuple[str, bool]] = {
     "llm_provider_error": ("The model provider failed.", True),
     "llm_bad_request": ("The model rejected the request.", False),
     "llm_error": ("The model failed.", False),
+    "context_overflow": (
+        "The question and its sources do not fit the model's context budget.",
+        False,
+    ),
     "interrupted": ("The server restarted or shut down during this answer.", True),
     "internal_error": ("Internal error while generating the answer.", False),
 }

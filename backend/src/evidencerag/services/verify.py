@@ -20,11 +20,13 @@ logger = logging.getLogger(__name__)
 @dataclass(frozen=True, slots=True, kw_only=True)
 class VerifyResult:
     """``verdicts`` is None exactly when ``error`` is set (for example ``parse_error``); the
-    ``call`` is still returned then, so the spend is recorded."""
+    ``call`` is still returned then, so the spend is recorded. ``identity`` belongs to the
+    verifier that routing chose."""
 
     stage: VerifyStage
     verdicts: tuple[Verdict, ...] | None
     call: LlmCallRecord | None
+    identity: Mapping[str, object]
     error: str | None = None
 
 
@@ -92,12 +94,13 @@ async def verify_answer(
     try:
         claims = [] if not chunks or not text else build_claims(text, chunks)
         if not claims:
-            return VerifyResult(stage=stage(0), verdicts=(), call=None)
+            return VerifyResult(stage=stage(0), verdicts=(), call=None, identity=identity)
         if unsupported:
             return VerifyResult(
                 stage=stage(len(claims), UNSUPPORTED_LANGUAGE),
                 verdicts=None,
                 call=None,
+                identity=identity,
                 error=UNSUPPORTED_LANGUAGE,
             )
         async with asyncio.timeout(timeout_s):
@@ -117,6 +120,7 @@ async def verify_answer(
         stage=stage(len(claims), outcome.error),
         verdicts=outcome.verdicts,
         call=outcome.call,
+        identity=identity,
         error=outcome.error,
     )
 

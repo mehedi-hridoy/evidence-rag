@@ -4,9 +4,10 @@ Repeat ``i`` runs under ``<provider namespace>|variance:<tag>:<i>``, so repeats 
 samples and re-executing the same tag replays every call from the cache. The call budget is
 shared: one ``CallBudget`` runs through every repeat, and the whole job is checked against the
 cap before repeat 0 (worst case ``repeats x sample x calls-per-item``). The loop stops at the
-first repeat that does not complete. Re-running the same tag is the resume path: it creates
-new runs and the calls replay from the cache. Written by an agent under the
-2026-12-12 core-logic waiver (run executor orchestration).
+first repeat that does not complete; that repeat is reported in ``incomplete_run_id`` and left out
+of the summary, since its means cover only some of the sample. Re-running the same tag is the
+resume path: it creates new runs and the calls replay from the cache. Written by an agent under
+the 2026-12-12 core-logic waiver (run executor orchestration).
 """
 
 from collections.abc import Callable
@@ -41,14 +42,16 @@ class VarianceOutcome:
     statuses: tuple[str, ...]
     fresh_calls: tuple[int, ...]  # uncached LLM calls per repeat
     question_ids: tuple[str, ...]
-    summary: dict[str, VarianceStat]
+    summary: dict[str, VarianceStat]  # completed repeats only
+    incomplete_run_id: UUID | None = None
 
 
 async def _run_means(pool: Pool, run_id: UUID) -> dict[str, float]:
     """Mean of every metric over the run's done items (``metric`` or ``metric:<params>``)."""
     async with pool.connection() as conn:
         cur = await conn.execute(
-            "SELECT mv.metric, mv.params_hash, avg(mv.value) FROM run_items ri"
+            # ORDER BY: float sums depend on row order, and equal repeats must give sd == 0.
+            "SELECT mv.metric, mv.params_hash, avg(mv.value ORDER BY mv.value) FROM run_items ri"
             " JOIN metric_values mv ON mv.trace_id = ri.trace_id"
             " WHERE ri.run_id = %s AND ri.status = 'done' AND mv.value IS NOT NULL"
             " GROUP BY 1, 2",
@@ -97,6 +100,7 @@ async def run_variance(
     statuses: list[str] = []
     fresh: list[int] = []
     per_repeat: list[dict[str, float]] = []
+    incomplete: UUID | None = None
     for i in range(repeats):
         used_before = budget.used
         deps, verifier = setup(repeat_namespace_suffix(tag, i))
@@ -111,6 +115,7 @@ async def run_variance(
             environment={"variance": {"tag": tag, "repeat": i, "seed": seed, "sample": sample}},
             mode="answer",
             verifier=verifier,
+            multilingual_verifier=deps.multilingual_verifier,
             llm=deps.llm,
             max_llm_calls=max_llm_calls,
             question_ids=chosen,
@@ -136,13 +141,15 @@ async def run_variance(
         statuses.append(out.status)
         fresh.append(n_fresh)
         await metrics.compute_run_metrics(pool, run_id=run_id, golden=golden)
-        per_repeat.append(await _run_means(pool, run_id))
         if out.status != "completed":
+            incomplete = run_id
             break
+        per_repeat.append(await _run_means(pool, run_id))
     return VarianceOutcome(
         run_ids=tuple(run_ids),
         statuses=tuple(statuses),
         fresh_calls=tuple(fresh),
         question_ids=tuple(chosen),
         summary=variance_summary(per_repeat),
+        incomplete_run_id=incomplete,
     )
