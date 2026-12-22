@@ -45,6 +45,7 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.3",
     "types-pyyaml>=6.0.12.20261206",
+    "types-regex>=2026.12.19.20261222",
 ]
 
 [tool.ruff]
@@ -82,7 +83,7 @@ layers = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["sentence_transformers", "torch", "transformers", "huggingface_hub", "regex"]
+module = ["sentence_transformers", "torch", "transformers", "huggingface_hub"]
 ignore_missing_imports = true
 
 # CPU-only torch: keeps CUDA/nvidia/triton wheels out of uv.lock (ADR-0026 is CPU-only).

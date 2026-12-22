@@ -21,6 +21,9 @@ Contract of ``chunk_fixed``:
   tested) rather than being undefined behaviour.
 * Both edges are snapped forward to extended grapheme-cluster boundaries (UAX #29, #186);
   the heading path uses the snapped start.
+* A window whose snapped span equals the previous chunk's span (a whole window inside one
+  grapheme cluster, only with tiny ``chunk_tokens``) is skipped, so there are no duplicate
+  chunks and ``ord`` stays contiguous.
 * Fixed windows may start or end mid-word, by design (the tokenizer decides the units).
 """
 
@@ -34,6 +37,7 @@ from evidencerag.domain.document import Section
 from evidencerag.domain.ids import DocumentId
 
 # Bump when chunk_fixed output can change for the same input (ADR-0027, config_hash).
+# Also bump if tests/unit/core/test_graphemes.py fails after a `regex` upgrade (Unicode tables).
 VERSION = "fixed-2"  # fixed-2: edges snapped to grapheme clusters (#186)
 
 TokenSpan = tuple[int, int]  # (start, end) character offsets into the document text
@@ -84,6 +88,11 @@ def chunk_fixed(
         e = min(s + config.chunk_tokens, n)
         start, end = snapper.snap(tokens[s][0], tokens[e - 1][1])
         idx = max(bisect_right(section_starts, start) - 1, 0)
+        if chunks and (chunks[-1].start, chunks[-1].end) == (start, end):
+            if e >= n:
+                break
+            s += config.stride
+            continue
         chunks.append(
             Chunk(
                 document_id=document_id,

@@ -465,6 +465,7 @@ dev = [
     { name = "pytest" },
     { name = "ruff" },
     { name = "types-pyyaml" },
+    { name = "types-regex" },
 ]
 
 [package.metadata]
@@ -497,6 +498,7 @@ dev = [
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.3" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261206" },
+    { name = "types-regex", specifier = ">=2026.12.19.20261222" },
 ]
 
 [[package]]
@@ -2417,6 +2419,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/31/dd/e2571f7849bb0c7f9ce9f0808cce71474d88a270d9144096acb060102c11/types_pyyaml-6.0.12.20261206.tar.gz", hash = "sha256:1acf26554738b7149f32e6ee4337cbee0ac2223d385f8369fdfb0c2c6b70a44e", size = 19114, upload-time = "2026-12-06T09:35:27.316Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/fe/99/a59d343930592abb2e520c22d5c4538e71f62772cfe0f94b8d9061ffed9d/types_pyyaml-6.0.12.20261206-py3-none-any.whl", hash = "sha256:ff9edf01ca2e513a10bfee745e6be045dc4e835491ecb4b2c55b583bfc6675a6", size = 21375, upload-time = "2026-12-06T09:35:26.401Z" },
+]
+
+[[package]]
+name = "types-regex"
+version = "2026.12.19.20261222"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/5f/aa/8ca493500e5f6cb2af99c5f79ab100d552bc90a7552b5e60f64a6d5fe9f5/types_regex-2026.12.19.20261222.tar.gz", hash = "sha256:e28052f1ecaece24e6d95d75fe59f03db0fb03847e4817337901dce87acdab25", size = 14986, upload-time = "2026-12-22T08:06:59.136Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/63/98/d224cec6b654e4204f4c14992832df3f5dc865ceab6a985326c73993172e/types_regex-2026.12.19.20261222-py3-none-any.whl", hash = "sha256:999fa4270132d42af7df636a12ab91bb6995a4c2615221ea384977c81d7c9c79", size = 11279, upload-time = "2026-12-22T08:06:58.162Z" },
 ]
 
 [[package]]
