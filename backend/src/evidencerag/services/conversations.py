@@ -45,7 +45,7 @@ from evidencerag.domain.conversation import (
 from evidencerag.domain.index_build import IndexBuild
 from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import ContextChunk
-from evidencerag.domain.trace import GenerateStage
+from evidencerag.domain.trace import GenerateStage, VerifyStage
 from evidencerag.domain.verification import LlmCallRecord, Verdict
 from evidencerag.services.config import ChatSetup, load_chat_config
 from evidencerag.services.engine import (
@@ -76,7 +76,12 @@ from evidencerag.services.generations import (
     failure_info,
     generation_slot,
 )
-from evidencerag.services.verify import VerifyResult, to_llm_call, verify_answer
+from evidencerag.services.verify import (
+    UNSUPPORTED_LANGUAGE,
+    VerifyResult,
+    to_llm_call,
+    verify_answer,
+)
 from evidencerag.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -601,7 +606,7 @@ def _emit_terminal(live: LiveGeneration, final: "_Final", progress: _Progress) -
             VerificationCompleted(
                 sentences=verification_sentences(text, final.citations, final.verdicts),
                 verifier=final.verifier or "none",
-                error="verifier_unavailable" if final.verifier_error else None,
+                error=final.error,
             )
         )
     elif final.outcome.status is GenerationStatus.CANCELLED:
@@ -626,6 +631,7 @@ class _Final:
     verdicts: tuple[dict[str, Any], ...] | None = None
     verifier: str | None = None
     verifier_error: bool = False
+    error: str | None = None  # verification.completed error code, set when verdicts are None
 
 
 async def _verify(
@@ -723,7 +729,9 @@ async def _terminal_transaction(
             )
     verdicts: tuple[Verdict, ...] | None = None
     verify_call: LlmCallRecord | None = None
-    verifier_error = False
+    verifier_name = None if deps.verifier is None else deps.verifier.name
+    verify_stage: VerifyStage | None = None
+    verify_error: str | None = None
     if (
         answered is not None
         and prepared is not None
@@ -734,7 +742,12 @@ async def _terminal_transaction(
         verified = await _verify(deps, text, prepared, generation_id)
         if verified is not None:
             verdicts, verify_call = verified.verdicts, verified.call
-        verifier_error = verdicts is None
+            verify_stage = verified.stage
+            verifier_name = verified.stage.verifier
+            if verified.error == UNSUPPORTED_LANGUAGE:
+                verify_error = UNSUPPORTED_LANGUAGE
+        if verdicts is None and verify_error is None:
+            verify_error = "verifier_unavailable"
     trace = build_trace(
         origin="chat",
         build=build,
@@ -742,6 +755,7 @@ async def _terminal_transaction(
         question=question,
         prepared=prepared,
         generate=generate,
+        verify=verify_stage,
     )
     citations: tuple[Citation, ...] = ()
     if text and prepared is not None:
@@ -809,8 +823,9 @@ async def _terminal_transaction(
         text=text,
         citations=citations,
         verdicts=None if verdicts is None else tuple(verdict_json(v) for v in verdicts),
-        verifier=None if deps.verifier is None else deps.verifier.name,
-        verifier_error=verifier_error,
+        verifier=verifier_name,
+        verifier_error=verify_error is not None,
+        error=verify_error,
     )
 
 

@@ -53,9 +53,9 @@ async def verify_answer(
 
     Language routing (#145, ADR-0040): ``text_language`` runs on the answer and on every context
     chunk that has letters (letterless chunks, such as number tables, are ignored). Everything
-    English goes to ``verifier``. Any Bangla goes to ``multilingual``, so the English NLI never
-    sees it. Without ``multilingual``, an English-only ``verifier`` (kind ``nli``) returns
-    ``error="unsupported_language"``, as does any non-English, non-Bangla (``other``) text; the
+    English goes to ``verifier``. Rule: any non-English text (``bn`` or ``other``) goes to
+    ``multilingual`` when one is given, so the English NLI never sees it. Without ``multilingual``,
+    an English-only ``verifier`` (kind ``nli``) returns ``error="unsupported_language"``; the
     language-agnostic kinds (llm, fake) are used as they are. The trace records ``language`` and
     ``context_languages`` (distinct, sorted).
     """
@@ -68,13 +68,11 @@ async def verify_answer(
         langs.add(answer_lang)
     chosen = verifier
     unsupported = False
-    if "bn" in langs:
+    if langs - {"en"}:
         if multilingual is not None:
             chosen = multilingual
         else:
             unsupported = verifier.identity.get("verifier") == "nli"
-    elif "other" in langs:
-        unsupported = True
     identity = chosen.identity
     model = identity.get("model")
     revision = identity.get("revision")

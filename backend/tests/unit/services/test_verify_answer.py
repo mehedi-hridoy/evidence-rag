@@ -220,8 +220,13 @@ def test_bangla_without_multilingual_is_unsupported_for_nli() -> None:
     assert r.error == "unsupported_language" and r.verdicts is None and r.stage.claims == 1
 
 
-def test_other_script_is_unsupported() -> None:
-    r, en, _ = _route("Кошки спят [c1].", CHUNKS)
+def test_other_script_routes_to_multilingual_when_present() -> None:
+    r, en, bn = _route("Кошки спят [c1].", CHUNKS)
+    assert (en.calls, bn.calls) == (0, 1) and r.error is None
+
+
+def test_other_script_without_multilingual_is_unsupported_for_nli() -> None:
+    r, en, _ = _route("Кошки спят [c1].", CHUNKS, multi=False)
     assert en.calls == 0 and r.error == "unsupported_language"
 
 

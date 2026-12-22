@@ -27,6 +27,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from evidencerag.core.evaluation.agreement import cohen_kappa
 from evidencerag.domain.ids import ChunkId
 from evidencerag.domain.verification import Claim, Verifier
 
@@ -41,16 +42,6 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     c = p + z * z / (2 * n)
     r = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
     return ((c - r) / d, (c + r) / d)
-
-
-def kappa(a: list[bool], b: list[bool]) -> float:
-    n = len(a)
-    if n == 0:
-        return float("nan")
-    po = sum(x == y for x, y in zip(a, b, strict=True)) / n
-    pa, pb = sum(a) / n, sum(b) / n
-    pe = pa * pb + (1 - pa) * (1 - pb)
-    return float("nan") if pe == 1 else (po - pe) / (1 - pe)
 
 
 def load_rows(path: Path) -> list[dict[str, str]]:
@@ -141,7 +132,7 @@ def report(rows: list[dict[str, str]], results: dict[tuple[str, str], dict[str, 
         b = [results[(i, names[1])]["pred"] is True for i in both]
         agree = sum(x == y for x, y in zip(a, b, strict=True))
         print(f"agreement {names[0]} vs {names[1]}: {agree}/{len(both)} = "
-              f"{agree / len(both):.3f}, kappa={kappa(a, b):.3f}")  # fmt: skip
+              f"{agree / len(both):.3f}, kappa={cohen_kappa(a, b):.3f}")  # fmt: skip
 
 
 async def main_async(args: argparse.Namespace) -> None:
