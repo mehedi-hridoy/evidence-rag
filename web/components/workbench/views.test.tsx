@@ -2,12 +2,13 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { IntervalBar, VerdictBadge, verdictLabel } from "./common";
-import { CompareView } from "./compare-view";
+import { CompareView, SplitsSection } from "./compare-view";
 import { TraceDetail, orderStages } from "./trace-view";
 import comparison from "@/lib/fixtures/workbench/comparison.json";
+import splitsFixture from "@/lib/fixtures/workbench/compare-splits.json";
 import traceChat from "@/lib/fixtures/workbench/trace-chat.json";
 import traceEval from "@/lib/fixtures/workbench/trace-eval.json";
-import type { Comparison, TraceView } from "@/lib/workbench-api";
+import type { CompareSplits, Comparison, TraceView } from "@/lib/workbench-api";
 
 afterEach(cleanup);
 
@@ -53,6 +54,42 @@ describe("CompareView", () => {
   it("does not recompute: reversed input stays reversed", () => {
     render(<CompareView data={{ ...data, questions: [...data.questions].reverse() }} />);
     expect(screen.getAllByRole("row")[1].textContent).toContain("fa-017");
+  });
+});
+
+describe("Compare splits", () => {
+  const splits = splitsFixture as unknown as CompareSplits;
+  const base = comparison as unknown as Comparison;
+  it("labels the section exploratory and renders compared cells", () => {
+    render(<CompareView data={{ ...base, splits }} />);
+    const sec = screen.getByTestId("compare-splits");
+    expect(within(sec).getByText("Exploratory, uncorrected per-cell comparisons")).toBeTruthy();
+    const row = within(sec).getByText("en -> en").closest("tr") as HTMLElement;
+    expect(row.textContent).toContain("12");
+    expect(row.textContent).toContain("B is better");
+    expect(row.textContent).toContain("[1.000, 1.000]");
+    expect(row.textContent).toContain("1.000");
+  });
+  it("shows skipped cells with the reason and no verdict", () => {
+    render(<SplitsSection splits={splits} />);
+    const row = screen.getByText("bn -> bn").closest("tr") as HTMLElement;
+    expect(row.getAttribute("data-status")).toBe("skipped");
+    expect(row.textContent).toContain("skipped (too few questions)");
+    expect(within(row).queryByText(/better|No detectable/)).toBeNull();
+  });
+  it("is hidden when splits is null or absent", () => {
+    render(<CompareView data={{ ...base, splits: null }} />);
+    expect(screen.queryByTestId("compare-splits")).toBeNull();
+    cleanup();
+    render(<CompareView data={base} />);
+    expect(screen.queryByTestId("compare-splits")).toBeNull();
+  });
+  it("shows the strata mismatch notice only when > 0", () => {
+    render(<SplitsSection splits={splits} />);
+    expect(screen.queryByRole("note")).toBeNull();
+    cleanup();
+    render(<SplitsSection splits={{ ...splits, strata_mismatch: 3 }} />);
+    expect(screen.getByRole("note").textContent).toContain("3 paired question");
   });
 });
 
