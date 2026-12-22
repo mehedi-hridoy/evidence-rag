@@ -4,14 +4,19 @@ import { IntervalBar, TABLE, TD, TH, VerdictBadge, fmt } from "./common";
 
 const runName = (r: RunRef) => r.config.name ?? r.config.hash.slice(0, 8);
 
+/** For lower-is-better metrics the server's differences are sign-flipped to improvement. */
+const diffLabel = (higherIsBetter: boolean) => (higherIsBetter ? "Diff (B - A)" : "Improvement (B vs A)");
+
 type Cell = Pick<CompareSplits["by_register"][number], "n" | "status" | "reason" | "mean_a" | "mean_b" | "comparison">;
 
 function SplitTable({
   title,
   rows,
   mcnemarMetric,
+  diffHead,
 }: {
   title: string;
+  diffHead: string;
   rows: Array<{ label: string; cell: Cell }>;
   mcnemarMetric: string | null;
 }) {
@@ -21,7 +26,7 @@ function SplitTable({
       <table className={TABLE}>
         <thead>
           <tr>
-            {["Cell", "n", "Status", "A", "B", "Diff (B - A)", "95% CI", "Verdict", mcnemarMetric ? `McNemar p (${mcnemarMetric})` : "McNemar p"].map((h) => (
+            {["Cell", "n", "Status", "A", "B", diffHead, "95% CI", "Verdict", mcnemarMetric ? `McNemar p (${mcnemarMetric})` : "McNemar p"].map((h) => (
               <th key={h} className={TH}>
                 {h}
               </th>
@@ -84,6 +89,7 @@ export function SplitsSection({
       )}
       <SplitTable
         mcnemarMetric={mcnemarMetric}
+        diffHead={diffLabel(higherIsBetter)}
         title="By query/document language"
         rows={splits.by_language_pair.map((c) => ({
           label: `${c.query_language} -> ${c.document_language}`,
@@ -92,11 +98,13 @@ export function SplitsSection({
       />
       <SplitTable
         mcnemarMetric={mcnemarMetric}
+        diffHead={diffLabel(higherIsBetter)}
         title="By register"
         rows={splits.by_register.map((c) => ({ label: c.register, cell: c }))}
       />
       <SplitTable
         mcnemarMetric={mcnemarMetric}
+        diffHead={diffLabel(higherIsBetter)}
         title="By query language"
         rows={splits.by_query_language.map((c) => ({ label: c.language, cell: c }))}
       />
@@ -132,7 +140,9 @@ export function CompareView({ data }: { data: Comparison }) {
           <p className="text-xs text-neutral-500">n={data.n}</p>
         </div>
         <div>
-          <h2 className="text-sm font-medium">Delta (B - A)</h2>
+          <h2 className="text-sm font-medium">
+            {diffLabel(data.higher_is_better !== false)}
+          </h2>
           <p className="text-lg">{fmt(data.mean_diff)}</p>
         </div>
       </section>
@@ -179,7 +189,7 @@ export function CompareView({ data }: { data: Comparison }) {
                 "Type",
                 "A",
                 "B",
-                "Diff",
+                diffLabel(data.higher_is_better !== false),
                 "Hit A",
                 "Hit B",
                 "Traces",

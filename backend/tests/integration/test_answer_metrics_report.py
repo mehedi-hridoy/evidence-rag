@@ -5,20 +5,26 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from run_fixtures import make_world, question, run_async, write_golden
+from run_fixtures import golden_b_rows, make_world, question, run_async, write_golden
 from test_answer_runs import COMMIT, execute, make_engine, start
 
 from evidencerag.adapters.embedders.fake import FakeEmbedder
 from evidencerag.adapters.golden import GoldenSet, load_golden
 from evidencerag.adapters.llm.fake import FakeLLMClient
+from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.evaluation import answer_metrics as am
 from evidencerag.core.evaluation.split import Split
 from evidencerag.core.llm import Delta, Message
 from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.domain.ids import IndexBuildId
+from evidencerag.domain.trace import ContextStage, Trace, VectorStage
+from evidencerag.interfaces.api.schemas import RunDetailOut
 from evidencerag.services import metrics, runs
+from evidencerag.services.answer_report import ANSWER_PARAMS_HASH
 
 pytestmark = pytest.mark.integration
 
@@ -185,6 +191,7 @@ def test_report_api_and_compare(
     assert d["mode"] == "answer"
     ans = d["answer"]
     assert ans["metric_version"] == 1 and ans["n_items"] == len(rows)
+    assert ans["splits"] is None  # v1 golden: no strata
     ab = ans["abstention"]
     assert (ab["tp"], ab["fp"], ab["fn"], ab["n_unanswerable"], ab["n_answerable"]) == (
         pr.tp,
@@ -249,6 +256,90 @@ def test_report_api_and_compare(
     )
 
 
+def test_answer_splits_in_run_detail(
+    client: TestClient, migrated_db_url: str, tmp_path: Path
+) -> None:
+    # Golden B: en = gb-1, 2, 8; bn = gb-3..7 (gb-7 unanswerable, gb-5 colloquial, gb-6 dialect).
+    # bn: gb-4 (answerable) and gb-7 abstain -> P 1/2, R 1/1; gb-3 is a parse error -> 1/5;
+    #     claims: gb-5 1 of 2 supported, gb-6 2 of 2 -> micro 3/4.
+    # en: nothing abstains, nothing unanswerable -> P, R null; 3 of 6 claims supported.
+    golden = load_golden(write_golden(tmp_path, golden_b_rows()))
+    claims = {"gb-3": None, "gb-4": (0, 0), "gb-6": (2, 2), "gb-7": (0, 0)}
+
+    async def scenario(pool: Pool) -> UUID:
+        world = await make_world(pool)
+        async with pool.connection() as conn:
+            rid = await repo.create_run(
+                conn,
+                build_id=IndexBuildId(world.build_id),
+                config_hash="h",
+                dataset=golden.dataset,
+                dataset_version=golden.version,
+                split="dev",
+                git_commit=COMMIT,
+                environment={},
+                questions=list(golden.questions),
+                mode="answer",
+            )
+            for q in golden.questions:
+                trace = Trace(
+                    origin="eval",
+                    build_id=IndexBuildId(world.build_id),
+                    config_hash="h",
+                    query=q.id,
+                    vector=VectorStage(hits=(), ms=1.0),
+                    context=ContextStage(chunks=(), history_turns=0, dropped_turns=0, tokens=0),
+                )
+                tid = await repo.complete_item(conn, rid, q.id, trace)
+                pair = claims.get(q.id, (2, 1))
+                values = {
+                    am.ABSTAINED: float(q.id in ("gb-4", "gb-7")),
+                    am.VERIFY_PARSE_ERROR: float(pair is None),
+                    am.CLAIMS_TOTAL: None if pair is None else float(pair[0]),
+                    "claims_supported": None if pair is None else float(pair[1]),
+                }
+                for name, value in values.items():
+                    await conn.execute(
+                        "INSERT INTO metric_values (trace_id, metric, metric_version,"
+                        " params_hash, params, value) VALUES (%s, %s, %s, %s, '{}', %s)",
+                        (tid, name, am.ANSWER_METRIC_VERSION, ANSWER_PARAMS_HASH, value),
+                    )
+        return UUID(str(rid))
+
+    rid = run_async(migrated_db_url, scenario)
+
+    def get_splits() -> Any:
+        r = client.get(f"/api/v1/runs/{rid}")
+        assert r.status_code == 200, r.text
+        return RunDetailOut.model_validate(r.json()).model_dump(by_alias=True)["answer"]["splits"]
+
+    s = get_splits()
+    assert (s["unlabelled_query_language"], s["unlabelled_register"]) == (0, 0)
+    en, bn = s["by_query_language"]
+    assert (en["language"], en["n_questions"], en["n_items"]) == ("en", 3, 3)
+    assert (en["abstention"]["precision"], en["abstention"]["recall"]) == (None, None)
+    assert en["verdicts"]["micro"]["supported"] == 0.5
+    assert (bn["language"], bn["n_questions"], bn["n_items"]) == ("bn", 5, 5)
+    assert (bn["abstention"]["precision"], bn["abstention"]["recall"]) == (0.5, 1.0)
+    assert bn["verdicts"]["micro"]["supported"] == 0.75
+    assert bn["verify_parse_error"] == {"rate": 0.2, "n": 5}
+    assert [(c["register"], c["n_items"]) for c in s["by_register"]] == [
+        ("standard", 6),
+        ("colloquial", 1),
+        ("dialect", 1),
+    ]
+
+    with psycopg.connect(migrated_db_url) as conn:
+        conn.execute(
+            "UPDATE run_items SET question_language = NULL WHERE run_id = %s"
+            " AND question_id = 'gb-8'",
+            (rid,),
+        )
+    s = get_splits()
+    assert (s["unlabelled_query_language"], s["unlabelled_register"]) == (1, 0)
+    assert s["by_query_language"][0]["n_items"] == 2
+
+
 def test_summarise_edge_cases() -> None:
     from evidencerag.adapters.storage.runs_read import AnswerItem
 
@@ -302,6 +393,7 @@ def test_summarise_edge_cases() -> None:
         "tp": 1,
         "fp": 0,
         "fn": 1,
+        "n_abstained": 1,
         "precision": 1.0,
         "recall": 0.5,
     }
