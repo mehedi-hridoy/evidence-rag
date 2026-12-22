@@ -570,9 +570,9 @@ NEW = [
     ("gb-068", "bn", STD, D, "১৯৭২ থেকে ২০১৪ সালের মধ্যে যমুনা ও পদ্মার মিলনস্থল প্রায় কতটা সরে গেছে?",
      "দক্ষিণ-পূর্ব দিকে চৌদ্দ কিলোমিটারের বেশি।",
      [("en/jamuna-river.md", "fourteen kilometres")], False, X(absence=["১৪ কিলো", "১৪ কি", "চৌদ্দ", "14 k", "fourteen"])),
-    ("gb-069", "bn", STD, D, "বাংলা লিপি বিশ্বের কততম বহুল ব্যবহৃত লেখন পদ্ধতি, এবং আনুমানিক কতজন মানুষ এটি ব্যবহার করেন?",
-     "পঞ্চম; আনুমানিক ৩০ কোটি মানুষ।",
-     [("en/bengali-alphabet.md", "300 million")], False, X(absence=["৩০ কোটি", "৩০০ মিলিয়ন", "300", "পঞ্চম"])),
+    ("gb-069", "bn", STD, D, "আনুমানিক কতজন মানুষ বাংলা লিপি ব্যবহার করেন?",
+     "আনুমানিক ৩০ কোটি মানুষ।",
+     [("en/bengali-alphabet.md", "300 million")], False, X(absence=["৩০ কোটি", "৩০০ মিলিয়ন", "300"], attr=["ব্যবহারকারী", "ব্যবহার করেন"])),
     ("gb-070", "bn", STD, D, "১৯০৬ সালে কংগ্রেসের কলকাতা অধিবেশনে বঙ্গভঙ্গের নিন্দা করে কে প্রস্তাব এনেছিলেন, এবং তিনি নবাব সলিমুল্লাহর কী হতেন?",
      "খাজা আতিকুল্লাহ; তিনি নবাব সলিমুল্লাহর সৎ ভাই।",
      [("en/partition-of-bengal-1905.md", "Khwaja Atiqullah")], False, X(absence=["আতিকুল্লাহ", "আতিকউল্লাহ", "আতিকুল্লা", "Atiqullah"])),
@@ -638,6 +638,13 @@ NEW = [
      [("bn/pohela-boishakh.md", "জব্বারের বলি খেলা")], False, X()),
     ("gb-090", "bn", STD, D, "রাজশাহীর হাইটেক পার্ক কত জমির ওপর গড়ে উঠেছে?", "প্রায় ৩১ একর জমির ওপর, পদ্মা নদীর তীরে।",
      [("bn/rajshahi.md", "হাইটেক পার্ক অবস্থিত")], False, X()),
+    # Added in the second refreeze (review of #173): replacements for dropped cross-language items.
+    ("gb-098", "en", STD, D, "How many seats for visitors are there in the Jatiya Sangsad building?",
+     "430.",
+     [("bn/jatiya-sangsad.md", "দর্শক আসন সংখ্যা ৪৩০")], False, X(absence=["430"], attr=["visitor", "gallery"])),
+    ("gb-099", "en", STD, D, "On what date was the Sundarbans recognised as a Ramsar site?",
+     "On 21 May 1992.",
+     [("bn/sundarbans.md", "রামসার")], False, X(absence=["21 May", "1992"], attr=["Ramsar site", "wetland of international"])),
 ]
 # fmt: on
 ANSWERABLE += NEW
@@ -811,6 +818,8 @@ def _row(rid, lang, reg, typ, q, a, evs, native, extra=None, absent=None, topic=
     }  # fmt: skip
     if extra.get("absence"):
         row["absent_in_question_lang"] = extra["absence"]
+    if extra.get("attr"):
+        row["absent_attr_terms"] = extra["attr"]
     if absent:
         row["absent_terms"] = absent
     if topic:

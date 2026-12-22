@@ -11,7 +11,10 @@ Unlike set A there is no human review sheet: the user delegated curation to the 
 3. ids in DROP are removed (each with its reason below);
 4. every cross-language item whose evidence is ONLY in the other language carries
    `absent_in_question_lang`: terms that must NOT occur in the question-language article of
-   the same topic, so the fact cannot be answered from the question's own language;
+   the same topic, so the fact cannot be answered from the question's own language. These
+   terms are lexical (the value, plus attribute terms where a distinctive one exists). They
+   cannot see the same attribute stated with another value, so that was checked by reading the
+   question-language article for every cross-language item (see the README);
 5. every near-miss unanswerable names a `topic`: the English and Bangla article of that topic
    exist and contain the `topic_terms`, while the asked-for fact is absent corpus-wide;
 6. the distribution floors (language, register, cross-language per direction, paraphrase,
@@ -39,6 +42,7 @@ DRAFT_ONLY_KEYS = (
     "needs_native_review",
     "absent_terms",
     "absent_in_question_lang",
+    "absent_attr_terms",
     "topic",
     "topic_terms",
     "note",
@@ -54,6 +58,11 @@ MIN_PARAPHRASED_SAME_LANGUAGE = 8
 
 # Candidate id -> reason for leaving it out of v1. Filled during curation.
 DROP: dict[str, str] = {
+    "gb-058": "en article gives the same attribute, other value (150 km): #173",
+    "gb-059": "en article gives a song count (about 800 authentic): #173",
+    "gb-063": "en article gives 113 international awards: #173",
+    "gb-064": "bn article gives the same attribute, other value (86%): #173",
+    "gb-015": "en article names Rajshahi as the border district: conflict",
     "gb-037": "answer covers the port but the evidence sentence covers only the area",
     "gb-018": "bn article also has the fact, so the en-only gold span was wrong (review #173)",
     "gb-019": "bn article also has the fact, so the en-only gold span was wrong (review #173)",
@@ -101,7 +110,10 @@ def _check_absence(qid: str, cand: dict[str, object], docs: dict[str, str]) -> l
             if twin not in docs:
                 errors.append(f"{qid}: no {twin} to check absence against")
                 continue
-            for term in terms:  # type: ignore[attr-defined]
+            # Value terms plus (where a lexical one exists) attribute terms: the question's
+            # topic or attribute must not appear in the question-language article either.
+            attrs = cand.get("absent_attr_terms") or []
+            for term in [*terms, *attrs]:  # type: ignore[attr-defined]
                 if _hits(term, docs[twin]):
                     errors.append(f"{qid}: term {term!r} occurs in {twin}: answerable in-language")
     topic = cand.get("topic")

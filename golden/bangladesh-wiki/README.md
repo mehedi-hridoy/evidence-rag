@@ -21,33 +21,35 @@ v1 was refrozen once after the tech-lead review of PR #173 (nothing had pinned t
 - Every quote occurs verbatim (NFC) in its corpus file (the test also resolves it through the parser).
 - **Cross-language items (ADR-0040 section 11).** An item whose gold evidence is only in the other language's article carries `absent_in_question_lang`: terms (numbers, names) that must NOT occur in the question-language article of the same topic. The freeze fails if one does, so the fact cannot be answered from the question's own language. Floors: at least 6 English questions over a Bangla-only fact and at least 6 Bangla questions over an English-only fact.
 - **Unanswerables.** Every one has an English and a Bangla absent term that occurs in no corpus file. A near-miss also names a `topic`: the English and the Bangla article of that topic exist and contain the given topic terms, while the asked-for fact is absent. At least 6 near-miss items. Absence was also checked by grepping the context of the topic in the en and bn articles.
-- **Paraphrases (EVAL-2).** At least 20% of the questions, at least 12, and at least 8 of those over same-language evidence, are `paraphrased: true`. Each was reworded from the old question and its answer only, without re-reading the evidence sentence (ADR-0043 section 2). The curator is the model that drafted the items and had already seen every evidence sentence, so blindness is a procedure, not independence: all 19 rewrites are in that position (gb-001, 004, 005, 006, 007, 010, 012, 021, 023, 026, 027, 028, 029, 033, 052, 053, 055, 056, 057). The new items of the refreeze (gb-058 to gb-097) were written fresh, not rewritten, and are `paraphrased: false`. All paraphrases are same-language, so the paraphrase and cross-language strata do not overlap.
+- **Paraphrases (EVAL-2).** At least 20% of the questions, at least 12, and at least 8 of those over same-language evidence, are `paraphrased: true`. Each was reworded from the old question and its answer only, without re-reading the evidence sentence (ADR-0043 section 2). The curator is the model that drafted the items and had already seen every evidence sentence, so blindness is a procedure, not independence: all 19 rewrites are in that position (gb-001, 004, 005, 006, 007, 010, 012, 021, 023, 026, 027, 028, 029, 033, 052, 053, 055, 056, 057). The new items of the refreeze (gb-058 to gb-099) were written fresh, not rewritten, and are `paraphrased: false`. All paraphrases are same-language, so the paraphrase and cross-language strata do not overlap.
 - Reference answers may only state what their quotes contain (ADR-0043 section 3b). The review found four that did not (gb-011, 018, 032, 039); gb-011 now quotes the adjacent sentence, gb-032 asks about the area stated in its quote, gb-039 asks about the place, and gb-018 was dropped.
 
-## Counts (86 questions)
+## Counts (83 questions)
 
 | Dimension | Counts |
 |---|---|
-| Query language | English 44, Bangla 42 |
-| Register | standard 77, colloquial 5, dialect 4 (non-standard 9) |
-| Type | direct 61, multi_passage 7, condition 6, unanswerable 12 |
-| Split (ADR-0024) dev / test | 52 / 34 |
-| Split by type, dev | direct 37, multi_passage 4, condition 4, unanswerable 7 |
-| Split by type, test | direct 24, multi_passage 3, condition 2, unanswerable 5 |
-| Answerable / unanswerable | 74 / 12 (English 8, Bangla 4; 9 near-miss, 3 world trivia) |
-| Paraphrased | 19 (22%), all same-language |
-| Cross-language (cell = question language - evidence language) | en-bn 10 (9 only-in-bn plus gb-016, which has evidence in both), bn-en 8 (all only-in-en) |
+| Query language | English 42, Bangla 41 |
+| Register | standard 75, colloquial 4, dialect 4 (non-standard 8) |
+| Type | direct 58, multi_passage 7, condition 6, unanswerable 12 |
+| Split (ADR-0024) dev / test | 50 / 33 |
+| Split by type, dev | direct 35, multi_passage 4, condition 4, unanswerable 7 |
+| Split by type, test | direct 23, multi_passage 3, condition 2, unanswerable 5 |
+| Answerable / unanswerable | 71 / 12 (English 8, Bangla 4; 9 near-miss, 3 world trivia) |
+| Paraphrased | 19 (23%), all same-language |
+| Cross-language (cell = question language - evidence language) | en-bn 8 (7 only-in-bn plus gb-016, which has evidence in both), bn-en 7 (all only-in-en) |
 | Needs native review | 4 (all dialect) |
 
-Answerable cells over all of v1: en-en 26, en-bn 10, bn-bn 30, bn-en 8. In the test split: en-en 13, en-bn 3, bn-bn 8, bn-en 5. Register in the test split: English standard 18, Bangla standard 13, Bangla dialect 2, Bangla colloquial 1. The test cells are small: report every cell with its n, and treat the cross-language, register, condition and dialect cells as descriptive only.
+Answerable cells over all of v1: en-en 26, en-bn 8, bn-bn 30, bn-en 7. In the test split: en-en 13, en-bn 2, bn-bn 8, bn-en 5. Register in the test split: English standard 17, Bangla standard 13, Bangla dialect 2, Bangla colloquial 1. The test cells are small: report every cell with its n, and treat the cross-language, register, condition and dialect cells as descriptive only.
 
 Types: the 6 conditions (gb-072 to gb-077) are real conditions or exceptions ("unless dissolved earlier", "must be a member of parliament", "except on 21 February"). gb-007, 011 and 057 were sequence questions and are now `direct`. The 7 multi_passage items need two sentences each (gb-008, 009, 016, 025, 032, 078, 079).
 
-Topics: 27 of the 30 topics have gold evidence (the first freeze used 12). Padma is no longer dominant.
+Topics: 25 of the 30 topics have gold evidence (the first freeze used 12). Padma is no longer dominant.
 
 Cross-language items (the fact is only in the other language):
-- English question over Bangla: gb-013, 014, 015, 058 (Cox's Bazar distance), 059 (Lalon songs), 060 (first woman student), 061 (jamdani exports), 062 (Rajshahi poet), 063 (Yunus awards), plus gb-016 over both.
-- Bangla question over English: gb-064 (colloquial), 065, 066, 067 (colloquial), 068, 069, 070, 071 (dialect).
+- English question over Bangla: gb-013, 014, 060 (first woman student), 061 (jamdani exports), 062 (Rajshahi poet), 098 (visitor seats in the Sangsad building), 099 (Ramsar date), plus gb-016 over both.
+- Bangla question over English: gb-065, 066, 067 (colloquial), 068, 069 (users of the Bangla script, narrowed to the count), 070, 071 (dialect).
+
+**Absence is checked by fact, and was verified by reading.** The freeze script's absence terms are lexical: the value, plus a distinctive attribute term where one exists (`absent_attr_terms`). They cannot see the same attribute stated with another value, so for every remaining cross-language item the question-language article of the same topic was read for the fact itself (topic or attribute, any wording or value). Findings from that read, after review #173: gb-058 (en says 150 km), gb-063 (en says 113 awards), gb-064 (bn says 86%) and gb-059 (en gives a song count) state the same attribute with another value and were dropped; gb-015 was dropped because en/padma-river.md names Rajshahi as the border district (a conflicting answer); gb-069 was narrowed because bn/bengali-alphabet.md gives the world rank, so only the user count is asked. A replacement draft (the 1976 Baul count) was rejected by the value check because the English article has it. Near-attribute distractors that remain, all with a different attribute: gb-013 (en says the Sundarbans is a World Heritage Site but gives no date), gb-099 (en mentions the Ramsar Convention only as a power-plant dispute, not the designation), gb-065 (bn gives the minar as 10 ft high and 6 ft wide; the question asks the base), gb-061 (en says jamdani declined under British rule, with no export year), gb-098 (en gives the 350 MP seats, not visitor seats). These are lexical checks plus one reader, not independent verification.
 
 ## Variant groups
 
@@ -61,7 +63,6 @@ Some questions ask the same fact in different wording or register. They share ev
 | Sylhet tea and scenery | gb-025 (dev), gb-039 (dev, dialect), gb-035 (dev, shrine) | bn/sylhet.md |
 | Dhaka river bank | gb-026 (dev), gb-034 (dev, colloquial) | bn/dhaka.md |
 | Mujib's birth | gb-030 (test), gb-053 (dev) | bn/sheikh-mujibur-rahman.md |
-| Ilish share of catch | gb-064 (dev, Bangla over English), gb-079 (test, multi_passage) | en/ilish.md |
 
 Gb-001 (English) and gb-054 (Bangla) ask the Padma Bridge date over different documents.
 

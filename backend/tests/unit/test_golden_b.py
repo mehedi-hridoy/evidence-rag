@@ -19,7 +19,7 @@ GOLDEN = ROOT / "golden" / "bangladesh-wiki" / "v1.jsonl"
 ABSTAIN = "আপনার নথিগুলোতে এর উত্তর পাওয়া যায়নি।"
 # Golden B v1 is frozen (ADR-0043 section 6): runs record this hash. Any change needs a new
 # pin here and a README update, or a new version.
-V1_SHA256 = "57eb01818a8f1b7e015d6e5f61ebb6b6f13c5915a0048b8ee025ddceea6cb93b"
+V1_SHA256 = "d57657b575230d719f4502d6beeb2c788a8b804749abd571e2389631a87e6f02"
 
 pytestmark = pytest.mark.skipif(not CORPUS.exists(), reason="corpus B not present")
 
@@ -94,9 +94,9 @@ def test_golden_b_v1_is_pinned_and_split_counts_are_exact() -> None:
     g = load_golden(GOLDEN)
     assert g.sha256 == V1_SHA256
     qs = g.questions
-    assert len(qs) == 86
+    assert len(qs) == 83
     assert Counter(q.type for q in qs) == {
-        QuestionType.DIRECT: 61,
+        QuestionType.DIRECT: 58,
         QuestionType.MULTI_PASSAGE: 7,
         QuestionType.CONDITION: 6,
         QuestionType.UNANSWERABLE: 12,
@@ -104,13 +104,13 @@ def test_golden_b_v1_is_pinned_and_split_counts_are_exact() -> None:
     a = assign_splits(qs)
     assert a == assign_splits(tuple(reversed(qs)))  # independent of order
     assert Counter(q.type for q in qs if a[q.id] == Split.DEV) == {
-        QuestionType.DIRECT: 37,
+        QuestionType.DIRECT: 35,
         QuestionType.MULTI_PASSAGE: 4,
         QuestionType.CONDITION: 4,
         QuestionType.UNANSWERABLE: 7,
     }
     assert Counter(q.type for q in qs if a[q.id] == Split.TEST) == {
-        QuestionType.DIRECT: 24,
+        QuestionType.DIRECT: 23,
         QuestionType.MULTI_PASSAGE: 3,
         QuestionType.CONDITION: 2,
         QuestionType.UNANSWERABLE: 5,
@@ -133,7 +133,7 @@ def test_golden_b_meets_the_paraphrase_and_type_floors() -> None:
 def test_golden_b_cross_language_items_are_only_answerable_in_the_other_language() -> None:
     qs = load_golden(GOLDEN).questions
     only_other = [q for q in qs if q.evidence and q.language not in _ev_langs(q)]
-    assert Counter(q.language for q in only_other) == {"en": 9, "bn": 8}
+    assert Counter(q.language for q in only_other) == {"en": 7, "bn": 7}
     # The freeze script checks the recorded absence terms; here the bare floor per direction.
     assert all(n >= 6 for n in Counter(q.language for q in only_other).values())
 
