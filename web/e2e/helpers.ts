@@ -28,7 +28,7 @@ export async function seedIndexedCollection(page: Page, name: string) {
   await expect(page.getByText("handbook.md")).toBeVisible();
   await page.getByRole("button", { name: "Build index" }).click();
   await expect(page.getByTestId("index-status")).toHaveText(/ready|Indexed/i, { timeout: 60_000 });
-  await expect(page.getByRole("link", { name: "Start a chat" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ask", exact: true })).toBeVisible();
 }
 
 export async function ask(page: Page, question: string) {
