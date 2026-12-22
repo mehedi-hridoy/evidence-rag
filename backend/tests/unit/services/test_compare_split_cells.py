@@ -5,6 +5,7 @@ from typing import Any
 from uuid import uuid4
 
 from evidencerag.adapters.storage.runs_read import StrataRow
+from evidencerag.interfaces.api.schemas import CompareSplitsOut
 from evidencerag.services.compare import MIN_CELL_N, build_compare_splits
 
 
@@ -117,5 +118,10 @@ def test_lower_is_better_metric_negates_cell_values_and_drops_mcnemar() -> None:
     assert c["comparison"]["mean_diff"] == -1.0
     assert (c["comparison"]["wins"], c["comparison"]["losses"]) == (0, 10)
     assert c["comparison"]["mcnemar"] is None
+    # the API schema must accept the null McNemar (was a 500 on GET /comparisons)
+    out = CompareSplitsOut.model_validate(splits)
+    cell = out.by_language_pair[0].comparison
+    assert cell is not None
+    assert cell.mcnemar is None
     # same data, higher-is-better: B wins
     assert en_en(run(10))["comparison"]["verdict"] == "b_better"

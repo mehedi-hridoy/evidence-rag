@@ -439,7 +439,7 @@ export interface components {
             interval: components["schemas"]["IntervalOut"];
             /** Losses */
             losses: number;
-            mcnemar: components["schemas"]["McNemarOut"];
+            mcnemar: components["schemas"]["McNemarOut"] | null;
             /** Mean Diff */
             mean_diff: number;
             /** Ties */

@@ -432,7 +432,7 @@ class CellComparisonOut(BaseModel):
     wins: int
     losses: int
     ties: int
-    mcnemar: McNemarOut
+    mcnemar: McNemarOut | None  # null for non-binary (answer) metrics
 
 
 class _CompareCell(BaseModel):
