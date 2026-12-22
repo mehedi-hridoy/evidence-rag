@@ -108,6 +108,7 @@ async def fixture_subject(pool: Pool, directory: Path) -> Subject:
             filename="corpus.md",
             content_hash=content_hash(text),
             parsed=fake_parser(text.encode()),
+            language="en",
         )
     out = await build_svc.build_index(
         pool,
