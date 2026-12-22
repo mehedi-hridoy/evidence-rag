@@ -13,6 +13,7 @@ from evidencerag.adapters.embedders.cache import CachedEmbedder
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.git import GitError, current_commit
 from evidencerag.adapters.golden import GoldenFormatError, GoldenSet, load_golden
+from evidencerag.adapters.llm.cache import CachedLLMClient
 from evidencerag.adapters.llm.factory import make_llm_clients
 from evidencerag.adapters.pipeline_yaml import PipelineYamlError, load_pipeline_yaml
 from evidencerag.adapters.rerankers.factory import make_reranker
@@ -27,7 +28,7 @@ from evidencerag.domain.ids import RunId
 from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import Reranker
 from evidencerag.domain.verification import Verifier
-from evidencerag.services import metrics, runs
+from evidencerag.services import metrics, runs, variance
 from evidencerag.services.engine import EngineDeps
 from evidencerag.services.errors import (
     InvalidPipelineConfig,
@@ -69,7 +70,11 @@ def _is_config_file(value: str) -> bool:
 
 
 def _answer_setup(
-    pool: Pool, settings: Settings, body: dict[str, object], embedder: Embedder
+    pool: Pool,
+    settings: Settings,
+    body: dict[str, object],
+    embedder: Embedder,
+    namespace_suffix: str | None = None,
 ) -> tuple[EngineDeps, Verifier | None, Callable[[], Awaitable[None]]]:
     """The engine deps (replay-cached LLM), the verifier named by the config's ``verify`` block,
     and a closer for the HTTP client."""
@@ -80,6 +85,9 @@ def _answer_setup(
         raise InvalidPipelineConfig(f"--answer: {exc}") from exc
     clients = make_llm_clients(settings, pool, cache_fake=True)
     cached = clients.cached
+    if namespace_suffix is not None:
+        assert isinstance(cached, CachedLLMClient)
+        cached = cached.with_namespace_suffix(namespace_suffix)
     http = clients.http
     deps = EngineDeps(
         pool=pool,
@@ -98,6 +106,17 @@ def _answer_setup(
             await http.aclose()
 
     return deps, verifier, close
+
+
+def _echo_variance(out: variance.VarianceOutcome) -> None:
+    typer.echo(f"variance: repeats={len(out.run_ids)} questions={len(out.question_ids)}")
+    for rid, status, fresh in zip(out.run_ids, out.statuses, out.fresh_calls, strict=True):
+        typer.echo(f"run {rid} {status}: fresh_calls={fresh}")
+    for metric, st in out.summary.items():
+        sd = "n/a" if st.sd is None else f"{st.sd:.4f}"
+        typer.echo(
+            f"{metric}: mean={st.mean:.4f} sd={sd} min={st.min:.4f} max={st.max:.4f} n={st.n}"
+        )
 
 
 def register(app: typer.Typer) -> None:
@@ -136,6 +155,21 @@ def register(app: typer.Typer) -> None:
                 help="Cap on uncached LLM calls in an answer run (cache hits are free).",
             ),
         ] = runs.DEFAULT_MAX_LLM_CALLS,
+        repeats: Annotated[
+            int | None,
+            typer.Option(
+                "--repeats",
+                min=1,
+                help="Variance mode: N answer runs, each in cache namespace variance:<tag>:<i>.",
+            ),
+        ] = None,
+        sample: Annotated[
+            int | None, typer.Option("--sample", min=1, help="Variance mode: K questions.")
+        ] = None,
+        seed: Annotated[int, typer.Option("--seed", help="Variance mode: sample seed.")] = 0,
+        tag: Annotated[
+            str | None, typer.Option("--tag", help="Variance mode: names the cache namespaces.")
+        ] = None,
     ) -> None:
         """Run a pipeline config over a golden split, or resume a run (resumable).
 
@@ -146,6 +180,14 @@ def register(app: typer.Typer) -> None:
         With --answer the run generates and verifies answers (config needs `model`). Exit code 2:
         the cost cap would be exceeded, or the run does not match (mode, verifier, config).
         """
+        variance_mode = repeats is not None
+        if variance_mode:
+            if resume is not None or retry_failed or not answer:
+                raise typer.BadParameter("--repeats needs --answer and is a new run (no --resume)")
+            if sample is None or tag is None:
+                raise typer.BadParameter("--repeats needs --sample and --tag")
+        elif sample is not None or tag is not None:
+            raise typer.BadParameter("--sample and --tag only apply with --repeats")
         if resume is None and (config is None or build is None):
             raise typer.BadParameter("--config and --build are required for a new run")
         if split == Split.TEST and not allow_test:
@@ -173,7 +215,7 @@ def register(app: typer.Typer) -> None:
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(1) from exc
 
-        async def go(pool: Pool) -> runs.RunOutcome:
+        async def go(pool: Pool) -> runs.RunOutcome | variance.VarianceOutcome:
             settings = Settings()
             async with pool.connection() as conn:
                 if resume is not None:
@@ -203,6 +245,43 @@ def register(app: typer.Typer) -> None:
                             " pass the YAML file instead"
                         )
                     name, body = config, found[0].body
+            if repeats is not None:
+                assert build is not None and sample is not None and tag is not None
+                closers: list[Callable[[], Awaitable[None]]] = []
+
+                def setup(suffix: str) -> tuple[EngineDeps, Verifier | None]:
+                    d, v, c = _answer_setup(
+                        pool,
+                        settings,
+                        body,
+                        CachedEmbedder(embedder_base, PgEmbeddingCache(pool)),
+                        suffix,
+                    )
+                    closers.append(c)
+                    return d, v
+
+                try:
+                    return await variance.run_variance(
+                        pool,
+                        repeats=repeats,
+                        sample=sample,
+                        seed=seed,
+                        tag=tag,
+                        build_id=build,
+                        config_body=body,
+                        config_name=name,
+                        golden=golden_set,
+                        split=split or Split.DEV,
+                        git_commit=commit,
+                        embedder=CachedEmbedder(embedder_base, PgEmbeddingCache(pool)),
+                        setup=setup,
+                        reranker=reranker,
+                        max_llm_calls=max_llm_calls,
+                        verify_timeout_s=settings.eval_verify_timeout_s,
+                    )
+                finally:
+                    for c in closers:
+                        await c()
             deps: EngineDeps | None = None
             verifier: Verifier | None = None
             close: Callable[[], Awaitable[None]] | None = None
@@ -251,6 +330,9 @@ def register(app: typer.Typer) -> None:
                     await close()
 
         out = with_pool(go)
+        if isinstance(out, variance.VarianceOutcome):
+            _echo_variance(out)
+            return
         typer.echo(
             f"run {out.run_id} {out.status}: done={out.done} failed={out.failed}"
             f" unfinished={out.unfinished}"

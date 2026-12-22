@@ -448,3 +448,70 @@ def test_start_run_environment_cannot_overwrite_verifier_or_namespace(
         assert run.environment["extra"] == 1
 
     run_async(migrated_db_url, scenario)
+
+
+def test_variance_namespaces_replay_and_stable_sample(
+    migrated_db_url: str, golden: GoldenSet
+) -> None:
+    from evidencerag.services import variance
+
+    async def scenario(pool: Pool) -> None:
+        world = await make_world(pool)
+        inner = FakeLLMClient()
+        base = make_engine(pool, inner)
+        base_llm = base.llm
+        assert isinstance(base_llm, CachedLLMClient)
+        namespaces: list[str] = []
+
+        def setup(suffix: str) -> tuple[EngineDeps, Any]:
+            llm = base_llm.with_namespace_suffix(suffix)
+            namespaces.append(llm.namespace)
+            deps = EngineDeps(pool=pool, query_embedder=FakeEmbedder(), llm=llm)
+            return deps, verifier_for(deps)
+
+        async def go(max_calls: int = 200) -> variance.VarianceOutcome:
+            return await variance.run_variance(
+                pool,
+                repeats=3,
+                sample=4,
+                seed=5,
+                tag="t",
+                build_id=world.build_id,
+                config_body=CONFIG,
+                config_name="v",
+                golden=golden,
+                split=Split.DEV,
+                git_commit=COMMIT,
+                embedder=FakeEmbedder(),
+                setup=setup,
+                max_llm_calls=max_calls,
+                verify_timeout_s=120.0,
+            )
+
+        first = await go()
+        assert namespaces == [f"fake|variance:t:{i}" for i in range(3)]
+        assert first.fresh_calls == (4, 4, 4) and inner.calls == 12  # independent samples
+        assert len(first.question_ids) == 4
+        second = await go()
+        assert second.fresh_calls == (0, 0, 0) and inner.calls == 12  # replay
+        assert second.question_ids == first.question_ids
+        assert second.summary == first.summary and first.summary
+        with pytest.raises(CostCapExceeded):  # shared budget: new tag, 4 questions x 1 > cap 3
+            await variance.run_variance(
+                pool,
+                repeats=1,
+                sample=4,
+                seed=5,
+                tag="u",
+                build_id=world.build_id,
+                config_body=CONFIG,
+                config_name="v",
+                golden=golden,
+                split=Split.DEV,
+                git_commit=COMMIT,
+                embedder=FakeEmbedder(),
+                setup=setup,
+                max_llm_calls=3,
+            )
+
+    run_async(migrated_db_url, scenario)

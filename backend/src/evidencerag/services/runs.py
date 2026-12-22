@@ -16,7 +16,7 @@ import asyncio
 import dataclasses
 import logging
 import platform
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from importlib import metadata
 from typing import Any, Literal
@@ -137,6 +137,7 @@ async def start_run(
     verifier: Verifier | None = None,
     llm: LLMClient | None = None,
     max_llm_calls: int = DEFAULT_MAX_LLM_CALLS,
+    question_ids: Sequence[str] | None = None,
 ) -> RunId:
     """Create the run and its pending items. Does not execute anything.
 
@@ -146,18 +147,23 @@ async def start_run(
     """
     parsed = parse_retrieval_config(config_body)
     config_body, config_hash = parsed.body, parsed.config_hash
+    questions = golden.split(split)
+    if question_ids is not None:  # a subset of the split, never beyond it (ADR-0024)
+        wanted = set(question_ids)
+        questions = [q for q in questions if q.id in wanted]
+        if len(questions) != len(wanted):
+            raise InvalidPipelineConfig(f"question ids outside the {split.value!r} split")
     mode_env: dict[str, Any] = {}
     if mode == "answer":
         chat = _chat_config(parsed)
         _check_verifier(chat.verify, verifier)
-        _check_cost_cap(chat, len(golden.split(split)), max_llm_calls, "new run")
+        _check_cost_cap(chat, len(questions), max_llm_calls, "new run")
         mode_env = {
             "verifier": None if verifier is None else _plain(verifier.identity),
             "llm_namespace": _namespace(llm),
         }
     elif "verify" in parsed.body:
         raise RunMismatch("a retrieval run cannot have a verify block; use answer mode")
-    questions = golden.split(split)
     if not questions:
         raise InvalidPipelineConfig(f"golden split {split.value!r} has no questions")
     async with pool.connection() as conn:
