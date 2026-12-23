@@ -62,6 +62,14 @@ class ParsedDocument:
 
 
 # A parser turns raw file bytes into normalised text plus sections. It raises on bad input.
+class ParseRejected(ValueError):
+    """Bad input whose message is safe to show the client (no internals)."""
+
+
+class LegacyBangla(ParseRejected):
+    """The Bangla text is in a legacy ASCII-mapped encoding (Bijoy/SutonnyMJ), not Unicode."""
+
+
 Parser = Callable[[bytes], ParsedDocument]
 
 

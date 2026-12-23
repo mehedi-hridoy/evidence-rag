@@ -1,5 +1,7 @@
 """SQL for conversations. Callers own the connection and transaction."""
 
+import unicodedata
+from collections.abc import Sequence
 from datetime import datetime
 from uuid import UUID
 
@@ -12,6 +14,30 @@ from evidencerag.domain.ids import CollectionId, ConversationId, PipelineConfigI
 Conn = AsyncConnection[TupleRow]
 
 _COLS = "id, collection_id, pipeline_config_id, title, created_at, last_activity_at"
+
+
+_ZERO_WIDTH = "\u200c\u200d"  # ZWNJ, ZWJ
+# Both sides of a search are compared in this form (ADR-0049 §7); ``like_patterns`` mirrors it.
+_NORM = "translate(lower(normalize({}, NFC)), %s, '')"
+_SEARCH = (
+    " AND (" + _NORM.format("title") + " LIKE ALL(%s) OR EXISTS (SELECT 1 FROM messages m"
+    " LEFT JOIN generations g ON g.id = m.active_generation_id"
+    " WHERE m.conversation_id = conversations.id AND "
+    + _NORM.format("COALESCE(m.content, g.text)")
+    + " LIKE ALL(%s)))"
+)
+
+
+def like_patterns(terms: Sequence[str]) -> list[str]:
+    """One ``LIKE`` pattern per term: normalised, ``\\ % _`` taken literally, wrapped in ``%``."""
+    patterns = []
+    for term in terms:
+        t = unicodedata.normalize("NFC", term).lower()
+        t = "".join(ch for ch in t if ch not in _ZERO_WIDTH)
+        for special in ("\\", "%", "_"):
+            t = t.replace(special, "\\" + special)
+        patterns.append(f"%{t}%")
+    return patterns
 
 
 def _to_conversation(row: TupleRow) -> Conversation:
@@ -41,7 +67,8 @@ async def insert(
 
 async def get(conn: Conn, conversation_id: UUID) -> Conversation | None:
     cur = await conn.execute(
-        "SELECT " + _COLS + " FROM conversations WHERE id = %s", (conversation_id,)
+        "SELECT " + _COLS + " FROM conversations WHERE id = %s AND deleted_at IS NULL",
+        (conversation_id,),
     )
     row = await cur.fetchone()
     return None if row is None else _to_conversation(row)
@@ -53,23 +80,53 @@ async def list_page(
     after: tuple[datetime, UUID] | None,
     limit: int,
     collection_id: UUID | None = None,
+    patterns: list[str] | None = None,
 ) -> list[Conversation]:
-    """Keyset page ordered by ``(last_activity_at DESC, id DESC)``; ``after`` is exclusive."""
+    """Keyset page ordered by ``(last_activity_at DESC, id DESC)``; ``after`` is exclusive.
+
+    ``patterns`` (from ``like_patterns``) keeps the chats where all of them occur in the title,
+    or all in one message (user text, or the shown answer).
+    """
     ts, last_id = after if after is not None else (None, None)
-    cur = await conn.execute(
-        "SELECT " + _COLS + " FROM conversations"
-        " WHERE (%s::timestamptz IS NULL OR (last_activity_at, id) < (%s::timestamptz, %s::uuid))"
+    query = (
+        "SELECT " + _COLS + " FROM conversations WHERE deleted_at IS NULL"
+        " AND (%s::timestamptz IS NULL OR (last_activity_at, id) < (%s::timestamptz, %s::uuid))"
         " AND (%s::uuid IS NULL OR collection_id = %s)"
-        " ORDER BY last_activity_at DESC, id DESC LIMIT %s",
-        (ts, ts, last_id, collection_id, collection_id, limit),
     )
+    params: list[object] = [ts, ts, last_id, collection_id, collection_id]
+    if patterns is not None:
+        query += _SEARCH
+        params += [_ZERO_WIDTH, patterns, _ZERO_WIDTH, patterns]
+    query += " ORDER BY last_activity_at DESC, id DESC LIMIT %s"
+    cur = await conn.execute(query.encode(), [*params, limit])
     return [_to_conversation(r) for r in await cur.fetchall()]
+
+
+async def rename(conn: Conn, conversation_id: UUID, title: str) -> Conversation | None:
+    """Set the title; ``last_activity_at`` is untouched, so the list does not reorder."""
+    cur = await conn.execute(
+        "UPDATE conversations SET title = %s WHERE id = %s AND deleted_at IS NULL"
+        " RETURNING " + _COLS,
+        (title, conversation_id),
+    )
+    row = await cur.fetchone()
+    return None if row is None else _to_conversation(row)
+
+
+async def soft_delete(conn: Conn, conversation_id: UUID) -> bool:
+    """False: no such chat, or already deleted."""
+    cur = await conn.execute(
+        "UPDATE conversations SET deleted_at = NOW() WHERE id = %s AND deleted_at IS NULL",
+        (conversation_id,),
+    )
+    return cur.rowcount == 1
 
 
 async def lock(conn: Conn, conversation_id: UUID) -> Conversation | None:
     """Row lock (``FOR UPDATE``) serialising sends to one conversation (ADR-0030 rule 1)."""
     cur = await conn.execute(
-        "SELECT " + _COLS + " FROM conversations WHERE id = %s FOR UPDATE", (conversation_id,)
+        "SELECT " + _COLS + " FROM conversations WHERE id = %s AND deleted_at IS NULL FOR UPDATE",
+        (conversation_id,),
     )
     row = await cur.fetchone()
     return None if row is None else _to_conversation(row)

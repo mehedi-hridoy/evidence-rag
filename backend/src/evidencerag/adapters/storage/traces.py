@@ -11,6 +11,8 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
+from evidencerag.adapters.storage.generations import LlmCall, insert_llm_call
+from evidencerag.core.language import evidence_language
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.ids import IndexBuildId, RunId, TraceId
 from evidencerag.domain.question import Question
@@ -77,13 +79,14 @@ async def create_run(
     git_commit: str,
     environment: dict[str, Any],
     questions: Sequence[Question],
+    mode: str = "retrieval",
 ) -> RunId:
     """Insert the run and all its pending items atomically (freezes the question list)."""
     async with conn.transaction():
         cur = await conn.execute(
             "INSERT INTO runs"
-            " (build_id, config_hash, dataset, dataset_version, split, git_commit, environment)"
-            " VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id",
+            " (build_id, config_hash, dataset, dataset_version, split, git_commit, environment,"
+            " mode) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
             (
                 build_id,
                 config_hash,
@@ -92,6 +95,7 @@ async def create_run(
                 split,
                 git_commit,
                 Jsonb(environment),
+                mode,
             ),
         )
         row = await cur.fetchone()
@@ -99,10 +103,19 @@ async def create_run(
         run_id = RunId(row[0])
         async with conn.cursor() as c:
             await c.executemany(
-                "INSERT INTO run_items (run_id, question_id, question_type, answerable)"
-                " VALUES (%s, %s, %s, %s)",
+                "INSERT INTO run_items (run_id, question_id, question_type, answerable,"
+                " question_language, question_register, evidence_language)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s)",
                 [
-                    (run_id, q.id, q.type.value, q.answerable)
+                    (
+                        run_id,
+                        q.id,
+                        q.type.value,
+                        q.answerable,
+                        q.language,
+                        q.register,
+                        evidence_language([e.text for e in q.evidence]),
+                    )
                     for q in sorted(questions, key=lambda q: q.id)
                 ],
             )
@@ -119,10 +132,18 @@ async def pending_question_ids(conn: Conn, run_id: RunId, *, include_failed: boo
     return [r[0] for r in await cur.fetchall()]
 
 
-async def complete_item(conn: Conn, run_id: RunId, question_id: str, trace: Trace) -> TraceId:
-    """One transaction: insert the trace and mark the item done (ADR-0028 §6)."""
+async def complete_item(
+    conn: Conn,
+    run_id: RunId,
+    question_id: str,
+    trace: Trace,
+    llm_calls: Sequence[LlmCall] = (),
+) -> TraceId:
+    """One transaction: insert the trace, its ``llm_calls`` and mark the item done (ADR-0028 §6)."""
     async with conn.transaction():
         trace_id = await insert_trace(conn, trace)
+        for call in llm_calls:
+            await insert_llm_call(conn, trace_id, call)
         cur = await conn.execute(
             "UPDATE run_items SET status = 'done', trace_id = %s, error = NULL"
             " WHERE run_id = %s AND question_id = %s AND status <> 'done'",
@@ -170,6 +191,44 @@ async def put_metric_value(
     return cur.rowcount == 1
 
 
+async def has_metric_value(
+    conn: Conn, *, trace_id: UUID, metric: str, metric_version: int, params: dict[str, Any]
+) -> bool:
+    """Whether the metric row exists (a NULL value counts: it records "not applicable")."""
+    cur = await conn.execute(
+        "SELECT 1 FROM metric_values WHERE trace_id = %s AND metric = %s"
+        " AND metric_version = %s AND params_hash = %s",
+        (trace_id, metric, metric_version, sha256_hex(canonical_json(params))),
+    )
+    return await cur.fetchone() is not None
+
+
+async def judge_values(
+    conn: Conn,
+    *,
+    metric: str,
+    metric_version: int,
+    judge_model: str,
+    rubric_version: int,
+    trace_ids: Sequence[UUID],
+) -> dict[UUID, float]:
+    """Non-NULL judge values of the given traces for one judge model and rubric version."""
+    cur = await conn.execute(
+        "SELECT trace_id, value FROM metric_values WHERE metric = %s AND metric_version = %s"
+        " AND params->>'judge_model' = %s AND (params->>'rubric_version')::int = %s"
+        " AND trace_id = ANY(%s) AND value IS NOT NULL",
+        (metric, metric_version, judge_model, rubric_version, list(trace_ids)),
+    )
+    return {r[0]: float(r[1]) for r in await cur.fetchall()}
+
+
+async def get_trace_stages(conn: Conn, trace_id: UUID) -> dict[str, Any] | None:
+    """The raw ``stages`` JSON of a trace, for readers that need fields newer than ``Trace``."""
+    cur = await conn.execute("SELECT stages FROM traces WHERE id = %s", (trace_id,))
+    row = await cur.fetchone()
+    return None if row is None else dict(row[0])
+
+
 async def get_metric_values(conn: Conn, trace_id: UUID) -> list[tuple[str, int, str, float | None]]:
     cur = await conn.execute(
         "SELECT metric, metric_version, params_hash, value FROM metric_values"
@@ -190,12 +249,13 @@ class StoredRun:
     git_commit: str
     status: str
     environment: dict[str, Any]
+    mode: str = "retrieval"
 
 
 async def get_run(conn: Conn, run_id: UUID) -> StoredRun | None:
     cur = await conn.execute(
         "SELECT id, build_id, config_hash, dataset, dataset_version, split, git_commit, status,"
-        " environment FROM runs WHERE id = %s",
+        " environment, mode FROM runs WHERE id = %s",
         (run_id,),
     )
     r = await cur.fetchone()
@@ -211,6 +271,7 @@ async def get_run(conn: Conn, run_id: UUID) -> StoredRun | None:
         git_commit=r[6],
         status=r[7],
         environment=r[8],
+        mode=r[9],
     )
 
 
@@ -308,8 +369,10 @@ async def get_trace_links(conn: Conn, trace_id: UUID) -> TraceLinks:
     )
     run_row = await cur.fetchone()
     cur = await conn.execute(
-        "SELECT conversation_id, message_id, id, status, text FROM generations"
-        " WHERE trace_id = %s ORDER BY (status = 'completed') DESC, started_at DESC, id DESC"
+        "SELECT g.conversation_id, g.message_id, g.id FROM generations g"
+        " JOIN conversations c ON c.id = g.conversation_id AND c.deleted_at IS NULL"
+        " WHERE g.trace_id = %s"
+        " ORDER BY (g.status = 'completed') DESC, g.started_at DESC, g.id DESC"
         " LIMIT 1",
         (trace_id,),
     )
@@ -347,7 +410,8 @@ async def chunk_infos(conn: Conn, chunk_ids: Sequence[UUID]) -> dict[UUID, Chunk
         return {}
     cur = await conn.execute(
         "SELECT c.id, c.document_id, d.filename, c.heading_path, c.start_char, c.end_char,"
-        " c.token_count, substr(d.text, c.start_char + 1, LEAST(c.end_char - c.start_char, 300))"
+        " c.token_count,"
+        " substr(d.text || '', c.start_char + 1, LEAST(c.end_char - c.start_char, 300))"
         " FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ANY(%s)",
         (list(chunk_ids),),
     )

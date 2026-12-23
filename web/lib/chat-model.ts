@@ -1,5 +1,5 @@
 /** Pure chat state logic: SSE event reducer, REST->view mapping, citation text splitting. */
-import type { ApiCitation, ApiMessage, GenerationStatus } from "./api";
+import type { ApiCitation, ApiLanguage, ApiMessage, GenerationStatus } from "./api";
 
 export interface Source {
   marker: string;
@@ -30,8 +30,12 @@ export interface ChatMessage {
   finishReason: string | null;
   /** Link target for the trace viewer; null until the generation is persisted. */
   traceId: string | null;
-  /** Character ranges (in `text`) of sentences the verifier marked unsupported. */
-  unsupported: Array<{ start: number; end: number }>;
+  /** Sentences the verifier flagged (anything but supported), as ranges in `text`. */
+  unsupported: Array<{ start: number; end: number; verdict?: string }>;
+  /** Generations kept for this message (regenerate keeps the older ones). */
+  generationCount?: number;
+  /** Server-computed language of `text`; absent while streaming (the UI then falls back to detectLang). */
+  language?: ApiLanguage;
 }
 
 export const TERMINAL_EVENTS = new Set([
@@ -96,7 +100,7 @@ export function applyEvent(m: ChatMessage, type: string, p: Payload): ChatMessag
           }
         }
       }
-      return { ...m, sources, status: "completed" };
+      return { ...m, sources, unsupported: flaggedFromSentences(p.sentences), status: "completed" };
     }
     case "generation.cancelled":
       return { ...m, status: "cancelled" };
@@ -115,9 +119,26 @@ export function applyEvent(m: ChatMessage, type: string, p: Payload): ChatMessag
   }
 }
 
+/** Stored answers carry only the failure code. Same texts as `FAILURE_MESSAGES` in the API. */
+const FAILURES: Record<string, [message: string, retryable: boolean]> = {
+  llm_timeout: ["The model took too long to answer.", true],
+  llm_rate_limited: ["The model provider is rate limiting requests.", true],
+  llm_provider_error: ["The model provider failed.", true],
+  llm_bad_request: ["The model rejected the request.", false],
+  llm_error: ["The model failed.", false],
+  context_overflow: ["The question and its sources do not fit the model's context budget.", false],
+  interrupted: ["The server restarted or shut down during this answer.", true],
+  internal_error: ["Internal error while generating the answer.", false],
+};
+
 function errorFromApi(e: unknown): GenerationError | null {
   if (e == null) return null;
-  if (typeof e === "string") return { code: "error", message: e, retryable: false };
+  if (typeof e === "string") {
+    const known = Object.hasOwn(FAILURES, e) ? FAILURES[e] : undefined;
+    return known
+      ? { code: e, message: known[0], retryable: known[1] }
+      : { code: "error", message: e, retryable: false };
+  }
   if (typeof e === "object") {
     const o = e as Payload;
     return {
@@ -132,6 +153,7 @@ function errorFromApi(e: unknown): GenerationError | null {
 export function citationsToSources(cs: ApiCitation[]): Record<string, Source> {
   const out: Record<string, Source> = {};
   for (const c of cs) {
+    if (!c.marker) continue; // sentinel row of an uncited sentence
     out[c.marker] = {
       marker: c.marker,
       chunk_id: c.chunk_id,
@@ -144,26 +166,66 @@ export function citationsToSources(cs: ApiCitation[]): Record<string, Source> {
   return out;
 }
 
-/** Distinct sentence spans whose citation verdict is "unsupported" (verdict is null today). */
-export function unsupportedRanges(cs: ApiCitation[]): Array<{ start: number; end: number }> {
-  const seen = new Set<string>();
-  const out: Array<{ start: number; end: number }> = [];
-  for (const c of cs) {
-    if (c.verdict !== "unsupported") continue;
-    const k = `${c.sentence_start}:${c.sentence_end}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push({ start: c.sentence_start, end: c.sentence_end });
+export interface Flagged {
+  start: number;
+  end: number;
+  verdict?: string;
+}
+
+/** v1 flags and never removes: every verdict except "supported" is marked. */
+export function isFlagged(verdict: unknown): verdict is string {
+  return typeof verdict === "string" && verdict !== "supported";
+}
+
+/** Flagged sentences from the `sentences` of a verification.completed payload. */
+export function flaggedFromSentences(sentences: unknown): Flagged[] {
+  if (!Array.isArray(sentences)) return [];
+  const out: Flagged[] = [];
+  for (const s of sentences) {
+    const o = (s ?? {}) as Payload;
+    const start = num(o.start);
+    const end = num(o.end);
+    if (isFlagged(o.verdict) && start !== null && end !== null) out.push({ start, end, verdict: o.verdict });
   }
   return out;
 }
 
-export const ABSTAIN_PHRASE = "I could not find this in your documents.";
+/** Flagged sentences from reloaded citation rows (one verdict per sentence, repeated per row). */
+export function flaggedFromCitations(cs: ApiCitation[]): Flagged[] {
+  const seen = new Set<string>();
+  const out: Flagged[] = [];
+  for (const c of cs) {
+    if (!isFlagged(c.verdict)) continue;
+    const k = `${c.sentence_start}:${c.sentence_end}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ start: c.sentence_start, end: c.sentence_end, verdict: c.verdict });
+  }
+  return out;
+}
+
+export const ABSTAIN_PHRASES: readonly string[] = [
+  "I could not find this in your documents.",
+  "আপনার নথিগুলোতে এর উত্তর পাওয়া যায়নি।",
+];
+export const ABSTAIN_PHRASE = ABSTAIN_PHRASES[0];
+
+/** Mirrors backend normalise_abstention (ADR-0040 section 10): markers, NFC, casefold,
+ * whitespace, surrounding quotes, final "." or danda. */
+export function normaliseAbstention(text: string): string {
+  const quotes = /^["'\u201c\u201d\u2018\u2019\u00ab\u00bb\s]+|["'\u201c\u201d\u2018\u2019\u00ab\u00bb\s]+$/g;
+  let t = text.replace(/\s*\[c\d+\]/g, "").normalize("NFC").toLowerCase();
+  t = t.split(/\s+/).filter(Boolean).join(" ").replace(quotes, "");
+  t = t.replace(/[.\u0964]+$/, "").trimEnd();
+  return t.replace(quotes, "");
+}
+
+const NORMALISED_ABSTAIN = new Set(ABSTAIN_PHRASES.map(normaliseAbstention));
 
 /** True when the engine declined to answer (no usable context), not a normal answer. */
 export function isAbstain(m: Pick<ChatMessage, "text" | "finishReason" | "role">): boolean {
   if (m.role !== "assistant") return false;
-  return m.finishReason === "no_context" || m.text.trim() === ABSTAIN_PHRASE;
+  return m.finishReason === "no_context" || NORMALISED_ABSTAIN.has(normaliseAbstention(m.text));
 }
 
 interface MdNode {
@@ -218,7 +280,10 @@ export function fromApiMessage(m: ApiMessage): ChatMessage {
     error: g ? errorFromApi(g.error) : null,
     finishReason: g?.finish_reason ?? null,
     traceId: g?.trace_id ?? null,
-    unsupported: g ? unsupportedRanges(g.citations ?? []) : [],
+    unsupported: g ? flaggedFromCitations(g.citations ?? []) : [],
+    generationCount: m.generation_count ?? (g ? 1 : 0),
+    // Omit (not undefined) when the server sent none, so deep-equality merges stay stable.
+    ...((g?.language ?? m.language) ? { language: (g?.language ?? m.language) as ApiLanguage } : {}),
   };
 }
 

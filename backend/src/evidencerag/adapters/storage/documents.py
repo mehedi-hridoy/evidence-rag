@@ -10,6 +10,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
+from evidencerag.core.language import Language
 from evidencerag.domain.document import ParsedDocument, Section
 from evidencerag.domain.ids import DocumentId
 
@@ -43,11 +44,12 @@ async def insert_or_get(
     filename: str,
     content_hash: str,
     parsed: ParsedDocument,
+    language: Language,
 ) -> StoredDocument:
     cur = await conn.execute(
         "INSERT INTO documents"
-        " (collection_id, filename, content_hash, parser_version, text, sections)"
-        " VALUES (%s, %s, %s, %s, %s, %s)"
+        " (collection_id, filename, content_hash, parser_version, text, sections, language)"
+        " VALUES (%s, %s, %s, %s, %s, %s, %s)"
         " ON CONFLICT (collection_id, content_hash) DO NOTHING"
         " RETURNING id",
         (
@@ -57,6 +59,7 @@ async def insert_or_get(
             parsed.parser_version,
             parsed.text,
             Jsonb(sections_to_json(parsed.sections)),
+            language,
         ),
     )
     row = await cur.fetchone()
@@ -134,8 +137,11 @@ async def get_passage(
         raise ValueError("passage range is outside the document")
     lo = max(start - context_chars, 0)
     cur = await conn.execute(
-        "SELECT filename, char_length(text), substr(text, %s + 1, %s),"
-        " substr(text, %s + 1, %s), substr(text, %s + 1, %s) FROM documents WHERE id = %s",
+        # ``text || ''`` detoasts the whole value first: PostgreSQL 18.2 fails on substr of a
+        # compressed multibyte column (tests/integration/test_multibyte_slices.py).
+        "SELECT filename, char_length(text), substr(text || '', %s + 1, %s),"
+        " substr(text || '', %s + 1, %s), substr(text || '', %s + 1, %s)"
+        " FROM documents WHERE id = %s",
         (
             lo,
             start - lo,
@@ -177,18 +183,24 @@ class DocumentSummary:
     content_hash: str
     created_at: datetime
     char_count: int  # characters of normalized text
+    language: str | None  # "en" | "bn" | "other"; None until backfilled
 
 
 async def list_for_collection(conn: Conn, collection_id: UUID) -> list[DocumentSummary]:
     """Oldest upload first (UUIDv7 ids sort by creation time)."""
     cur = await conn.execute(
-        "SELECT id, filename, content_hash, created_at, char_length(text) FROM documents"
+        "SELECT id, filename, content_hash, created_at, char_length(text), language FROM documents"
         " WHERE collection_id = %s ORDER BY id",
         (collection_id,),
     )
     return [
         DocumentSummary(
-            id=DocumentId(r[0]), filename=r[1], content_hash=r[2], created_at=r[3], char_count=r[4]
+            id=DocumentId(r[0]),
+            filename=r[1],
+            content_hash=r[2],
+            created_at=r[3],
+            char_count=r[4],
+            language=r[5],
         )
         for r in await cur.fetchall()
     ]

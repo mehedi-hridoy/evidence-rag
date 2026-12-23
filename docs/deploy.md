@@ -29,6 +29,66 @@ rebuild web after changing it).
 
 - Embedder: `WITH_MODEL=true docker compose --profile app build api` (adds torch and
   sentence-transformers, large image), then set `EVIDENCERAG_EMBEDDER=e5` in `backend/.env`.
-  The model downloads on first use.
+  The image bakes the pinned e5, reranker and NLI models (safetensors only) at build time and
+  runs with `HF_HUB_OFFLINE=1`; nothing downloads at runtime. Check offline loading with
+  `docker run --rm --network none --entrypoint python <image> -m evidencerag.adapters.model_cache check`.
 - LLM: in `backend/.env` set `EVIDENCERAG_LLM_PROVIDER=openai`, `EVIDENCERAG_LLM_API_KEY=...`,
   and optionally `EVIDENCERAG_LLM_BASE_URL` / `EVIDENCERAG_LLM_MODEL`.
+
+## Smoke test
+
+`scripts/smoke.sh [BASE_URL]` (default `http://127.0.0.1:8000`) runs health, upload, index build, chat, stream and citation checks against the stack, and prints PASS or FAIL.
+
+## Production (public instance)
+
+Requires Docker Compose v2.24.4 or newer (the prod override uses `!reset`/`!override`); check with `docker compose version`.
+
+Caddy terminates TLS (automatic Let's Encrypt) and is the only service publishing ports
+(80/443). `/api/*` goes to api:8000 (response buffering off for SSE), everything else to
+web:3000, on one origin. api, web and db publish no host ports. The `app` profile is
+unchanged. See ADR-0037.
+
+1. VPS with Docker and the compose plugin; clone the repo.
+2. DNS: an A record (and AAAA if IPv6) for `$DOMAIN` pointing at the VPS. It must resolve
+   before first start or the certificate request fails.
+3. Firewall: allow inbound 22 (ssh), 80 and 443 (tcp, and 443/udp for HTTP/3) only.
+   Note Docker-published ports bypass ufw; only Caddy publishes any, which keeps this safe.
+4. `cp .env.prod.example .env.prod` and set `DOMAIN`, `ACME_EMAIL`, `POSTGRES_PASSWORD`,
+   `EVIDENCERAG_ACCESS_KEYS` and the LLM variables.
+5. Start (`NEXT_PUBLIC_API_BASE` is set to `https://$DOMAIN` by the override and baked in at
+   build time):
+
+       alias dcp='docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml --profile prod'
+       dcp up -d --build
+
+   Check: `curl https://$DOMAIN/api/v1/health`.
+
+Real embedder (e5): set `WITH_MODEL=true` and `EVIDENCERAG_EMBEDDER=e5` in `.env.prod`, then
+`dcp build api && dcp up -d`. The image is large; it bakes the pinned e5, reranker and NLI models
+and runs offline (`HF_HUB_OFFLINE=1`), so there is no model cache volume.
+Hosts that ran an older version should `docker volume rm <project>_hfcache`.
+
+Backups (host cron, daily 03:15, keep 14 days):
+
+    15 3 * * * cd /opt/evidence-rag && docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml exec -T db pg_dump -U evidencerag evidencerag | gzip > /var/backups/evidencerag-$(date +\%F).sql.gz && find /var/backups -name 'evidencerag-*.sql.gz' -mtime +14 -delete
+
+Updating: `git pull && dcp up -d --build` (migrations run on api start; Caddy keeps its
+certificates in the `caddy_data` volume).
+If the update changes the `db` image, follow "Upgrading the Postgres image" below first.
+
+Logs: `dcp logs -f --tail=100 api` (also `web`, `caddy`, `db`).
+
+## Upgrading the Postgres image (18.2 to 18.7, #204)
+Same major version and same Debian release, so an existing `pgdata` volume starts on the new image without a dump and restore, and no reindex is needed. Take a backup first, outside the repo.
+
+Local development:
+
+```bash
+docker compose exec -T db pg_dump -U evidencerag -Fc evidencerag > ~/evidencerag-before-18.7.dump
+docker compose up -d --wait db    # recreates the container on the new image, keeps the volume
+docker compose exec db psql -U evidencerag -d evidencerag -c 'ALTER EXTENSION vector UPDATE'
+```
+
+Production: the same three steps with the `dcp` alias above instead of `docker compose` (same database user and name), and the dump in `/var/backups`. Do them after `git pull` and before `dcp up -d --build`.
+
+`ALTER EXTENSION` applies per database. Until it is run, vector search keeps working with the older extension version.

@@ -63,11 +63,7 @@ def _assert_clean_error(response) -> None:  # type: ignore[no-untyped-def]
 @pytest.mark.parametrize(
     "name",
     [
-        "../../x.md",
-        "..\\..\\x.md",
-        "/etc/passwd.md",
         "é日本語.md",
-        "‮gnp.md",  # RTL override
         "שלום.md",
         "a" * 252 + ".md",
         "a b  c.md",
@@ -352,8 +348,9 @@ def test_request_body_over_limit_is_413_via_content_length(client: TestClient) -
 
 def test_request_just_under_limit_is_accepted(client: TestClient) -> None:
     cid = _cid(client)
-    n = MAX_REQ // MAX_FILE - 1
-    files = [("files", (f"{i}.md", bytes([65 + i]) * MAX_FILE)) for i in range(n)]
+    # A file at the limit plus a second one, leaving 4 KiB for the multipart framing.
+    sizes = [MAX_FILE, MAX_REQ - MAX_FILE - 4096]
+    files = [("files", (f"{i}.md", bytes([65 + i]) * size)) for i, size in enumerate(sizes)]
     assert _up(client, cid, files).status_code == 200
 
 
@@ -735,3 +732,22 @@ def test_db_outage_gives_503_or_500_envelope_without_leak(migrated_db_url: str) 
     assert response.headers["X-Request-ID"]
     assert set(response.json()["error"]) == {"code", "message", "retryable"}
     _no_leak(response, "does_not_exist_xyz", "postgres", "password")
+
+
+@pytest.mark.parametrize(
+    ("name", "stored"),
+    [
+        ("../../x.md", "x.md"),
+        ("..\\..\\x.md", "x.md"),
+        ("/etc/passwd.md", "passwd.md"),
+        ("\u202egnp.md", "gnp.md"),
+    ],
+)
+def test_path_and_bidi_filenames_are_reduced_never_500(
+    client: TestClient, migrated_db_url: str, name: str, stored: str
+) -> None:
+    cid = _cid(client)
+    response = _up(client, cid, [("files", (name, b"hello"))])
+    assert response.status_code == 200, response.text
+    assert response.json()["documents"][0]["filename"] == stored
+    assert _doc_count(migrated_db_url) == 1

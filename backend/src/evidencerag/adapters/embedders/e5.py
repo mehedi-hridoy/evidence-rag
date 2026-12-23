@@ -9,9 +9,10 @@ import anyio.to_thread
 import numpy as np
 
 from evidencerag.core.embedding import EmbedKind, Vector
+from evidencerag.model_pins import E5_MODEL_ID, E5_REVISION
 
-MODEL_ID = "intfloat/multilingual-e5-small"
-REVISION = "614241f622f53c4eeff9890bdc4f31cfecc418b3"
+MODEL_ID = E5_MODEL_ID
+REVISION = E5_REVISION
 DIM = 384
 MAX_TOKENS = 512
 PREFIXES: Mapping[EmbedKind, str] = {"query": "query: ", "passage": "passage: "}

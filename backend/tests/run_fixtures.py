@@ -16,6 +16,7 @@ from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
+from evidencerag.core.embedding import Embedder
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.document import Section
 from evidencerag.domain.ids import ChunkId, DocumentId
@@ -74,7 +75,9 @@ def run_async[T](url: str, scenario: Callable[[Pool], Awaitable[T]]) -> T:
     return asyncio.run(main())
 
 
-async def make_world(pool: Pool, *, tokens_per_chunk: int = 1) -> World:
+async def make_world(
+    pool: Pool, *, tokens_per_chunk: int = 1, embedder: Embedder | None = None
+) -> World:
     async with pool.connection() as conn, conn.transaction():
         coll = await collections_repo.insert(conn, "c")
         for name, text in (("a.md", DOC_A), ("b.md", DOC_B)):
@@ -84,13 +87,14 @@ async def make_world(pool: Pool, *, tokens_per_chunk: int = 1) -> World:
                 filename=name,
                 content_hash=content_hash(text),
                 parsed=fake_parser(text.encode()),
+                language="en",
             )
     out = await build_svc.build_index(
         pool,
         collection_id=coll.id,
         chunker=windowed_chunker(tokens_per_chunk),
         tokenizer=FakeTokenizer(),
-        embedder=CachedEmbedder(FakeEmbedder(), PgEmbeddingCache(pool)),
+        embedder=CachedEmbedder(embedder or FakeEmbedder(), PgEmbeddingCache(pool)),
         activate=True,
     )
     async with pool.connection() as conn:
@@ -115,9 +119,14 @@ def question(
     text: str,
     qtype: str = "direct",
     evidence: Sequence[tuple[str, str]] = (("a.md", "alpha_0001"),),
+    *,
+    language: str | None = None,
+    register: str | None = None,
 ) -> dict[str, Any]:
     answerable = qtype != "unanswerable"
+    extra = {k: v for k, v in (("language", language), ("register", register)) if v}
     return {
+        **extra,
         "id": qid,
         "question": text,
         "type": qtype,
@@ -126,3 +135,35 @@ def question(
         "reference_answer": "ref" if answerable else "",
         "evidence": [{"doc": d, "text": t} for d, t in evidence] if answerable else [],
     }
+
+
+# --- golden B (ADR-0040 §11): English and Bangla documents, language/register-tagged questions ---
+
+GOLDEN_B_DOCS = {
+    "en.md": "The company net income grew by twelve percent in 2024 and costs stayed flat.\n",
+    "bn.md": "কোম্পানির নিট আয় ২০২৪ সালে বারো শতাংশ বেড়েছে এবং খরচ অপরিবর্তিত ছিল।\n",
+    # 11 Bangla letters inside ~70 English ones: stays "en" under the 30% rule.
+    "mixed.md": "The annual report is short. Costs stayed flat. রিপোর্ট সংক্ষিপ্ত। Revenue grew.\n",
+}
+
+# (id, query language, register, type, evidence quotes) -> evidence language, gold pair cell:
+#  gb-1 en-en | gb-2 en-bn | gb-3 bn-en | gb-4 bn-bn | gb-5 bn-bn colloquial | gb-6 bn-bn dialect
+#  gb-7 bn, unanswerable (no evidence language) | gb-8 en, letterless evidence ("other")
+_GOLDEN_B: tuple[tuple[str, str, str, str, tuple[tuple[str, str], ...]], ...] = (
+    ("gb-1", "en", "standard", "direct", (("en.md", "net income grew"),)),
+    ("gb-2", "en", "standard", "direct", (("bn.md", "নিট আয়"),)),
+    ("gb-3", "bn", "standard", "direct", (("en.md", "costs stayed flat"),)),
+    ("gb-4", "bn", "standard", "direct", (("bn.md", "বারো শতাংশ"),)),
+    ("gb-5", "bn", "colloquial", "direct", (("mixed.md", "রিপোর্ট সংক্ষিপ্ত"),)),
+    ("gb-6", "bn", "dialect", "direct", (("bn.md", "খরচ অপরিবর্তিত"),)),
+    ("gb-7", "bn", "standard", "unanswerable", ()),
+    ("gb-8", "en", "standard", "direct", (("en.md", "2024"),)),
+)
+# gb-8's quote has letters? "2024" has none: letterless -> "other".
+
+
+def golden_b_rows() -> list[dict[str, Any]]:
+    return [
+        question(qid, f"query {qid}", qtype, evidence, language=lang, register=reg)
+        for qid, lang, reg, qtype, evidence in _GOLDEN_B
+    ]

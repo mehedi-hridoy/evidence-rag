@@ -43,12 +43,17 @@ def to_generation(row: TupleRow) -> Generation:
 
 
 async def insert_streaming(
-    conn: Conn, *, message_id: UUID, conversation_id: UUID, build_id: UUID
+    conn: Conn,
+    *,
+    message_id: UUID,
+    conversation_id: UUID,
+    build_id: UUID,
+    idempotency_key: str | None = None,
 ) -> GenerationId:
     cur = await conn.execute(
-        "INSERT INTO generations (message_id, conversation_id, build_id) VALUES (%s, %s, %s)"
-        " RETURNING id",
-        (message_id, conversation_id, build_id),
+        "INSERT INTO generations (message_id, conversation_id, build_id, idempotency_key)"
+        " VALUES (%s, %s, %s, %s) RETURNING id",
+        (message_id, conversation_id, build_id, idempotency_key),
     )
     row = await cur.fetchone()
     if row is None:
@@ -57,9 +62,42 @@ async def insert_streaming(
 
 
 async def get(conn: Conn, generation_id: UUID) -> Generation | None:
-    cur = await conn.execute("SELECT " + COLS + " FROM generations WHERE id = %s", (generation_id,))
+    """None also when its chat is deleted (ADR-0049)."""
+    cur = await conn.execute(
+        "SELECT " + COLS + " FROM generations WHERE id = %s AND EXISTS (SELECT 1 FROM"
+        " conversations c WHERE c.id = generations.conversation_id AND c.deleted_at IS NULL)",
+        (generation_id,),
+    )
     row = await cur.fetchone()
     return None if row is None else to_generation(row)
+
+
+async def streaming_id(conn: Conn, conversation_id: UUID) -> UUID | None:
+    """The conversation's running generation, if any (at most one, ADR-0030)."""
+    cur = await conn.execute(
+        "SELECT id FROM generations WHERE conversation_id = %s AND status = 'streaming'",
+        (conversation_id,),
+    )
+    row = await cur.fetchone()
+    return None if row is None else UUID(str(row[0]))
+
+
+async def by_idempotency_key(conn: Conn, message_id: UUID, key: str) -> GenerationId | None:
+    cur = await conn.execute(
+        "SELECT id FROM generations WHERE message_id = %s AND idempotency_key = %s",
+        (message_id, key),
+    )
+    row = await cur.fetchone()
+    return None if row is None else GenerationId(row[0])
+
+
+async def list_for_message(conn: Conn, message_id: UUID) -> list[Generation]:
+    """All generations of a message, newest first."""
+    cur = await conn.execute(
+        "SELECT " + COLS + " FROM generations WHERE message_id = %s ORDER BY id DESC",
+        (message_id,),
+    )
+    return [to_generation(r) for r in await cur.fetchall()]
 
 
 async def finish(
@@ -102,7 +140,7 @@ async def insert_citations(
     async with conn.cursor() as cur:
         await cur.executemany(
             "INSERT INTO citations (generation_id, sentence_idx, marker, sentence_start,"
-            " sentence_end, chunk_id) VALUES (%s, %s, %s, %s, %s, %s)",
+            " sentence_end, chunk_id, verdict) VALUES (%s, %s, %s, %s, %s, %s, %s)",
             [
                 (
                     generation_id,
@@ -111,6 +149,7 @@ async def insert_citations(
                     c.sentence_start,
                     c.sentence_end,
                     c.chunk_id,
+                    c.verdict,
                 )
                 for c in citations
             ],
@@ -144,7 +183,7 @@ def to_citation(row: TupleRow) -> Citation:
 async def list_citations(conn: Conn, generation_id: UUID) -> list[Citation]:
     cur = await conn.execute(
         CITATION_SELECT + " WHERE ci.generation_id = %s"
-        " ORDER BY ci.sentence_idx, substring(ci.marker from 2)::numeric",
+        " ORDER BY ci.sentence_idx, NULLIF(substring(ci.marker from 2), '')::numeric",
         (generation_id,),
     )
     return [to_citation(r) for r in await cur.fetchall()]

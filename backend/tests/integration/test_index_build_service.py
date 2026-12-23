@@ -65,6 +65,7 @@ async def _seed(pool: Pool, texts: Sequence[str]) -> UUID:
                 filename=f"{content_hash(t)[:6]}.md",
                 content_hash=content_hash(t),
                 parsed=fake_parser(t.encode()),
+                language="en",
             )
     return coll.id
 
@@ -196,6 +197,7 @@ async def _seed_more(pool: Pool, cid: UUID, text: str) -> None:
             filename="more.md",
             content_hash=content_hash(text),
             parsed=fake_parser(text.encode()),
+            language="en",
         )
 
 

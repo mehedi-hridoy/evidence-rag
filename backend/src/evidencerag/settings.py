@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,9 +11,13 @@ class Settings(BaseSettings):
     db_timeout_s: float = 2.0
 
     # Upload limits (ING-1, #15).
-    max_file_bytes: int = 2 * 1024 * 1024
+    max_file_bytes: int = 20 * 1024 * 1024
     max_files_per_request: int = 200
-    max_request_bytes: int = 16 * 1024 * 1024
+    # One file at the limit plus multipart overhead. deploy/Caddyfile and web/lib/files.ts must
+    # agree (tests/unit/test_upload_limits.py).
+    max_request_bytes: int = 21 * 1024 * 1024
+    max_pdf_pages: int = 500
+    max_pdf_chars: int = 4 * 1024 * 1024  # characters of text; .md and .txt files too
 
     # LLM (PLT-1, ADR-0032 §8). Default is the deterministic fake: no API key needed.
     llm_provider: Literal["fake", "openai"] = "fake"
@@ -21,12 +25,43 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_api_key: SecretStr = SecretStr("")
     llm_first_token_timeout_s: float = 30.0
+    # Thinking off for every role (ADR-0041 §2). None for providers that reject the field.
+    llm_reasoning_effort: str | None = "none"
+    # Cache namespace is f"{provider}:{llm_runtime_id}" (ADR-0041 §3), e.g. "ollama@0.40.22".
+    # Empty falls back to the base URL.
+    llm_runtime_id: str = ""
+
+    @field_validator("llm_reasoning_effort", mode="before")
+    @classmethod
+    def _blank_effort_is_unset(cls, v: object) -> object:
+        # Env vars arrive as strings: "" (or "null") is how a deployment turns the field off.
+        if isinstance(v, str) and v.strip().lower() in {"", "null"}:
+            return None
+        return v
+
     llm_price_in_per_mtok: float | None = None
     llm_price_out_per_mtok: float | None = None
+    # The LLM context window; history is trimmed to fit it (ADR-0047). 8192 matches
+    # deploy/llm/models.lock; raise it for remote models.
+    llm_num_ctx: int = Field(default=8192, gt=1024)
     llm_model: str = "gpt-4o-mini"
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.
     embedder: Literal["e5", "fake"] = "e5"
+    # Cross-encoder reranker (RET-4): needs the `model` extra; "fake" for tests and CI.
+    reranker: Literal["cross_encoder", "fake"] = "cross_encoder"
+    # Claim verifier (ANS-4). None follows the embedder: nli with e5, fake otherwise.
+    # The local NLI model (nli-deberta-v3-xsmall) is English-only (ADR-0038); llm is the
+    # multilingual option (one cached call per answer, logged in llm_calls).
+    verifier: Literal["nli", "llm", "fake"] | None = None
+    # Verifier for answers or contexts containing Bangla (ADR-0041 §8). None means mnli when the
+    # models are installed (embedder=e5), else fake. The English NLI never sees Bangla.
+    multilingual_verifier: Literal["mnli", "llm", "fake"] | None = None
+    verifier_supported_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    verifier_misattributed_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
+    # The 10 s default fits nli/mnli (chat uses mnli, ADR-0041 §8), not the llm verifier, which
+    # measured 16.7 s for 2 claims: raise it before using verifier=llm.
+    verifier_timeout_s: float = 10.0
     max_concurrent_builds: int = Field(default=1, ge=1)  # per process; extra starts get 409
     build_shutdown_grace_s: float = 5.0
     chunk_tokens: int = 256
@@ -37,9 +72,28 @@ class Settings(BaseSettings):
 
     db_pool_max: int = 10
 
+    # /docs, /redoc, /openapi.json. Prod sets EVIDENCERAG_EXPOSE_DOCS=false.
+    expose_docs: bool = True
+
+    # Launch access control (ADR-0037). Empty = auth off. Comma-separated list of keys.
+    access_keys: SecretStr = SecretStr("")
+    # CIDRs of reverse proxies whose X-Forwarded-For is honoured (JSON list in the env).
+    trusted_proxies: list[str] = []
+    rate_limit_enabled: bool = True
+    rate_limit_messages_global_per_min: int = Field(default=60, ge=1)
+    rate_limit_messages_per_min: int = Field(default=10, ge=1)
+    rate_limit_uploads_per_min: int = Field(default=20, ge=1)
+    rate_limit_builds_per_min: int = Field(default=5, ge=1)
+    rate_limit_other_per_min: int = Field(default=120, ge=1)
+
     # Chat (ADR-0030..0032). Run ONE uvicorn worker (ADR-0031 §9).
     llm_total_timeout_s: float = 120.0
+    eval_verify_timeout_s: float = 120.0  # ADR-0040 §6; per answer, the only default
+    rewrite_timeout_s: float = 10.0  # follow-up query rewrite call (ADR-015)
     sse_heartbeat_s: float = 15.0
     generation_cancel_wait_s: float = 5.0
     generation_shutdown_grace_s: float = 5.0
     max_question_chars: int = 4000
+    max_concurrent_generations: int = Field(default=8, ge=1)  # process-wide; over it: 503 busy
+    # The local-runtime profile (timeouts 180/300 s, 2 generations, 2 messages/min globally) is
+    # deploy/llm/local.env; the defaults above stay for the fake LLM and tests (ADR-0041 §8).

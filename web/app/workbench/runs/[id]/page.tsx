@@ -5,10 +5,10 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric } from "@/components/workbench/common";
+import { AnswerBlockView } from "@/components/workbench/answer-block-view";
+import { COLS, Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric } from "@/components/workbench/common";
+import { AnswerSplitsView, SplitsView } from "@/components/workbench/splits-view";
 import { BUDGETS, THETAS, getRun, getRunItems } from "@/lib/workbench-api";
-
-const COLS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
 
 export default function RunDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -104,6 +104,9 @@ export default function RunDetailPage() {
               </table>
             )}
           </section>
+          <AnswerBlockView answer={d.answer} />
+          <SplitsView splits={d.splits} />
+          <AnswerSplitsView splits={d.answer?.splits} />
           <section>
             <h2 className="mb-1 font-medium">Theta sensitivity</h2>
             <table className={TABLE}>

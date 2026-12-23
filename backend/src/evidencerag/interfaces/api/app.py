@@ -5,20 +5,31 @@ from contextlib import asynccontextmanager
 import psycopg
 from fastapi import FastAPI
 from psycopg_pool import PoolTimeout
-from starlette.middleware.cors import CORSMiddleware
 
 from evidencerag.adapters.embedders.factory import make_embedder_pair
-from evidencerag.adapters.llm.cache import CachedLLMClient
-from evidencerag.adapters.llm.fake import FakeLLMClient
+from evidencerag.adapters.llm.factory import make_llm_clients
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
+from evidencerag.adapters.rerankers.factory import make_reranker
 from evidencerag.adapters.storage.db import create_pool
-from evidencerag.adapters.storage.llm_cache import PgLLMCacheStore
+from evidencerag.adapters.verifiers.factory import (
+    make_chat_multilingual_verifier,
+    make_chat_verifier,
+)
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.llm import LLMClient
+from evidencerag.core.rate_limit import Rate
+from evidencerag.core.verification import Thresholds
 from evidencerag.domain.document import Parser
+from evidencerag.domain.retrieval import Reranker
 from evidencerag.interfaces import parsers as parser_registry
+from evidencerag.interfaces.api.access import MIN_KEY_LEN, AccessControlMiddleware, parse_keys
 from evidencerag.interfaces.api.errors import register_error_handlers
-from evidencerag.interfaces.api.middleware import BodySizeLimitMiddleware, RequestIdMiddleware
+from evidencerag.interfaces.api.middleware import (
+    ApiHardeningHeadersMiddleware,
+    BodySizeLimitMiddleware,
+    EnvelopeCORSMiddleware,
+    RequestIdMiddleware,
+)
 from evidencerag.interfaces.api.routers import (
     collections,
     comparisons,
@@ -37,6 +48,7 @@ from evidencerag.services.engine import EngineDeps
 from evidencerag.services.generations import GenerationRegistry
 from evidencerag.services.index_build_jobs import IndexBuildJobs
 from evidencerag.services.lexical_index import LexicalIndexCache
+from evidencerag.services.parse_queue import ParseQueue
 from evidencerag.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -57,40 +69,30 @@ def create_app(
     settings = settings or Settings()
     if settings.llm_provider == "openai" and not settings.llm_api_key.get_secret_value():
         raise RuntimeError("EVIDENCERAG_LLM_PROVIDER=openai requires EVIDENCERAG_LLM_API_KEY")
+    access_keys = parse_keys(settings.access_keys.get_secret_value())
+    if any(len(k) < MIN_KEY_LEN for k in access_keys):
+        raise RuntimeError(f"EVIDENCERAG_ACCESS_KEYS entries must be at least {MIN_KEY_LEN} chars")
     configure_logging()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         embedder, tokenizer = make_embedder_pair(settings.embedder)  # may raise: before the pool
         embedder = query_embedder or embedder  # ONE instance: no second model load
+        reranker: Reranker | None = None
+        try:
+            reranker = make_reranker(settings.reranker)  # model loads lazily on first use
+        except RuntimeError:  # no `model` extra: only configs with rerank.enabled fail (clearly)
+            logger.warning("reranker unavailable; rerank.enabled configs will fail")
         pool = create_pool(settings.database_url, settings.db_pool_max)
         await pool.open(wait=False)
         app.state.pool = pool
         http_llm: OpenAICompatClient | None = None
         try:
-            chat_llm: LLMClient
-            if settings.llm_provider == "openai":
-                price = None
-                if settings.llm_price_in_per_mtok is not None and (
-                    settings.llm_price_out_per_mtok is not None
-                ):
-                    price = (settings.llm_price_in_per_mtok, settings.llm_price_out_per_mtok)
-                http_llm = OpenAICompatClient(
-                    settings.llm_base_url,
-                    settings.llm_api_key.get_secret_value(),
-                    first_token_timeout_s=settings.llm_first_token_timeout_s,
-                    price_per_mtok=price,
-                )
-                chat_llm = http_llm
-                # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
-                app.state.cached_llm = CachedLLMClient(
-                    http_llm,
-                    PgLLMCacheStore(pool),
-                    namespace=f"openai:{settings.llm_base_url}",
-                )
-            else:
-                chat_llm = FakeLLMClient(delay_s=settings.llm_fake_delay_s)
-                app.state.cached_llm = chat_llm
+            clients = make_llm_clients(settings, pool)
+            http_llm = clients.http
+            chat_llm = clients.raw
+            # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
+            app.state.cached_llm = clients.cached
             chat_llm = llm or chat_llm  # tests inject a configurable fake
             app.state.llm = chat_llm
             index_builds = IndexBuildJobs(
@@ -108,7 +110,31 @@ def create_app(
                 query_embedder=embedder,
                 llm=chat_llm,
                 llm_provider=settings.llm_provider,
+                num_ctx=settings.llm_num_ctx,
+                rewrite_timeout_s=settings.rewrite_timeout_s,
                 lexical=LexicalIndexCache(),
+                reranker=reranker,
+                verifier=make_chat_verifier(
+                    settings.verifier,
+                    embedder=settings.embedder,
+                    llm=chat_llm,  # never the replay cache: it is for evaluation runs only (PRD §6)
+                    llm_model=settings.llm_model,
+                    thresholds=Thresholds(
+                        supported=settings.verifier_supported_threshold,
+                        misattributed=settings.verifier_misattributed_threshold,
+                    ),
+                ),
+                multilingual_verifier=make_chat_multilingual_verifier(
+                    settings.multilingual_verifier,
+                    embedder=settings.embedder,
+                    llm=chat_llm,
+                    llm_model=settings.llm_model,
+                    thresholds=Thresholds(
+                        supported=settings.verifier_supported_threshold,
+                        misattributed=settings.verifier_misattributed_threshold,
+                    ),
+                ),
+                verify_timeout_s=settings.verifier_timeout_s,
             )
             chat_setup = ChatSetup(pool, settings)
             app.state.chat_setup = chat_setup
@@ -131,19 +157,41 @@ def create_app(
                 await http_llm.aclose()
             await pool.close()
 
-    app = FastAPI(title="EvidenceRAG", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(
+        title="EvidenceRAG",
+        version="0.1.0",
+        lifespan=lifespan,
+        docs_url="/docs" if settings.expose_docs else None,
+        redoc_url="/redoc" if settings.expose_docs else None,
+        openapi_url="/openapi.json" if settings.expose_docs else None,
+    )
     app.state.settings = settings
-    app.state.parsers = parser_registry.PARSERS if parsers is None else parsers
+    app.state.parsers = parser_registry.build_parsers(settings) if parsers is None else parsers
+    app.state.parse_queue = ParseQueue()
     register_error_handlers(app)
     # Last added is outermost: request IDs and logs cover the size-limit rejections too.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
-    app.add_middleware(RequestIdMiddleware)
     app.add_middleware(
-        CORSMiddleware,
+        AccessControlMiddleware,
+        access_keys=access_keys,
+        rates={
+            "messages": Rate(settings.rate_limit_messages_per_min),
+            "messages_global": Rate(settings.rate_limit_messages_global_per_min),
+            "uploads": Rate(settings.rate_limit_uploads_per_min),
+            "builds": Rate(settings.rate_limit_builds_per_min),
+            "other": Rate(settings.rate_limit_other_per_min),
+        },
+        trusted_proxies=settings.trusted_proxies,
+        rate_limit_enabled=settings.rate_limit_enabled,
+    )
+    app.add_middleware(RequestIdMiddleware)
+    app.add_middleware(ApiHardeningHeadersMiddleware)
+    app.add_middleware(
+        EnvelopeCORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Content-Type", "Idempotency-Key", "Last-Event-ID"],
-        expose_headers=["X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
+        expose_headers=["X-Request-ID", "Retry-After"],
     )
     app.include_router(health.router, prefix="/api/v1")
     app.include_router(collections.router, prefix="/api/v1")

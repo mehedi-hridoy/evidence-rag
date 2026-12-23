@@ -30,7 +30,7 @@ tests together with the code if you decide otherwise, and bump PARSER_VERSION)
 
 1. Normalisation. DEFAULT: decode UTF-8, strip a leading BOM, convert CRLF and lone CR
    to LF. Trailing whitespace is NOT stripped (keeps offsets simple and lossless
-   apart from line endings). Decide whether to also apply NFC; tests do not cover it.
+   apart from line endings). NFC is applied (md-0.1.1), before any offset is computed.
 2. What ``text`` is. DEFAULT: the raw Markdown source after normalisation, markup kept
    (``**``, links, code fences, front matter all stay). Stripping markup would make
    offsets depend on a renderer and break span resolution against the source.
@@ -62,14 +62,13 @@ Known gap: ``#`` lines inside HTML comments or ``<div>`` blocks still count as h
 
 import re
 
+from evidencerag.adapters.parsers.common import check_text, nfc
 from evidencerag.domain.document import ParsedDocument, Section
 
-PARSER_VERSION: str = "md-0.1.0"
+PARSER_VERSION: str = "md-0.1.1"
 
 _ATX = re.compile(r"^ {0,3}(#{1,6})(?:[ \t]+(.*))?$")
-_ATX_CLOSE = re.compile(r"(?:^|[ \t]+)#+[ \t]*$")
 _FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
-_ATTR = re.compile(r"\s*\{\s*#[^}]*\}\s*$")  # MkDocs/attr_list: "{ #slug }"
 _BLOCK_OPEN = re.compile(r"^ {0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)|^ {0,3}>")
 _SETEXT = re.compile(r"^ {0,3}(=+|-+)[ \t]*$")
 _BREAK = re.compile(r"^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$")
@@ -80,16 +79,48 @@ def _split_lines(text: str) -> list[str]:
     return re.findall(r"[^\n]*\n|[^\n]+", text)
 
 
+def _strip_attr(title: str) -> str:
+    """Drop a trailing MkDocs attr_list block ``{ #slug }`` (linear; no regex backtracking)."""
+    t = title.rstrip()
+    if not t.endswith("}"):
+        return title
+    body = t[:-1]
+    lo = body.rfind("}") + 1
+    i = body.find("{", lo)
+    while i != -1:
+        j = i + 1
+        while j < len(body) and body[j].isspace():
+            j += 1
+        if j < len(body) and body[j] == "#":
+            return title[:i]
+        i = body.find("{", i + 1)
+    return title
+
+
+def _strip_atx_close(text: str) -> str:
+    """Drop an optional closing ``#`` sequence (must follow whitespace or be the whole text)."""
+    t = text.rstrip(" \t")
+    head = t.rstrip("#")
+    if len(head) == len(t):
+        return text
+    if not head:
+        return ""
+    if head[-1] in " \t":
+        return head.rstrip(" \t")
+    return text
+
+
 def _clean(title: str) -> str:
-    return _ATTR.sub("", title).strip()
+    return _strip_attr(title).strip()
 
 
 def _normalise(data: bytes) -> str:
     text = data.decode("utf-8")  # strict; UnicodeDecodeError is a ValueError
-    text = text.removeprefix("\ufeff")
+    text = nfc(text.removeprefix("\ufeff"))
     text = text.replace("\r\n", "\n").replace("\r", "\n")
     if not text:
         raise ValueError("document is empty")
+    check_text(text)
     return text
 
 
@@ -126,7 +157,7 @@ def _scan_headings(lines: list[str], offsets: list[int]) -> list[tuple[int, int,
             fence = (m.group(1)[0], len(m.group(1)))
             para = None
         elif (m := _ATX.match(line)) is not None:
-            text = _clean(_ATX_CLOSE.sub("", (m.group(2) or "").strip()))
+            text = _clean(_strip_atx_close((m.group(2) or "").strip()))
             if text:
                 headings.append((offsets[i], len(m.group(1)), text))
             para = None

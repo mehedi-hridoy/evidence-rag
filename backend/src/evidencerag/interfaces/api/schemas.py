@@ -5,9 +5,26 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, Field, StringConstraints
 
+from evidencerag.core.language import Language
+
 
 def has_control_chars(value: str) -> bool:
     return any(unicodedata.category(ch) == "Cc" for ch in value)
+
+
+# Embeddings/overrides/isolates (U+202A-E, U+2066-9) and the implicit marks LRM, RLM, ALM.
+_BIDI = {chr(c) for c in (*range(0x202A, 0x202F), *range(0x2066, 0x206A), 0x200E, 0x200F, 0x061C)}
+
+
+def sanitize_filename(raw: str) -> str:
+    """Basename only (split on / and \\), bidi controls stripped, NFC. Empty when nothing is left.
+
+    Callers reject control characters and over-long names before this.
+    """
+    name = unicodedata.normalize("NFC", "".join(ch for ch in raw if ch not in _BIDI))
+    parts = [p for p in name.replace("\\", "/").split("/") if p.strip()]
+    base = parts[-1].strip() if parts else ""
+    return "" if base in (".", "..") else base
 
 
 def no_control_chars(value: str) -> str:
@@ -62,9 +79,10 @@ class UploadOut(BaseModel):
 
 
 class StartIndexBuildRequest(BaseModel):
-    """Fixed-size chunker settings; omitted fields default from settings."""
+    """Chunker settings; omitted fields default from settings (chunker defaults to fixed)."""
 
-    chunk_tokens: int | None = Field(default=None, ge=1, le=500)
+    chunker: Literal["fixed", "structure"] = "fixed"
+    chunk_tokens: int | None = Field(default=None, ge=32, le=500)  # 1 would mean ~400k chunks/doc
     overlap_tokens: int | None = Field(default=None, ge=0)
 
 
@@ -90,6 +108,7 @@ class DocumentOut(BaseModel):
     content_hash: str
     created_at: datetime
     char_count: int
+    language: str | None
 
 
 class DocumentListOut(BaseModel):
@@ -107,6 +126,10 @@ class CreateConversationRequest(BaseModel):
     collection_id: UUID
     pipeline_config_id: UUID | None = None
     title: ConversationTitle | None = None
+
+
+class RenameConversationRequest(BaseModel):
+    title: ConversationTitle
 
 
 class ConversationOut(BaseModel):
@@ -150,6 +173,8 @@ class GenerationOut(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     citations: list[CitationOut]
+    # Computed at read time from `text` (core.language.text_language); not stored.
+    language: Language = "other"
 
 
 class MessageOut(BaseModel):
@@ -159,6 +184,13 @@ class MessageOut(BaseModel):
     content: str | None
     created_at: datetime
     generation: GenerationOut | None
+    generation_count: int = 0
+    # Computed at read time from the shown text (core.language.text_language); not stored.
+    language: Language = "other"
+
+
+class GenerationListOut(BaseModel):
+    items: list[GenerationOut]
 
 
 class MessageListOut(BaseModel):
@@ -224,6 +256,7 @@ class RunDetailConfigOut(BaseModel):
 
 class _RunBase(BaseModel):
     id: UUID
+    mode: Literal["retrieval", "answer"]
     status: str
     created_at: datetime
     finished_at: datetime | None
@@ -258,12 +291,113 @@ class SensitivityOut(BaseModel):
     hit_at_budget: MetricOut
 
 
+class PairCellOut(BaseModel):
+    query_language: str
+    document_language: str
+    n_questions: int
+    metrics: list[MetricOut]
+
+
+class RegisterCellOut(BaseModel):
+    # "register" shadows a BaseModel attribute, so the field is renamed and aliased.
+    register_: str = Field(alias="register")
+    n_questions: int
+    metrics: list[MetricOut]
+
+
+class QueryLanguageCellOut(BaseModel):
+    language: str
+    n_questions: int
+    metrics: list[MetricOut]
+
+
+class RunSplitsOut(BaseModel):
+    document_language_basis: str
+    by_language_pair: list[PairCellOut]
+    by_register: list[RegisterCellOut]
+    by_query_language: list[QueryLanguageCellOut]
+
+
+class AbstentionOut(BaseModel):
+    n_unanswerable: int
+    n_answerable: int
+    tp: int
+    fp: int
+    fn: int
+    n_abstained: int  # tp + fp
+    precision: float | None
+    recall: float | None
+
+
+class MeanOut(BaseModel):
+    mean: float | None
+    n: int
+
+
+class VerdictsOut(BaseModel):
+    n_questions: int
+    claims_total: int
+    supported: int
+    misattributed: int
+    unsupported: int
+    uncited: int
+    micro: dict[str, float | None]
+    macro_supported_share: MeanOut
+
+
+class ParseErrorOut(BaseModel):
+    rate: float | None
+    n: int
+
+
+class CitationsOut(BaseModel):
+    total: int
+    unresolved: int
+
+
+class _AnswerCellOut(BaseModel):
+    n_questions: int  # run items in the cell, any status
+    n_items: int  # done items
+    abstention: AbstentionOut
+    verdicts: VerdictsOut
+    verify_parse_error: ParseErrorOut
+
+
+class AnswerLanguageCellOut(_AnswerCellOut):
+    language: str
+
+
+class AnswerRegisterCellOut(_AnswerCellOut):
+    # "register" shadows a BaseModel attribute, so the field is renamed and aliased.
+    register_: str = Field(alias="register")
+
+
+class AnswerSplitsOut(BaseModel):
+    by_query_language: list[AnswerLanguageCellOut]
+    by_register: list[AnswerRegisterCellOut]
+    unlabelled_query_language: int
+    unlabelled_register: int
+
+
+class AnswerReportOut(BaseModel):
+    metric_version: int
+    n_items: int
+    abstention: AbstentionOut
+    verdicts: VerdictsOut
+    verify_parse_error: ParseErrorOut
+    length_count: int
+    citations: CitationsOut
+    splits: AnswerSplitsOut | None  # None when the run has no strata
+
+
 class RunDetailOut(_RunBase):
+    answer: AnswerReportOut | None  # only answer runs
     config: RunDetailConfigOut
     environment: dict[str, Any]
     metric_version: int
     by_type: list[TypeBreakdownOut]
     sensitivity: list[SensitivityOut]
+    splits: RunSplitsOut | None
 
 
 class RunItemOut(BaseModel):
@@ -327,6 +461,48 @@ class ComparedQuestionOut(BaseModel):
     trace_b: UUID
 
 
+class CellComparisonOut(BaseModel):
+    mean_diff: float
+    interval: IntervalOut
+    verdict: Literal["b_better", "a_better", "no_detectable_difference"]
+    wins: int
+    losses: int
+    ties: int
+    mcnemar: McNemarOut | None  # null for non-binary (answer) metrics
+
+
+class _CompareCell(BaseModel):
+    n: int  # paired questions with a value in both runs
+    status: Literal["ok", "skipped"]
+    reason: Literal["too_few_questions"] | None  # set when skipped
+    mean_a: float | None  # null when n is 0; shown for skipped cells too
+    mean_b: float | None
+    comparison: CellComparisonOut | None  # null when skipped
+
+
+class PairCompareCellOut(_CompareCell):
+    query_language: str
+    document_language: str
+
+
+class RegisterCompareCellOut(_CompareCell):
+    register_: str = Field(alias="register")
+
+
+class QueryLanguageCompareCellOut(_CompareCell):
+    language: str
+
+
+class CompareSplitsOut(BaseModel):
+    document_language_basis: str
+    inference: Literal["exploratory"]  # per-cell verdicts: no multiplicity correction (ADR-0044)
+    min_n: int
+    strata_mismatch: int  # paired questions whose labels differ between run A and run B
+    by_language_pair: list[PairCompareCellOut]
+    by_register: list[RegisterCompareCellOut]
+    by_query_language: list[QueryLanguageCompareCellOut]
+
+
 class ComparisonOut(BaseModel):
     a: RunRefOut
     b: RunRefOut
@@ -340,10 +516,13 @@ class ComparisonOut(BaseModel):
     wins: int
     losses: int
     ties: int
-    mcnemar: McNemarOut
+    higher_is_better: bool  # False: values were negated for the stats; diff and interval are
+    # on the "improvement" scale, so a positive diff always means B is better
+    mcnemar: McNemarOut | None  # only for binary metrics, where "value > 0" is meaningful
     excluded: ExcludedOut
     stats_version: int
     questions: list[ComparedQuestionOut]
+    splits: CompareSplitsOut | None
 
 
 class TraceChunkOut(BaseModel):

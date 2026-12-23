@@ -126,6 +126,7 @@ def test_document_added_mid_build_is_not_in_that_build_and_next_build_is_new(
                 filename="new.md",
                 content_hash=content_hash(t),
                 parsed=fake_parser(t.encode()),
+                language="en",
             )
         gated.release.set()
         first = await task

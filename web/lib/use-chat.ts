@@ -7,6 +7,7 @@ import {
   cancelGeneration,
   createConversation,
   listMessages,
+  regenerateMessage,
   sendMessage,
   streamGeneration,
 } from "./api";
@@ -37,7 +38,7 @@ export interface UseConversationOptions {
   /** Conversation to load on mount; null starts a new one on first send. */
   initialConversationId: string | null;
   /** Called once when a new conversation is created by the first send. */
-  onCreated?: (id: string) => void;
+  onCreated?: (id: string, collectionId: string) => void;
 }
 
 /**
@@ -172,7 +173,7 @@ export function useConversation({
 
   /** Resolves true when the message was accepted (so the caller can clear its input). */
   const send = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, inCollection: string = collectionId): Promise<boolean> => {
       const content = text.trim();
       if (!content || busy || inFlight.current) return false;
       inFlight.current = true;
@@ -184,9 +185,9 @@ export function useConversation({
       }
       try {
         if (!convId.current) {
-          const c = await createConversation(collectionId);
+          const c = await createConversation(inCollection);
           convId.current = c.id;
-          onCreatedRef.current?.(c.id);
+          onCreatedRef.current?.(c.id, inCollection);
           void qc.invalidateQueries({ queryKey: ["conversations"] });
         }
         const sent = await sendMessage(convId.current, content, pendingKey.current.key);
@@ -224,6 +225,41 @@ export function useConversation({
     [busy, collectionId, qc, reconcile, streamGen],
   );
 
+  /** Re-run the last answer as a new generation; it streams into the same message. */
+  const regenerate = useCallback(
+    async (messageId: string): Promise<void> => {
+      const target = messages.find((m) => m.id === messageId);
+      if (!target || busy || inFlight.current || !convId.current) return;
+      inFlight.current = true;
+      setFailure(null);
+      setSending(true);
+      try {
+        const res = await regenerateMessage(messageId, crypto.randomUUID());
+        setMessages((ms) =>
+          ms.map((m) =>
+            m.id === messageId
+              ? { ...m, generationId: res.generation_id, text: "", sources: {}, status: "streaming", error: null, unsupported: [], traceId: null }
+              : m,
+          ),
+        );
+        void streamGen(res.generation_id, 0, reconcile, lifeRef.current.signal);
+      } catch (err) {
+        if (err instanceof ApiError) {
+          setFailure({ message: describeSendError(err.code, err.message), kind: "load" });
+          if (err.code === "generation_in_progress" || err.code === "conflict") {
+            void reconcile(0, lifeRef.current.signal);
+          }
+        } else {
+          setFailure({ message: errText(err), kind: "load" });
+        }
+      } finally {
+        inFlight.current = false;
+        setSending(false);
+      }
+    },
+    [busy, messages, reconcile, streamGen],
+  );
+
   const stop = useCallback(async () => {
     const gen = messages.find((m) => m.status === "streaming" && m.generationId)?.generationId;
     if (!gen) return;
@@ -254,5 +290,5 @@ export function useConversation({
     }
   }, [olderBefore]);
 
-  return { messages, loading, busy, stopping, error: failure?.message ?? null, errorKind: failure?.kind ?? null, hasOlder: olderBefore != null, send, stop, loadOlder };
+  return { messages, loading, busy, stopping, error: failure?.message ?? null, errorKind: failure?.kind ?? null, hasOlder: olderBefore != null, send, regenerate, stop, loadOlder };
 }

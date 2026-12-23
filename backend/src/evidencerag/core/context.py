@@ -1,24 +1,91 @@
-"""History window and prompt rendering (ADR-0032 §4-5). Pure."""
+"""History window and prompt rendering (ADR-0032 §4-5, ADR-0047). Pure."""
 
 from collections.abc import Callable, Sequence
 
+from evidencerag.core.language import text_language
 from evidencerag.core.llm import Message
-from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.domain.answer import ABSTAIN_PHRASES
 from evidencerag.domain.conversation import Turn
 from evidencerag.domain.retrieval import ContextChunk
 
-SYSTEM_PROMPT = (
+_PROMPT_HEAD = (
     "You answer questions using only the numbered context blocks provided by the user. "
     "After every sentence that relies on a block, cite it with its label in square brackets, "
     "for example [c1], placed after the sentence's final punctuation. "
     "Do not use knowledge from outside the context. "
-    f'If the context does not contain the answer, reply exactly: "{ABSTAIN_PHRASE}"'
+    "Answer in the language of the question. "
 )
 
 
+def abstain_phrase(question: str) -> str:
+    """Bangla phrase for a Bangla question, English for anything else (#137)."""
+    return ABSTAIN_PHRASES["bn" if text_language(question) == "bn" else "en"]
+
+
+def system_prompt(question: str) -> str:
+    """System prompt naming only the abstain phrase for the question's language (#137)."""
+    phrase = abstain_phrase(question)
+    return (
+        f"{_PROMPT_HEAD}"
+        "If the context does not contain the answer, your whole reply must be exactly: "
+        f'"{phrase}" Do not explain, apologise or add any other sentence.'
+    )
+
+
+# Qwen3.5-4B tokens per character (#189, docs/experiments/2026-12-23-generator-tokens-per-char.md):
+# en 0.2457 (FastAPI docs) / 0.2266 (corpus B), bn 0.4904 over whole Bangla text. Only 83% of that
+# text is Bengali-block characters, so with the rest at 0.25 the Bengali rate that fits the corpus
+# is 0.540; 0.51 keeps every test sample within 15% and is 5% low on the corpus (ADR-0047). Stored
+# as tokens per 1000 chars so the arithmetic is integer: 250 reproduces ``ceil(len / 4)`` exactly.
+OTHER_MILLI_TOKENS_PER_CHAR = 250
+BENGALI_MILLI_TOKENS_PER_CHAR = 510
+# Output room kept free inside num_ctx for the generated answer.
+GENERATION_RESERVE_TOKENS = 1024
+
+
+def _is_bengali(ch: str) -> bool:
+    return "\u0980" <= ch <= "\u09ff"
+
+
 def approx_tokens(text: str) -> int:
-    """``ceil(len / 4)``; deterministic and free, used only to cap history."""
-    return -(-len(text) // 4)
+    """Script-aware generator-token estimate: Bengali block at 0.51/char, the rest at 0.25/char.
+
+    Rounded up. Deterministic and free; for text without Bengali it equals ``ceil(len / 4)``.
+    """
+    bn = sum(1 for ch in text if _is_bengali(ch))
+    milli = bn * BENGALI_MILLI_TOKENS_PER_CHAR + (len(text) - bn) * OTHER_MILLI_TOKENS_PER_CHAR
+    return -(-milli // 1000)
+
+
+def prompt_tokens(messages: Sequence[Message]) -> int:
+    """Estimated tokens of a whole rendered prompt."""
+    return sum(approx_tokens(m.content) for m in messages)
+
+
+class ContextOverflow(Exception):
+    """The evidence, system prompt and question alone exceed the context window."""
+
+
+def fit_history(
+    history: Sequence[Turn],
+    chunks: Sequence[ContextChunk],
+    question: str,
+    *,
+    num_ctx: int,
+    reserve: int = GENERATION_RESERVE_TOKENS,
+) -> list[Turn]:
+    """Drop the oldest history turns until the whole prompt fits ``num_ctx - reserve``.
+
+    The evidence is never trimmed: if it does not fit with no history, raises ``ContextOverflow``.
+    """
+    limit = num_ctx - reserve
+    kept = list(history)
+    while True:
+        if prompt_tokens(render_prompt(kept, chunks, question)) <= limit:
+            return kept
+        if not kept:
+            raise ContextOverflow(f"evidence and question exceed the context window ({limit})")
+        kept.pop(0)
 
 
 def window_history(
@@ -50,7 +117,7 @@ def render_prompt(
     """
     blocks = "\n\n".join(f"[{c.marker}] {c.text}" for c in chunks)
     final = f"Context:\n\n{blocks}\n\nQuestion: {question}"
-    messages = [Message(role="system", content=SYSTEM_PROMPT)]
+    messages = [Message(role="system", content=system_prompt(question))]
     messages.extend(Message(role=t.role, content=t.text) for t in history)
     messages.append(Message(role="user", content=final))
     return tuple(messages)

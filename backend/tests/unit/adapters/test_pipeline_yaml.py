@@ -19,8 +19,15 @@ from evidencerag.domain.pipeline import (
 )
 from evidencerag.interfaces.cli import app
 
-BASELINE = Path(__file__).parents[4] / "configs" / "baseline.yaml"
+CONFIGS = Path(__file__).parents[4] / "configs"
+BASELINE = CONFIGS / "baseline.yaml"
 CLI = CliRunner(env={"NO_COLOR": "1", "TERM": "dumb", "COLUMNS": "200"})
+
+
+@pytest.mark.parametrize("path", sorted(CONFIGS.glob("*.yaml")), ids=lambda p: p.name)
+def test_every_committed_config_loads(path: Path) -> None:
+    cfg = load_pipeline_yaml(path)
+    assert cfg.config_hash == normalized_config_hash(cfg.body)[1]
 
 
 def test_hash_ignores_key_order_comments_and_formatting() -> None:

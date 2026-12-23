@@ -24,3 +24,89 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+      # Generated API types must match the backend schema (needs uv to export the OpenAPI).
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: backend
+      - run: npm run check:api
+
+  e2e:
+    # Playwright against the real stack: Postgres, the API with the fake embedder and fake LLM
+    # (no model downloads, no network), and the production Next build.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EVIDENCERAG_EMBEDDER: fake
+      EVIDENCERAG_LLM_PROVIDER: fake
+      EVIDENCERAG_RATE_LIMIT_ENABLED: "false"
+      EVIDENCERAG_DATABASE_URL: postgresql://evidencerag:evidencerag@localhost:5432/evidencerag
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg18-bookworm
+        env:
+          POSTGRES_USER: evidencerag
+          POSTGRES_PASSWORD: evidencerag
+          POSTGRES_DB: evidencerag
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U evidencerag"
+          --health-interval 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+        working-directory: backend
+      - run: npm ci
+        working-directory: web
+      - name: Cache Playwright browsers
+        id: pw-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+      - name: Install chromium
+        working-directory: web
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = "true" ]; then
+            npx playwright install-deps chromium
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - run: npm run build
+        working-directory: web
+      - name: Start API and web
+        run: |
+          (cd backend && uv run evidencerag migrate)
+          # Not `uv run`: it holds the uv cache lock, and setup-uv's post step then times out
+          # pruning the cache whenever uv.lock changed.
+          (cd backend && nohup .venv/bin/uvicorn evidencerag.interfaces.api.app:create_app --factory --port 8000 > ../api.log 2>&1 &)
+          (cd web && nohup npm run start -- --hostname 127.0.0.1 --port 3000 > ../web.log 2>&1 &)
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8000/api/v1/runs >/dev/null 2>&1 \
+              && curl -fsS http://127.0.0.1:3000/ >/dev/null 2>&1 && exit 0
+            sleep 2
+          done
+          cat api.log web.log
+          exit 1
+      - name: Playwright
+        working-directory: web
+        run: npm run test:e2e
+      - name: Server logs
+        if: failure()
+        run: tail -n 80 api.log web.log
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: web/test-results
+          if-no-files-found: ignore

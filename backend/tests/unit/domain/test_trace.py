@@ -135,7 +135,7 @@ def test_unstorable_text_rejected(text: str) -> None:
 def test_unknown_optional_keys_are_tolerated() -> None:
     doc = make().to_json()
     doc["stages"]["vector"]["future_key"] = 1
-    doc["stages"]["rerank"] = {"hits": [], "ms": 1}
+    doc["stages"]["future_stage"] = {"hits": [], "ms": 1}
     assert Trace.from_json(doc) == make()
 
 
@@ -243,3 +243,42 @@ def test_canonical_json_negative_zero_equals_zero() -> None:
 def test_nonfinite_ms_rejected_at_construction(bad: float) -> None:
     with pytest.raises(ValueError):
         VectorStage(hits=(), ms=bad)
+
+
+def test_rewrite_stage_and_dropped_ids_roundtrip_and_ignore_latency_in_det_hash() -> None:
+    from evidencerag.domain.trace import RewriteStage
+
+    def mk(ms: float) -> Trace:
+        return Trace(
+            origin="chat", build_id=IndexBuildId(UUID(int=9)), config_hash="h", query="q2",
+            rewritten_query="q1 q2",
+            rewrite=RewriteStage(original="q2", rewritten="q1 q2", latency_ms=ms),
+            context=ContextStage(chunks=(), history_turns=1, dropped_turns=2, tokens=0,
+                                 dropped_message_ids=("a", "b")),
+        )  # fmt: skip
+
+    t = mk(5.0)
+    doc = t.to_json()
+    assert doc["stages"]["rewrite"] == {
+        "original": "q2", "rewritten": "q1 q2", "latency_ms": 5.0, "skipped": False,
+        "fallback": False,
+    }  # fmt: skip
+    assert doc["stages"]["context"]["dropped_message_ids"] == ["a", "b"]
+    assert Trace.from_json(doc) == t
+    assert mk(5.0).det_hash() == mk(99.0).det_hash()
+
+
+def test_verify_stage_language_round_trips_and_is_omitted_when_unset() -> None:
+    from evidencerag.domain.trace import VerifyStage
+
+    plain = make(verify=VerifyStage(verifier="nli", ms=1.0, claims=2))
+    assert "language" not in plain.to_json()["stages"]["verify"]
+    assert Trace.from_json(plain.to_json()) == plain
+    routed = make(
+        verify=VerifyStage(
+            verifier="mnli", ms=1.0, claims=2, language="bn", context_languages=("bn", "en")
+        )
+    )
+    stage = routed.to_json()["stages"]["verify"]
+    assert (stage["language"], stage["context_languages"]) == ("bn", ["bn", "en"])
+    assert Trace.from_json(json.loads(json.dumps(routed.to_json()))) == routed

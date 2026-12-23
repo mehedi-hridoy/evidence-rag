@@ -1,17 +1,21 @@
 /** Typed client for the workbench endpoints (brief #93, WP-B). Same envelope errors as api.ts. */
+import { notifyUnauthorized, withAuth } from "./access-key";
+import type { components } from "./api-schema";
 import { API_BASE, ApiError, envelopeError } from "./api";
 
+type Schema = components["schemas"];
 const V1 = `${API_BASE}/api/v1`;
 
 export { ApiError };
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function requestWithStatus<T>(path: string, init?: RequestInit): Promise<{ data: T; status: number }> {
   let res: Response;
   try {
-    res = await fetch(`${V1}${path}`, init);
+    res = await fetch(`${V1}${path}`, withAuth(init));
   } catch {
     throw new ApiError(0, "network_error", "Cannot reach the API server", true);
   }
+  if (res.status === 401) notifyUnauthorized();
   if (!res.ok) {
     let body: unknown = null;
     try {
@@ -21,7 +25,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     }
     throw envelopeError(res.status, body);
   }
-  return (await res.json()) as T;
+  return { data: (await res.json()) as T, status: res.status };
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return (await requestWithStatus<T>(path, init)).data;
 }
 
 const enc = encodeURIComponent;
@@ -29,11 +37,18 @@ const enc = encodeURIComponent;
 const post = (body?: unknown): RequestInit =>
   body === undefined
     ? { method: "POST" }
-    : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+    : {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      };
 
-function qs(params: Record<string, string | number | null | undefined>): string {
+function qs(
+  params: Record<string, string | number | null | undefined>,
+): string {
   const q = new URLSearchParams();
-  for (const [k, v] of Object.entries(params)) if (v != null && v !== "") q.set(k, String(v));
+  for (const [k, v] of Object.entries(params))
+    if (v != null && v !== "") q.set(k, String(v));
   const s = q.toString();
   return s ? `?${s}` : "";
 }
@@ -75,12 +90,25 @@ export interface RunList {
   next_cursor: string | null;
 }
 export interface RunDetail extends RunBase {
-  config: { hash: string; name: string | null; body: Record<string, unknown> | null };
+  config: {
+    hash: string;
+    name: string | null;
+    body: Record<string, unknown> | null;
+  };
   environment: Record<string, unknown>;
   metric_version: number;
   by_type: Array<{ type: string; n_questions: number; metrics: Metric[] }>;
   sensitivity: Array<{ theta: number; recall_at_budget: Metric; hit_at_budget: Metric }>;
+  /** null for runs without language/register tags (#152). */
+  splits: RunSplits | null;
+  /** Answer runs only (#139); null or absent otherwise. */
+  answer?: AnswerReport | null;
 }
+/** Generated from the API schema (#152). Empty cells: n_questions 0, mean null, n 0. */
+export type RunSplits = Schema["RunSplitsOut"];
+export type AnswerReport = Schema["AnswerReportOut"];
+export type AnswerSplits = Schema["AnswerSplitsOut"];
+export type SplitCell = { n_questions: number; metrics: Array<Pick<Metric, "name" | "mean" | "n">> };
 export interface RunItem {
   question_id: string;
   question_type: string;
@@ -111,12 +139,25 @@ export interface Comparison {
   mean_a: number;
   mean_b: number;
   mean_diff: number;
-  interval: { low: number; high: number; confidence: number; resamples: number; seed: number };
+  interval: {
+    low: number;
+    high: number;
+    confidence: number;
+    resamples: number;
+    seed: number;
+  };
   verdict: Verdict;
   wins: number;
   losses: number;
   ties: number;
-  mcnemar: { metric: string; n: number; a_only: number; b_only: number; p_value: number };
+  higher_is_better?: boolean;
+  mcnemar: {
+    metric: string;
+    n: number;
+    a_only: number;
+    b_only: number;
+    p_value: number;
+  } | null;
   excluded: { missing_a: number; missing_b: number };
   stats_version: number;
   questions: Array<{
@@ -130,7 +171,10 @@ export interface Comparison {
     trace_a: string | null;
     trace_b: string | null;
   }>;
+  /** Exploratory per-cell comparisons (ADR-0044); null when a run lacks strata or on golden v1. */
+  splits?: CompareSplits | null;
 }
+export type CompareSplits = Schema["CompareSplitsOut"];
 
 export interface TraceHit {
   chunk: string;
@@ -168,26 +212,16 @@ export interface TraceView {
   }>;
   links: {
     run: { run_id: string; question_id: string } | null;
-    chat: { conversation_id: string; message_id: string; generation_id: string } | null;
+    chat: {
+      conversation_id: string;
+      message_id: string;
+      generation_id: string;
+    } | null;
   };
   draft_id: string | null;
 }
-export interface GoldenDraft {
-  id: string;
-  source_trace_id: string;
-  question: string;
-  original_query: string;
-  answer: string | null;
-  status: string;
-  created_at: string;
-}
-export interface PipelineConfig {
-  id: string;
-  name: string;
-  config_hash: string;
-  body: Record<string, unknown>;
-  created_at: string;
-}
+export type GoldenDraft = Schema["GoldenDraftOut"];
+export type PipelineConfig = Schema["PipelineConfigOut"];
 
 // ---- fetchers ----
 
@@ -202,12 +236,21 @@ export const listRuns = (cursor?: string | null, limit = 50) =>
   request<RunList>(`/runs${qs({ cursor, limit })}`);
 export const getRun = (id: string, p: SelectorParams = {}) =>
   request<RunDetail>(`/runs/${enc(id)}${qs({ ...p })}`);
-export const getRunItems = (id: string, p: SelectorParams = {}, cursor?: string | null, limit = 200) =>
+export const getRunItems = (
+  id: string,
+  p: SelectorParams = {},
+  cursor?: string | null,
+  limit = 200,
+) =>
   request<RunItemPage>(`/runs/${enc(id)}/items${qs({ ...p, cursor, limit })}`);
 export const getComparison = (a: string, b: string, p: SelectorParams & { metric?: string } = {}) =>
   request<Comparison>(`/comparisons${qs({ a, b, ...p })}`);
 export const getTrace = (id: string) => request<TraceView>(`/traces/${enc(id)}`);
-export const promoteTrace = (id: string) => request<GoldenDraft>(`/traces/${enc(id)}/promote`, post());
+/** 201 = draft created now; 200 = the trace was already promoted (idempotent). */
+export const promoteTrace = async (id: string): Promise<{ draft: GoldenDraft; created: boolean }> => {
+  const { data, status } = await requestWithStatus<GoldenDraft>(`/traces/${enc(id)}/promote`, post());
+  return { draft: data, created: status === 201 };
+};
 export const listPipelineConfigs = () => request<{ items: PipelineConfig[] }>("/pipeline-configs");
 export const createPipelineConfig = (name: string, body: Record<string, unknown>) =>
   request<PipelineConfig>("/pipeline-configs", post({ name, body }));

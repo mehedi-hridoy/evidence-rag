@@ -8,6 +8,7 @@ import psycopg
 import pytest
 from chat_helpers import (
     RecordingLLM,
+    insert_config,
     new_conversation,
     read_events,
     rows,
@@ -167,3 +168,16 @@ def test_conversations_filter_by_collection(migrated_db_url: str) -> None:
         assert [c["id"] for c in only_b["items"]] == list(reversed(b))
         assert len(client.get("/conversations").json()["items"]) == 5
         assert client.get("/conversations", params={"collection_id": "nope"}).status_code == 422
+
+
+def test_chat_refuses_a_config_with_a_verify_block(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    cfg = insert_config(migrated_db_url, "v", {"model": "m", "verify": {"kind": "fake"}})
+    with running(migrated_db_url) as srv:
+        r = srv.client().post(
+            "/conversations", json={"collection_id": str(coll), "pipeline_config_id": str(cfg)}
+        )
+        assert r.status_code == 422
+        err = r.json()["error"]
+        assert err["code"] == "invalid_pipeline_config"
+        assert err["retryable"] is False

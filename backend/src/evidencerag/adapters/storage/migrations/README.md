@@ -10,3 +10,8 @@
    transaction (e.g. `CREATE INDEX CONCURRENTLY`) need an ADR first.
 4. Append-only ordering: a new file must have a version higher than every applied one. Never
    delete an applied file, and never add a version lower than the highest applied.
+5. Data that needs Python logic is not backfilled in SQL (SQL cannot reproduce Python's
+   `str.isalpha`, and two implementations of one rule drift). The SQL file adds a nullable
+   column; a step in `adapters/storage/backfills.py` fills it, and `evidencerag migrate` runs
+   those steps right after the SQL migrations. Backfills are idempotent, batched, and only
+   touch rows where the column is NULL.

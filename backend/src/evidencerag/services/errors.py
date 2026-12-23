@@ -33,6 +33,10 @@ class ParseFailed(ServiceError):
     code = "parse_failed"
 
 
+class LegacyBanglaEncoding(ParseFailed):
+    code = "legacy_bangla_encoding"
+
+
 class CollectionEmpty(ServiceError):
     code = "collection_empty"
 
@@ -93,6 +97,16 @@ class EngineError(Exception):
     """An unexpected failure inside answer_question (not an LLM error)."""
 
 
+class ContextWindowExceeded(EngineError):
+    """The evidence, question and reserved output do not fit ``llm_num_ctx`` (ADR-0047)."""
+
+    code = "context_overflow"
+
+
+class VerifierUnavailable(Exception):
+    """The verifier timed out or raised (not a parse error: that is a ``VerifyResult``)."""
+
+
 class RunNotFound(ServiceError):
     code = "run_not_found"
 
@@ -101,6 +115,12 @@ class RunMismatch(ServiceError):
     """A resume on different code, config, build or dataset is refused (ADR-0028 §6)."""
 
     code = "run_mismatch"
+
+
+class CostCapExceeded(ServiceError):
+    """The estimated uncached LLM calls of an answer run exceed the cap (ADR-0040 §6)."""
+
+    code = "cost_cap_exceeded"
 
 
 class RunBusy(ServiceError):
@@ -120,7 +140,7 @@ class TraceNotFound(ServiceError):
 
 
 class RunsNotComparable(ServiceError):
-    """The runs differ in dataset, dataset version or split (ADR-0036)."""
+    """The runs differ in dataset, version, split or golden file hash (ADR-0036, ADR-0043)."""
 
     code = "runs_not_comparable"
 
@@ -131,3 +151,50 @@ class NothingToCompare(ServiceError):
 
 class TraceNotPromotable(ServiceError):
     code = "trace_not_promotable"
+
+
+class Busy(ServiceError):
+    """The process is at its concurrent-generation cap; retry shortly (503, Retry-After)."""
+
+    code = "busy"
+    retry_after_s = 5
+
+
+class UploadBusy(Busy):
+    """Too many uploads are already being read (503 ``busy``); nothing was stored."""
+
+    retry_after_s = 15
+
+
+class ParserUnavailable(ServiceError):
+    """The file reader failed to start or died: the server's fault, not the file's (503)."""
+
+    code = "parser_unavailable"
+
+
+class UploadTimedOut(ServiceError):
+    """The files were not all read within the request's deadline (503); nothing was stored."""
+
+    code = "upload_timeout"
+
+
+class UploadAbandoned(ServiceError):
+    """The client left before its files were read; nothing was stored."""
+
+    code = "upload_abandoned"
+
+
+class MessageNotFound(ServiceError):
+    code = "message_not_found"
+
+
+class Conflict(ServiceError):
+    """The request is valid but not allowed in the current state (e.g. not the last answer)."""
+
+    code = "conflict"
+
+
+class JudgeRefused(ServiceError):
+    """A judge run that must not start: same model family as the generator, no stored answers."""
+
+    code = "judge_refused"

@@ -5,7 +5,8 @@ Single process only (ADR-0031 §9). Only a generation's own task appends to its 
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from typing import Literal
 from uuid import UUID
 
@@ -20,6 +21,7 @@ from evidencerag.core.events import (
     VerificationCompleted,
 )
 from evidencerag.domain.conversation import Citation, Generation, GenerationStatus
+from evidencerag.services.errors import Busy
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +35,10 @@ FAILURE_MESSAGES: dict[str, tuple[str, bool]] = {
     "llm_provider_error": ("The model provider failed.", True),
     "llm_bad_request": ("The model rejected the request.", False),
     "llm_error": ("The model failed.", False),
+    "context_overflow": (
+        "The question and its sources do not fit the model's context budget.",
+        False,
+    ),
     "interrupted": ("The server restarted or shut down during this answer.", True),
     "internal_error": ("Internal error while generating the answer.", False),
 }
@@ -97,6 +103,25 @@ class GenerationRegistry:
     def __init__(self, *, cancel_wait_s: float = 5.0) -> None:
         self._live: dict[UUID, LiveGeneration] = {}
         self._cancel_wait_s = cancel_wait_s
+        self._slots = 0  # reserved + running generations (the global cap)
+
+    @property
+    def slots_in_use(self) -> int:
+        return self._slots
+
+    def reserve(self, limit: int) -> bool:
+        """Take a slot synchronously (no await: race-free on the loop). False: at the cap.
+
+        A reservation is consumed by ``start`` (released when the task ends, on any path) or
+        given back with ``release``.
+        """
+        if self._slots >= limit:
+            return False
+        self._slots += 1
+        return True
+
+    def release(self) -> None:
+        self._slots = max(0, self._slots - 1)
 
     def is_live(self, generation_id: UUID) -> bool:
         return generation_id in self._live
@@ -115,6 +140,7 @@ class GenerationRegistry:
     def _finished(self, live: LiveGeneration) -> None:
         live.close()
         self._live.pop(live.id, None)
+        self.release()  # completed, failed, cancelled, crashed or cancelled-before-start
 
     async def _run(
         self, live: LiveGeneration, coro_factory: Callable[[LiveGeneration], Awaitable[None]]
@@ -132,11 +158,11 @@ class GenerationRegistry:
         live = self._live.get(generation_id)
         return None if live is None else live.events(after_seq)
 
-    async def cancel(self, generation_id: UUID) -> GenerationStatus | None:
-        """Stop a live generation. None: not live. Otherwise the status once it settled.
+    def request_cancel(self, generation_id: UUID) -> LiveGeneration | None:
+        """Ask a live generation to stop, without waiting. None: not live.
 
-        The check and ``task.cancel()`` have no ``await`` between them (atomic on the loop).
-        A generation already finishing is left alone; a second Stop does not cancel again.
+        No ``await`` between the check and ``task.cancel()`` (atomic on the loop). A generation
+        already finishing is left alone; a second request does not cancel again.
         """
         live = self._live.get(generation_id)
         if live is None or live.task is None:
@@ -147,6 +173,13 @@ class GenerationRegistry:
                 live.task.cancel()
             # else: run_generation sees cancel_requested right after GenerationStarted and
             # takes the cancel path itself; cancelling an unstarted task would skip it entirely.
+        return live
+
+    async def cancel(self, generation_id: UUID) -> GenerationStatus | None:
+        """Stop a live generation. None: not live. Otherwise the status once it settled."""
+        live = self.request_cancel(generation_id)
+        if live is None or live.task is None:
+            return None
         await asyncio.wait({live.task}, timeout=self._cancel_wait_s)
         return live.final_status or GenerationStatus.STREAMING
 
@@ -163,6 +196,46 @@ class GenerationRegistry:
             tasks.append(live.task)
         if tasks:
             await asyncio.wait(tasks, timeout=grace_s)
+
+
+class Slot:
+    """A lazily taken global generation slot (see ``generation_slot``)."""
+
+    def __init__(self, registry: GenerationRegistry, limit: int) -> None:
+        self._registry = registry
+        self._limit = limit
+        self.reserved = False
+        self.handed_over = False
+
+    def reserve(self) -> None:
+        """Take the slot. Call it only once this request will really start a generation:
+        after the per-conversation lock and the idempotent-replay check, so requests that end
+        in 409 or a replay never hold a slot. Synchronous, so race-free on the event loop.
+        Raises ``Busy`` at the cap."""
+        if self.reserved:
+            return
+        if not self._registry.reserve(self._limit):
+            raise Busy("The server is generating too many answers right now; retry shortly")
+        self.reserved = True
+
+    def started(self) -> None:
+        """``registry.start`` ran: the registry now owns the slot until the task ends."""
+        self.handed_over = True
+
+
+@contextmanager
+def generation_slot(registry: GenerationRegistry, limit: int) -> Iterator[Slot]:
+    """Scope for starting a generation (send and regenerate) under the global cap.
+
+    Call ``slot.reserve()`` at the point the request commits to starting a generation and
+    ``slot.started()`` right after ``registry.start``. Any other exit gives a taken slot back.
+    """
+    slot = Slot(registry, limit)
+    try:
+        yield slot
+    finally:
+        if slot.reserved and not slot.handed_over:
+            registry.release()
 
 
 def terminal_event(generation: Generation, citations: list[Citation]) -> Event | None:

@@ -82,6 +82,7 @@ def seed_index(
                         filename=f"{content_hash(text)[:6]}.md",
                         content_hash=content_hash(text),
                         parsed=fake_parser(text.encode()),
+                        language="en",
                     )
             embedder = CachedEmbedder(FakeEmbedder(), PgEmbeddingCache(pool))
             await index_service.build_index(
@@ -127,9 +128,13 @@ class RecordingLLM(FakeLLMClient):
     """The fake LLM plus the messages of its last request."""
 
     last_messages: list[Message]
+    seeds: list[int | None]
 
     async def stream(self, messages: list[Message], model: str, **kwargs: Any) -> Any:
         self.last_messages = list(messages)
+        if not hasattr(self, "seeds"):
+            self.seeds = []
+        self.seeds.append(kwargs.get("seed"))
         async for delta in super().stream(messages, model, **kwargs):
             yield delta
 
@@ -175,6 +180,7 @@ class Server:
     settings: Settings
     server: uvicorn.Server
     thread: threading.Thread
+    app: Any
     clients: list[httpx.Client] = field(default_factory=list)
 
     def client(self) -> httpx.Client:
@@ -224,6 +230,7 @@ def start_server(
         settings=settings,
         server=server,
         thread=thread,
+        app=app,
     )
 
 

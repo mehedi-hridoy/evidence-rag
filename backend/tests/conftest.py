@@ -15,6 +15,7 @@ from evidencerag.settings import Settings
 
 # The default embedder is e5 (needs the `model` extra); tests use the fake one.
 os.environ.setdefault("EVIDENCERAG_EMBEDDER", "fake")
+os.environ.setdefault("EVIDENCERAG_RATE_LIMIT_ENABLED", "false")  # limiter tests opt in
 # Plain CLI output in every environment (CI sets colour-forcing variables).
 os.environ["NO_COLOR"] = "1"
 os.environ["TERM"] = "dumb"

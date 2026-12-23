@@ -19,9 +19,11 @@ from run_fixtures import make_world, question, run_async, write_golden
 
 from evidencerag.adapters.embedders.fake import FakeEmbedder
 from evidencerag.adapters.golden import GoldenSet, load_golden
+from evidencerag.adapters.rerankers.fake import FakeReranker
 from evidencerag.adapters.storage import traces as repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.evaluation.split import Split
+from evidencerag.domain.retrieval import Reranker
 from evidencerag.services import metrics, runs
 from evidencerag.services.lexical_index import LexicalIndexCache
 
@@ -37,7 +39,13 @@ def golden(tmp_path: Path) -> GoldenSet:
     return load_golden(write_golden(tmp_path, rows))
 
 
-async def do_run(pool: Pool, build_id: UUID, golden: GoldenSet, body: dict[str, Any]) -> UUID:
+async def do_run(
+    pool: Pool,
+    build_id: UUID,
+    golden: GoldenSet,
+    body: dict[str, Any],
+    reranker: Reranker | None = None,
+) -> UUID:
     rid = await runs.start_run(
         pool,
         build_id=build_id,
@@ -53,6 +61,7 @@ async def do_run(pool: Pool, build_id: UUID, golden: GoldenSet, body: dict[str, 
         golden=golden,
         embedder=FakeEmbedder(),
         git_commit="c1",
+        reranker=reranker,
     )
     assert out.status == "completed"
     return rid
@@ -67,7 +76,7 @@ def test_hybrid_run_writes_three_stages_and_is_deterministic(
         r2 = await do_run(pool, world.build_id, golden, HYBRID)
         async with pool.connection() as conn:
             run = await repo.get_run(conn, r1)
-            assert run is not None and run.environment["tokenizer_version"] == 1
+            assert run is not None and run.environment["tokenizer_version"] == 2
             hashes: dict[UUID, list[str | None]] = {r1: [], r2: []}
             for rid in (r1, r2):
                 for _q, tid in await repo.done_items(conn, rid):
@@ -75,7 +84,7 @@ def test_hybrid_run_writes_three_stages_and_is_deterministic(
                     t = await repo.get_trace(conn, tid)
                     assert t is not None
                     assert t.vector is not None and t.bm25 is not None and t.fused is not None
-                    assert t.bm25.tokenizer_version == 1
+                    assert t.bm25.tokenizer_version == 2
                     assert [h.chunk for h in t.bm25.hits] == [world.chunk["a0"]]
                     assert len(t.vector.hits) == 6  # vector_k = 50 > 6 chunks
                     # fused: a0 is rank 1 in bm25 and somewhere in vector, so it leads the
@@ -105,6 +114,29 @@ def test_bm25_only_run_has_no_vector_stage_and_is_scored(
             assert t.ranked_hits() == t.bm25.hits
         out = await metrics.compute_run_metrics(pool, run_id=rid, golden=golden)
         assert out.skipped == 0 and out.written > 0
+
+    run_async(migrated_db_url, scenario)
+
+
+def test_run_honours_rerank_and_records_stage(migrated_db_url: str, golden: GoldenSet) -> None:
+    body = {**HYBRID, "rerank": {"enabled": True, "top_n": 3}}
+
+    async def scenario(pool: Pool) -> None:
+        world = await make_world(pool)
+        rid = await do_run(pool, world.build_id, golden, body, FakeReranker())
+        async with pool.connection() as conn:
+            for _q, tid in await repo.done_items(conn, rid):
+                t = await repo.get_trace(conn, tid)
+                assert t is not None and t.fused is not None and t.rerank is not None
+                assert t.rerank.inputs == t.fused.hits
+                # top_n = 3 of 4: all four survive, the 4th (tail) stays last and unchanged
+                assert len(t.rerank.hits) == 4 and t.ranked_hits() == t.rerank.hits
+                assert t.rerank.hits[3] == t.fused.hits[3]
+                assert {h.chunk for h in t.rerank.hits} == {h.chunk for h in t.fused.hits}
+                assert t.context is not None
+                assert t.context.chunks == tuple(h.chunk for h in t.rerank.hits[:3])
+        with pytest.raises(ValueError, match="no reranker"):
+            await do_run(pool, world.build_id, golden, body)
 
     run_async(migrated_db_url, scenario)
 
@@ -145,8 +177,8 @@ def test_chat_with_bm25_or_hybrid_streams_with_citations(
             gid,
         )
         want = (
-            "bm25,context,fused,generate,vector"
+            "bm25,context,fused,generate,vector,verify"
             if retriever == "hybrid"
-            else "bm25,context,generate"
+            else "bm25,context,generate,verify"
         )
         assert stages == want

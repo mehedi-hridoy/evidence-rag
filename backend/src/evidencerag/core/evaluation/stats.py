@@ -40,6 +40,14 @@ def _diffs(a: Sequence[float], b: Sequence[float]) -> "np.ndarray":
     return np.asarray(b, dtype=np.float64) - np.asarray(a, dtype=np.float64)
 
 
+def percentile_bounds(sorted_values: "np.ndarray") -> tuple[float, float]:
+    """The 95% percentile interval of ascending bootstrap values: indices ``R*25//1000`` and
+    ``R-1-j``. Shared by every bootstrap here so intervals are defined one way."""
+    r = len(sorted_values)
+    j = r * _TAIL_PER_MILLE // 1000
+    return float(sorted_values[j]), float(sorted_values[r - 1 - j])
+
+
 def paired_bootstrap(
     a: Sequence[float], b: Sequence[float], *, resamples: int = 10_000, seed: int = 0
 ) -> BootstrapInterval:
@@ -52,11 +60,11 @@ def paired_bootstrap(
         raise ValueError("resamples must be >= 1")
     idx = np.random.RandomState(seed).randint(0, n, size=(resamples, n))
     means = np.sort(d[idx].mean(axis=1))
-    j = resamples * _TAIL_PER_MILLE // 1000
+    low, high = percentile_bounds(means)
     return BootstrapInterval(
         mean_diff=float(d.mean()),
-        low=float(means[j]),
-        high=float(means[resamples - 1 - j]),
+        low=low,
+        high=high,
         resamples=resamples,
         seed=seed,
         confidence=CONFIDENCE,

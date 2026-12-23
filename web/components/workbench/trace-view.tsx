@@ -64,14 +64,19 @@ export function TraceDetail({
   onPromote,
   promoting,
   promoted,
+  alreadyPromoted,
 }: {
   trace: TraceView;
   onPromote: () => void;
   promoting?: boolean;
   promoted?: boolean;
+  /** The promote call returned 200: a draft for this trace already existed. */
+  alreadyPromoted?: boolean;
 }) {
   const canPromote = trace.origin === "chat";
   const done = promoted || trace.draft_id != null;
+  const generate = trace.stages.generate as { finish_reason?: unknown } | undefined;
+  const fixedReply = generate?.finish_reason === "small_talk";
   return (
     <div className="space-y-4">
       <section className="space-y-1 text-sm">
@@ -102,9 +107,20 @@ export function TraceDetail({
           <Button size="sm" onClick={onPromote} disabled={!canPromote || promoting || done}>
             {done ? "Promoted to golden draft" : "Promote to golden draft"}
           </Button>
+          {promoted && (
+            <span role="status" className="text-xs text-neutral-500">
+              {alreadyPromoted ? "Already promoted; showing the existing draft." : "Golden draft created."}
+            </span>
+          )}
           {!canPromote && <span className="text-xs text-neutral-500">Only chat traces can be promoted.</span>}
         </div>
       </section>
+      {fixedReply && (
+        <p className="text-sm text-muted">
+          Fixed reply to a greeting or similar message. No documents were searched and no model was
+          called.
+        </p>
+      )}
       {orderStages(trace.stages).map((name) => (
         <StagePanel key={name} name={name} stage={trace.stages[name]} chunks={trace.chunks} />
       ))}

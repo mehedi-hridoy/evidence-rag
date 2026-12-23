@@ -24,6 +24,7 @@ from evidencerag.core.llm import (
     Message,
     Usage,
 )
+from evidencerag.domain.answer import LLM_SEED
 
 log = structlog.get_logger("evidencerag.llm")
 
@@ -63,6 +64,36 @@ def _parse_chunk(data: str) -> Delta | None:
     return Delta(text=text, finish_reason=finish, usage=usage)
 
 
+def build_body(
+    messages: list[Message],
+    model: str,
+    *,
+    temperature: float = 0.0,
+    max_tokens: int | None = None,
+    seed: int | None = None,
+    response_format: dict[str, Any] | None = None,
+    reasoning_effort: str | None = None,
+    stream: bool = True,
+) -> dict[str, Any]:
+    """The ``/chat/completions`` request body (also used by the live smoke test)."""
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": [{"role": m.role, "content": m.content} for m in messages],
+        "temperature": temperature,
+        "stream": stream,
+    }
+    if stream:
+        body["stream_options"] = {"include_usage": True}
+    if max_tokens is not None:
+        body["max_tokens"] = max_tokens
+    body["seed"] = LLM_SEED if seed is None else seed  # ADR-0041 §3
+    if reasoning_effort is not None:
+        body["reasoning_effort"] = reasoning_effort
+    if response_format is not None:
+        body["response_format"] = response_format
+    return body
+
+
 class OpenAICompatClient:
     def __init__(
         self,
@@ -76,7 +107,19 @@ class OpenAICompatClient:
         backoff_base_s: float = 0.5,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         price_per_mtok: tuple[float, float] | None = None,
+        reasoning_effort: str | None = None,
     ) -> None:
+        # Local runtimes send no bytes, not even headers, until the prompt is processed. httpx's
+        # read timeout must therefore not fire before the first-token deadline. Between later
+        # chunks ``timeout.read`` still applies, enforced in ``stream``.
+        self._stall_s = timeout.read
+        if timeout.read is not None and first_token_timeout_s is not None:
+            timeout = httpx.Timeout(
+                connect=timeout.connect,
+                read=max(timeout.read, first_token_timeout_s),
+                write=timeout.write,
+                pool=timeout.pool,
+            )
         self._http = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {api_key}"},
@@ -88,6 +131,7 @@ class OpenAICompatClient:
         self._backoff = backoff_base_s
         self._sleep = sleep
         self._price = price_per_mtok
+        self._effort = reasoning_effort  # None for providers that reject the field
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -127,18 +171,17 @@ class OpenAICompatClient:
         temperature: float = 0.0,
         max_tokens: int | None = None,
         seed: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> AsyncGenerator[Delta, None]:
-        body: dict[str, Any] = {
-            "model": model,
-            "messages": [{"role": m.role, "content": m.content} for m in messages],
-            "temperature": temperature,
-            "stream": True,
-            "stream_options": {"include_usage": True},
-        }
-        if max_tokens is not None:
-            body["max_tokens"] = max_tokens
-        if seed is not None:
-            body["seed"] = seed
+        body = build_body(
+            messages,
+            model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            seed=seed,
+            response_format=response_format,
+            reasoning_effort=self._effort,
+        )
         started = time.monotonic()
         usage: Usage | None = None
         finish: str | None = None
@@ -158,7 +201,7 @@ class OpenAICompatClient:
                     while True:
                         try:
                             if yielded or self._first_token_s is None:
-                                line = await anext(lines)
+                                line = await asyncio.wait_for(anext(lines), self._stall_s)
                             else:
                                 line = await asyncio.wait_for(
                                     anext(lines), max(0.0, deadline - time.monotonic())
@@ -166,7 +209,11 @@ class OpenAICompatClient:
                         except StopAsyncIteration:
                             break
                         except TimeoutError as exc:
-                            raise LLMTimeoutError("no first token before the deadline") from exc
+                            raise LLMTimeoutError(
+                                "the stream stalled"
+                                if yielded
+                                else "no first token before the deadline"
+                            ) from exc
                         if not line.startswith("data:"):
                             continue
                         data = line[5:].strip()
@@ -208,13 +255,19 @@ class OpenAICompatClient:
         temperature: float = 0.0,
         max_tokens: int | None = None,
         seed: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> Completion:
         parts: list[str] = []
         usage: Usage | None = None
         finish: str | None = None
         cost: float | None = None
         async for d in self.stream(
-            messages, model, temperature=temperature, max_tokens=max_tokens, seed=seed
+            messages,
+            model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            seed=seed,
+            response_format=response_format,
         ):
             parts.append(d.text)
             usage = d.usage or usage

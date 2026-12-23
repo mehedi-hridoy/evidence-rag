@@ -8,6 +8,7 @@ from typing import Any, Protocol
 import structlog
 
 from evidencerag.core.llm import Completion, Delta, LLMClient, Message, Usage
+from evidencerag.domain import answer
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 
 log = structlog.get_logger("evidencerag.llm")
@@ -26,6 +27,8 @@ def request_key(
     max_tokens: int | None,
     seed: int | None,
     namespace: str = "",
+    response_format: dict[str, Any] | None = None,
+    reasoning_effort: str | None = None,
 ) -> tuple[str, dict[str, Any]]:
     request: dict[str, Any] = {
         "v": 1,
@@ -36,6 +39,11 @@ def request_key(
         "max_tokens": max_tokens,
         "seed": seed,
     }
+    # Added only when set, so keys of requests made before these fields existed stay valid.
+    if response_format is not None:
+        request["response_format"] = response_format
+    if reasoning_effort is not None:
+        request["reasoning_effort"] = reasoning_effort
     return sha256_hex(canonical_json(request)), request
 
 
@@ -43,10 +51,26 @@ class CachedLLMClient:
     """Serves repeats from the store. Streams are cached only when they finish normally;
     a hit replays the text as a single delta."""
 
-    def __init__(self, inner: LLMClient, store: LLMCacheStore, namespace: str = "") -> None:
+    def __init__(
+        self,
+        inner: LLMClient,
+        store: LLMCacheStore,
+        namespace: str = "",
+        reasoning_effort: str | None = None,
+    ) -> None:
         self._inner = inner
         self._store = store
         self._ns = namespace
+        self._effort = reasoning_effort  # what the inner client sends; part of the key
+
+    @property
+    def namespace(self) -> str:
+        return self._ns
+
+    def with_namespace_suffix(self, suffix: str) -> "CachedLLMClient":
+        """Same inner client and store under ``<namespace>|<suffix>`` (variance repeats)."""
+        ns = f"{self._ns}|{suffix}" if self._ns else suffix
+        return CachedLLMClient(self._inner, self._store, ns, self._effort)
 
     async def _get(self, key: str) -> Completion | None:
         try:
@@ -71,13 +95,29 @@ class CachedLLMClient:
         temperature: float = 0.0,
         max_tokens: int | None = None,
         seed: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> Completion:
-        key, req = request_key(messages, model, temperature, max_tokens, seed, self._ns)
+        seed = answer.LLM_SEED if seed is None else seed  # the value sent is the value keyed
+        key, req = request_key(
+            messages,
+            model,
+            temperature,
+            max_tokens,
+            seed,
+            self._ns,
+            response_format,
+            self._effort,
+        )
         hit = await self._get(key)
         if hit is not None:
             return replace(hit, cache_hit=True, cost_usd=0.0)
         result = await self._inner.complete(
-            messages, model, temperature=temperature, max_tokens=max_tokens, seed=seed
+            messages,
+            model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            seed=seed,
+            response_format=response_format,
         )
         await self._put(key, req, result)
         return result
@@ -90,8 +130,19 @@ class CachedLLMClient:
         temperature: float = 0.0,
         max_tokens: int | None = None,
         seed: int | None = None,
+        response_format: dict[str, Any] | None = None,
     ) -> AsyncGenerator[Delta, None]:
-        key, req = request_key(messages, model, temperature, max_tokens, seed, self._ns)
+        seed = answer.LLM_SEED if seed is None else seed  # the value sent is the value keyed
+        key, req = request_key(
+            messages,
+            model,
+            temperature,
+            max_tokens,
+            seed,
+            self._ns,
+            response_format,
+            self._effort,
+        )
         hit = await self._get(key)
         if hit is not None:
             yield Delta(text=hit.text)
@@ -105,7 +156,12 @@ class CachedLLMClient:
         cost: float | None = None
         async with aclosing(
             self._inner.stream(
-                messages, model, temperature=temperature, max_tokens=max_tokens, seed=seed
+                messages,
+                model,
+                temperature=temperature,
+                max_tokens=max_tokens,
+                seed=seed,
+                response_format=response_format,
             )
         ) as inner:
             async for d in inner:

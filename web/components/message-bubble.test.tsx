@@ -12,6 +12,7 @@ vi.mock("react-markdown", () => ({
   },
 }));
 vi.mock("@/lib/api", () => ({
+  listGenerations: vi.fn(async () => []),
   getPassage: vi.fn(async () => ({
     document_id: "d1",
     filename: "guide.md",
@@ -74,17 +75,20 @@ describe("message states", () => {
   it("marks unsupported sentences and links the trace", () => {
     render(
       <Thread
-        messages={[msg("a", 1, "Good. Bad claim.", { unsupported: [{ start: 6, end: 16 }], traceId: "t9" })]}
+        messages={[msg("a", 1, "Good. Bad claim.", { unsupported: [{ start: 6, end: 16, verdict: "misattributed" }], traceId: "t9" })]}
         active={null}
         onOpenSource={vi.fn()}
       />,
     );
     expect(screen.getByTestId("unsupported").textContent).toContain("Bad claim.");
-    expect(screen.getByText("Trace").getAttribute("href")).toBe("/workbench/traces/t9");
+    const flagged = screen.getByTestId("flagged");
+    expect(flagged.getAttribute("title")).toBe("misattributed");
+    expect(flagged.className).toContain("underline");
+    expect(screen.getByRole("link", { name: "Trace" }).getAttribute("href")).toBe("/workbench/traces/t9");
   });
   it("shows no regenerate button", () => {
     render(<Thread messages={[msg("a", 1, "x")]} active={null} onOpenSource={vi.fn()} />);
-    expect(screen.queryByText(/regenerate/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /regenerate/i })).toBeNull();
   });
 });
 
@@ -111,5 +115,130 @@ describe("SourcePane", () => {
     expect(mark.previousSibling?.textContent).toBe("before ctx ");
     expect(mark.nextSibling?.textContent).toBe(" after ctx");
     fireEvent.click(screen.getByLabelText("Close source"));
+  });
+
+  it("closes on Escape", () => {
+    const onClose = vi.fn();
+    const source: Source = { marker: "c1", chunk_id: null, document_id: null, filename: "f.md", start_char: null, end_char: null };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SourcePane source={source} onClose={onClose} />
+      </QueryClientProvider>,
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Regenerate button", () => {
+  const user: ChatMessage = { ...msg("u", 1, "q?"), role: "user", generationId: null };
+
+  it("shows only on the last assistant message and calls back with its id", () => {
+    const onRegenerate = vi.fn();
+    render(
+      <Thread
+        messages={[user, msg("a1", 2, "first"), { ...user, id: "u2", seq: 3 }, msg("a2", 4, "second")]}
+        active={null}
+        onOpenSource={vi.fn()}
+        onRegenerate={onRegenerate}
+      />,
+    );
+    const buttons = screen.getAllByRole("button", { name: /regenerate/i });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
+    expect(onRegenerate).toHaveBeenCalledWith("a2");
+  });
+
+  it("is disabled while a generation is streaming", () => {
+    render(
+      <Thread
+        messages={[user, msg("a", 2, "done")]}
+        active={null}
+        onOpenSource={vi.fn()}
+        onRegenerate={vi.fn()}
+        regenerateDisabled
+      />,
+    );
+    expect((screen.getByRole("button", { name: /regenerate/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("is hidden while the message itself streams and shows N / N navigation", () => {
+    const { rerender } = render(
+      <Thread
+        messages={[user, msg("a", 2, "", { status: "streaming" })]}
+        active={null}
+        onOpenSource={vi.fn()}
+        onRegenerate={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /regenerate/i })).toBeNull();
+    rerender(
+      <Thread
+        messages={[user, msg("a", 2, "new", { generationCount: 2 })]}
+        active={null}
+        onOpenSource={vi.fn()}
+        onRegenerate={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId("generation-nav").textContent).toContain("2 / 2");
+    expect((screen.getByRole("button", { name: "Next answer" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("lang attribute", () => {
+  it("tags a Bangla message and leaves English untagged", () => {
+    render(
+      <Thread
+        messages={[msg("b1", 2, "আমি তোমাকে ভালোবাসি।"), msg("e1", 3, "plain english")]}
+        active={null}
+        onOpenSource={() => {}}
+      />,
+    );
+    const [bn, en] = screen.getAllByTestId("message-assistant");
+    expect(bn.getAttribute("lang")).toBe("bn");
+    expect(en.hasAttribute("lang")).toBe(false);
+  });
+
+  it("prefers the server language over client detection", () => {
+    // Server says bn for text the client heuristic would not tag; and "en" wins over Bangla-looking text.
+    render(
+      <Thread
+        messages={[
+          { ...msg("s1", 2, "plain english"), language: "bn" },
+          { ...msg("s2", 3, "আমি তোমাকে ভালোবাসি।"), language: "en" },
+        ]}
+        active={null}
+        onOpenSource={() => {}}
+      />,
+    );
+    const [a, b] = screen.getAllByTestId("message-assistant");
+    expect(a.getAttribute("lang")).toBe("bn");
+    expect(b.hasAttribute("lang")).toBe(false);
+  });
+});
+
+describe("copy button", () => {
+  it("copies the shown answer and says so", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(<Thread messages={[msg("a", 1, "the answer [c1]")]} active={null} onOpenSource={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("the answer [c1]");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+});
+
+describe("small talk answer (ADR-0050)", () => {
+  it("is a plain answer: no warning, no Not found label, no Regenerate", () => {
+    const reply = msg("s", 2, "Hello! I answer questions from your documents.", {
+      finishReason: "small_talk",
+      traceId: "t1",
+    });
+    render(<Thread messages={[reply]} active={null} onOpenSource={vi.fn()} onRegenerate={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull();
+    expect(screen.queryByTestId("unsupported")).toBeNull();
+    expect(screen.queryByText("Not found in your documents")).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Trace" })).toBeTruthy();
   });
 });

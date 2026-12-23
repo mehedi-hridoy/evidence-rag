@@ -130,7 +130,7 @@ async def load_context(conn: Conn, hits: Sequence[Hit]) -> list[ContextChunk]:
         return []
     cur = await conn.execute(
         "SELECT c.id, c.document_id, d.filename, c.heading_path, c.start_char, c.end_char,"
-        " c.token_count, substr(d.text, c.start_char + 1, c.end_char - c.start_char)"
+        " c.token_count, substr(d.text || '', c.start_char + 1, c.end_char - c.start_char)"
         " FROM chunks c JOIN documents d ON d.id = c.document_id WHERE c.id = ANY(%s)",
         ([h.chunk_id for h in hits],),
     )

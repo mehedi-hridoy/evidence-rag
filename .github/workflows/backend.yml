@@ -12,7 +12,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: pgvector/pgvector:0.8.1-pg18
+        image: pgvector/pgvector:0.8.7-pg18-bookworm
         env:
           POSTGRES_USER: evidencerag
           POSTGRES_PASSWORD: evidencerag
@@ -30,4 +30,6 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run mypy src
       - run: uv run lint-imports
-      - run: uv run pytest
+      - run: uv run pytest -q --ignore=tests/integration/test_retrieval_gate.py --ignore=tests/integration/test_retrieval_gate_golden.py
+      - name: Retrieval regression gate (WB-8, no LLM calls)
+        run: uv run pytest -q tests/integration/test_retrieval_gate.py tests/integration/test_retrieval_gate_golden.py
