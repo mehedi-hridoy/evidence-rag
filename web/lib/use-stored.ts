@@ -1,0 +1,44 @@
+import { useCallback, useSyncExternalStore } from "react";
+
+const CHANGE = "evidencerag:stored";
+
+export const SIDEBAR_KEY = "evidencerag.sidebarCollapsed";
+export const COLLECTION_KEY = "evidencerag.lastCollection";
+
+/** localStorage can be blocked (private mode, sandboxed frames): then nothing is remembered. */
+export function readStored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function writeStored(key: string, value: string): void {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    return;
+  }
+  window.dispatchEvent(new Event(CHANGE));
+}
+
+function subscribe(onChange: () => void) {
+  window.addEventListener(CHANGE, onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    window.removeEventListener(CHANGE, onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+/** A remembered string; null on the server and until something was stored. */
+export function useStored(key: string): [string | null, (value: string) => void] {
+  const value = useSyncExternalStore(
+    subscribe,
+    () => readStored(key),
+    () => null,
+  );
+  const set = useCallback((v: string) => writeStored(key, v), [key]);
+  return [value, set];
+}

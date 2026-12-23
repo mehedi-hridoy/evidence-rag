@@ -8,9 +8,11 @@ test("create collection, upload, index, ask, cite, reload", async ({ page, conso
   await ask(page, "How many vacation days do Aurora employees get?");
   await expect(page.getByTestId("message-user")).toContainText("vacation days");
   const answer = page.getByTestId("message-assistant").last();
+  await expect(answer).toBeVisible();
+  // Wait for the stream to finish: Stop turns back into Send once the thread is no longer busy.
+  await expect(page.getByRole("button", { name: "Send" })).toBeVisible({ timeout: 60_000 });
+  // Only now, so the waiting indicator cannot pass for the answer.
   await expect(answer).toHaveText(/\S{3,}/);
-  // Wait for the stream to finish: the input is re-enabled once the thread is no longer busy.
-  await expect(page.getByPlaceholder("Ask a question...")).toBeEnabled({ timeout: 60_000 });
   const finalText = (await answer.innerText()).trim();
 
   const marker = answer.getByRole("button", { name: /^\[?c\d+\]?$/ }).first();

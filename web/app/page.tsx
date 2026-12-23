@@ -1,11 +1,6 @@
-import { AppHeader } from "@/components/app-header";
-import { LandingRedirect } from "@/components/landing-redirect";
+import { redirect } from "next/navigation";
+import { newChatPath } from "@/lib/routes";
 
 export default function Home() {
-  return (
-    <div className="flex h-screen flex-col">
-      <AppHeader />
-      <LandingRedirect />
-    </div>
-  );
+  redirect(newChatPath);
 }

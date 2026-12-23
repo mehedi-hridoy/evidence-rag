@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CollectionsSidebar } from "./collections-sidebar";
+import { CollectionsManager } from "./collections-manager";
 
 afterEach(() => {
   cleanup();
@@ -52,13 +52,13 @@ function setup(over: (c: Call) => Response | undefined = () => undefined, select
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <CollectionsSidebar selectedId={selectedId} onSelect={onSelect} />
+      <CollectionsManager selectedId={selectedId} onSelect={onSelect} />
     </QueryClientProvider>,
   );
   return { calls, onSelect };
 }
 
-describe("CollectionsSidebar", () => {
+describe("CollectionsManager", () => {
   it("renames inline: PATCH then shows the new name", async () => {
     const { calls } = setup();
     fireEvent.click(await screen.findByLabelText("Rename Alpha"));
@@ -135,5 +135,22 @@ describe("CollectionsSidebar", () => {
     fireEvent.change(input, { target: { value: "Zed" } });
     fireEvent.submit(input.closest("form") as HTMLFormElement);
     await screen.findByText(/no longer exists/);
+  });
+
+  it("filters a long document list by name", async () => {
+    const docs = Array.from({ length: 159 }, (_, i) => ({
+      id: `d${i}`,
+      filename: `note-${i}.md`,
+      content_hash: "h",
+      created_at: "",
+      char_count: 1,
+    }));
+    setup((c) => (c.path === "/collections/c1/documents" ? res({ items: docs }) : undefined), "c1");
+    expect((await screen.findByTestId("document-count")).textContent).toBe("159 documents");
+    fireEvent.change(screen.getByLabelText("Filter documents"), { target: { value: "NOTE-15" } });
+    // note-15 and note-150..158.
+    expect(screen.getByTestId("document-count").textContent).toBe("10 of 159 documents");
+    expect(screen.queryByText("note-1.md")).toBeNull();
+    expect(screen.getByText("note-158.md")).toBeTruthy();
   });
 });

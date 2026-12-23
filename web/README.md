@@ -26,4 +26,5 @@ npm run lint && npx tsc --noEmit && npm test && npm run build
 - `lib/api.ts` - typed REST client (collections, index builds, conversations, messages, passages).
 - `lib/chat-model.ts` - pure event reducer, REST-to-view mapping, citation text splitting.
 - `lib/use-chat.ts` - conversation hook: send, stream, stop, history reload, live-generation resume.
-- `components/` - collections sidebar (+ index build), conversation list, chat panel with citation chips.
+- `components/` - app shell (chat-history sidebar), chat panel and composer with citation chips and
+  source pane, documents manager (upload, rename, delete, index build).

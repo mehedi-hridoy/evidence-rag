@@ -1,37 +1,24 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useState } from "react";
-import { getConversation, listCollections } from "@/lib/api";
+import { getConversation, listCollections, type Collection } from "@/lib/api";
 import type { Source } from "@/lib/chat-model";
-import {
-  NEW_CHAT,
-  chatHref,
-  initialSession,
-  newChatHref,
-  onCreated,
-  onParamChange,
-} from "@/lib/routes";
-import { AppHeader } from "@/components/app-header";
-import { ChatPanel } from "@/components/chat-panel";
-import { CollectionsSidebar } from "@/components/collections-sidebar";
-import { ConversationList } from "@/components/conversation-list";
+import { NEW_CHAT, chatHref, initialSession, onCreated, onParamChange } from "@/lib/routes";
+import { COLLECTION_KEY, useStored, writeStored } from "@/lib/use-stored";
+import { AppShell } from "@/components/app-shell";
+import { ChatPanel, type ChatPanelProps } from "@/components/chat-panel";
+import { CollectionPicker } from "@/components/collection-picker";
 import type { ActiveSource } from "@/components/message-bubble";
 import { SourcePane } from "@/components/source-pane";
 
 /** One mounted thread plus its source pane; remounted via `key` on navigation. */
 function Workspace({
-  collectionId,
   conversationId,
-  indexed,
-  onCreated,
-}: {
-  collectionId: string;
-  conversationId: string | null;
-  indexed: boolean;
-  onCreated: (id: string) => void;
-}) {
+  ...panel
+}: Omit<ChatPanelProps, "active" | "onOpenSource" | "onReload">) {
   // Read at mount and on reload only: changing it mid-stream would restart the load effect.
   const [mountId, setMountId] = useState(conversationId);
   const [active, setActive] = useState<ActiveSource | null>(null);
@@ -43,6 +30,7 @@ function Workspace({
       ),
     [],
   );
+  const close = useCallback(() => setActive(null), []);
   const doReload = useCallback(() => {
     setMountId(conversationId);
     setReload((n) => n + 1);
@@ -50,22 +38,28 @@ function Workspace({
   return (
     <>
       <ChatPanel
+        {...panel}
         key={reload}
-        collectionId={collectionId}
         conversationId={mountId}
-        indexed={indexed}
         active={active}
-        onCreated={onCreated}
         onOpenSource={open}
         onReload={doReload}
       />
-      {active && <SourcePane source={active.source} onClose={() => setActive(null)} />}
+      {active && <SourcePane source={active.source} onClose={close} />}
     </>
   );
 }
 
+/** The collection a new chat starts with: the last one used, else the first with an index. */
+export function defaultCollection(items: Collection[], lastUsed: string | null): string | null {
+  const pick =
+    items.find((c) => c.id === lastUsed) ??
+    items.find((c) => c.active_build_id !== null) ??
+    items[0];
+  return pick?.id ?? null;
+}
+
 export function ChatRoute() {
-  const router = useRouter();
   // The pathname (unlike useParams) follows history.replaceState after a conversation is created.
   const pathname = usePathname() ?? "";
   const param = decodeURIComponent(pathname.split("/").filter(Boolean)[1] ?? NEW_CHAT);
@@ -76,6 +70,9 @@ export function ChatRoute() {
   const [session, setSession] = useState(() => initialSession(routeKey));
   if (routeKey !== session.param) setSession(onParamChange(session, routeKey));
   const [createdCollection, setCreatedCollection] = useState<string | null>(null);
+  // Picking a collection for a new chat must not remount the thread (and lose the typed text).
+  const [picked, setPicked] = useState<{ key: string; id: string } | null>(null);
+  const [lastUsed] = useStored(COLLECTION_KEY);
 
   const justCreated = !isNew && param === session.created;
   const conv = useQuery({
@@ -85,11 +82,16 @@ export function ChatRoute() {
     retry: false,
   });
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
+  const items = collections.data?.items ?? [];
+  const newId =
+    (picked?.key === routeKey ? picked.id : null) ??
+    qCollection ??
+    defaultCollection(items, lastUsed);
   const collectionId = isNew
-    ? qCollection
+    ? newId
     : (justCreated ? createdCollection : (conv.data?.collection_id ?? null));
-  const indexed =
-    collections.data?.items.find((c) => c.id === collectionId)?.active_build_id != null;
+  const collection = items.find((c) => c.id === collectionId);
+  const indexed = collection?.active_build_id != null;
   const mountedId =
     session.created ?? (session.key.startsWith(`${NEW_CHAT}:`) ? null : session.key);
 
@@ -97,23 +99,45 @@ export function ChatRoute() {
     (id: string) => {
       setSession((s) => onCreated(s, id));
       setCreatedCollection(collectionId);
+      if (collectionId) writeStored(COLLECTION_KEY, collectionId);
       // Update the URL without a navigation, so the live stream is not remounted.
       window.history.replaceState(null, "", chatHref(id));
     },
     [collectionId],
   );
 
+  const documentsLink = (
+    <Link href="/collections" className="underline">
+      Documents
+    </Link>
+  );
+  let notice: React.ReactNode = null;
+  if (collections.isError) {
+    notice = (
+      <span role="alert">
+        Could not load collections.{" "}
+        <button type="button" className="underline" onClick={() => void collections.refetch()}>
+          Retry
+        </button>
+      </span>
+    );
+  } else if (collections.isSuccess && isNew && items.length === 0) {
+    notice = <>No collections yet. Add your files on the {documentsLink} page to start.</>;
+  } else if (collections.isSuccess && collection && !indexed) {
+    notice = <>This collection has no index yet. Build it on the {documentsLink} page.</>;
+  }
+
   let main;
   if (!isNew && !justCreated && conv.isPending) {
     main = (
-      <div role="status" aria-label="Loading conversation" className="flex-1 space-y-3 p-4">
-        <div className="h-8 w-1/3 animate-pulse rounded-lg bg-neutral-200 dark:bg-neutral-800" />
-        <div className="h-16 w-2/3 animate-pulse rounded-lg bg-neutral-200 dark:bg-neutral-800" />
+      <div role="status" aria-label="Loading conversation" className="mx-auto w-full max-w-3xl space-y-4 px-4 py-6">
+        <div className="ml-auto h-10 w-1/3 animate-pulse rounded-3xl bg-hover" />
+        <div className="h-20 animate-pulse rounded-lg bg-hover" />
       </div>
     );
   } else if (!isNew && !justCreated && conv.isError && !collectionId) {
     main = (
-      <div role="alert" className="m-auto flex flex-col items-center gap-2 text-sm text-red-900">
+      <div role="alert" className="m-auto flex flex-col items-center gap-2 p-4 text-sm">
         <p>{conv.error instanceof Error ? conv.error.message : "Could not load the conversation."}</p>
         <button type="button" className="underline" onClick={() => void conv.refetch()}>
           Retry
@@ -124,36 +148,30 @@ export function ChatRoute() {
     main = (
       <Workspace
         key={session.key}
-        collectionId={collectionId as string}
+        collectionId={collectionId ?? ""}
         conversationId={mountedId}
         indexed={indexed}
         onCreated={handleCreated}
+        notice={notice}
+        picker={
+          isNew && items.length > 0 ? (
+            <CollectionPicker
+              collections={items}
+              selectedId={collectionId}
+              onSelect={(id) => {
+                setPicked({ key: routeKey, id });
+                writeStored(COLLECTION_KEY, id);
+              }}
+            />
+          ) : undefined
+        }
       />
-    );
-  }
-  if (isNew && !collectionId) {
-    main = (
-      <p className="m-auto text-sm text-neutral-500">Select a collection to start a chat.</p>
     );
   }
 
   return (
-    <div className="flex h-screen flex-col">
-      <AppHeader />
-      <div className="flex min-h-0 flex-1">
-        <CollectionsSidebar
-          selectedId={collectionId}
-          onSelect={(id) => router.push(id ? newChatHref(id) : "/collections")}
-        />
-        {collectionId && (
-          <ConversationList
-            collectionId={collectionId}
-            selectedId={isNew ? null : param}
-            onSelect={(id) => router.push(id ? chatHref(id) : newChatHref(collectionId))}
-          />
-        )}
-        {main}
-      </div>
-    </div>
+    <AppShell title={collection?.name} selectedId={isNew ? null : param}>
+      {main}
+    </AppShell>
   );
 }

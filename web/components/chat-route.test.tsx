@@ -19,9 +19,9 @@ vi.mock("@/lib/api", () => ({
     next_cursor: null,
   })),
 }));
-vi.mock("@/components/app-header", () => ({ AppHeader: () => null }));
-vi.mock("@/components/collections-sidebar", () => ({ CollectionsSidebar: () => null }));
-vi.mock("@/components/conversation-list", () => ({ ConversationList: () => null }));
+vi.mock("@/components/app-shell", () => ({
+  AppShell: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("@/components/chat-panel", () => ({
   ChatPanel: (p: { onCreated: (id: string) => void; onReload: () => void } & Record<string, unknown>) => {
     probe.props.push(p);

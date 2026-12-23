@@ -2,15 +2,12 @@
 
 export const NEW_CHAT = "new";
 
+/** A new chat with no collection chosen yet (the composer picks one). "/" goes here. */
+export const newChatPath = `/chat/${NEW_CHAT}`;
 export const chatHref = (conversationId: string) => `/chat/${encodeURIComponent(conversationId)}`;
 export const newChatHref = (collectionId: string) =>
   `/chat/${NEW_CHAT}?collection=${encodeURIComponent(collectionId)}`;
 export const traceHref = (traceId: string) => `/workbench/traces/${encodeURIComponent(traceId)}`;
-
-/** Where "/" should go: the latest conversation, else the collections page. */
-export function landingPath(latest: { id: string } | undefined): string {
-  return latest ? chatHref(latest.id) : "/collections";
-}
 
 export interface ChatSession {
   /** Last route param seen. */

@@ -7,7 +7,7 @@ import { remarkCitations, type Source } from "@/lib/chat-model";
 import { cn } from "@/lib/utils";
 
 const chipClass =
-  "mx-0.5 rounded-full border border-neutral-300 px-1.5 py-0 align-baseline text-xs hover:bg-neutral-200 dark:border-neutral-600 dark:hover:bg-neutral-700";
+  "mx-0.5 inline-block rounded-full bg-hover px-1.5 align-baseline text-xs leading-5 text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-neutral-500";
 
 type MdNode = { type: string; url?: string; value?: string; children?: MdNode[] };
 const MAX_DEPTH = 40;
@@ -94,7 +94,7 @@ export const MarkdownText = memo(function MarkdownText({
             className={cn(
               chipClass,
               !resolvable && "opacity-50",
-              activeMarker === marker && "bg-neutral-200 dark:bg-neutral-700",
+              activeMarker === marker && "bg-foreground text-background hover:text-background",
             )}
             onClick={() => src && onOpenSource(src)}
           >
@@ -109,22 +109,30 @@ export const MarkdownText = memo(function MarkdownText({
       );
     },
     pre: ({ children }) => (
-      <pre className="my-2 overflow-x-auto rounded-md bg-neutral-900 p-2 text-xs text-neutral-100">
+      <pre className="my-3 overflow-x-auto rounded-xl bg-neutral-900 p-4 text-sm leading-6 text-neutral-100 dark:bg-neutral-950 [&_code]:bg-transparent [&_code]:p-0">
         {children}
       </pre>
     ),
     code: ({ children, className }) => (
-      <code className={cn(className, !className && "rounded bg-neutral-200 px-1 dark:bg-neutral-700")}>
+      <code className={cn("font-mono text-[0.9em]", className, !className && "rounded bg-hover px-1")}>
         {children}
       </code>
     ),
-    p: ({ children }) => <p className="my-1">{children}</p>,
-    ul: ({ children }) => <ul className="my-1 list-disc pl-5">{children}</ul>,
-    ol: ({ children }) => <ol className="my-1 list-decimal pl-5">{children}</ol>,
+    h1: ({ children }) => <h3 className="mt-4 mb-2 text-xl font-semibold">{children}</h3>,
+    h2: ({ children }) => <h3 className="mt-4 mb-2 text-lg font-semibold">{children}</h3>,
+    h3: ({ children }) => <h3 className="mt-3 mb-1 font-semibold">{children}</h3>,
+    p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
+    ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-6">{children}</ul>,
+    ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-6">{children}</ol>,
+    blockquote: ({ children }) => (
+      <blockquote className="my-2 border-l-2 border-line pl-4 text-muted">{children}</blockquote>
+    ),
     table: ({ children }) => (
-      <table className="my-2 border-collapse text-xs [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2">
-        {children}
-      </table>
+      <div className="my-3 overflow-x-auto">
+        <table className="w-full border-collapse text-sm [&_td]:border-t [&_td]:border-line [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left">
+          {children}
+        </table>
+      </div>
     ),
   };
   return (

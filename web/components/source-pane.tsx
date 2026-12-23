@@ -2,11 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { getPassage } from "@/lib/api";
 import type { Source } from "@/lib/chat-model";
-import { Button } from "@/components/ui/button";
+import { detectLang } from "@/lib/lang";
 
-/** Right-hand pane showing the cited span between its surrounding context. */
+/** Right-hand pane showing the cited span between its surrounding context. Escape closes it. */
 export function SourcePane({ source, onClose }: { source: Source; onClose: () => void }) {
   const { document_id: docId, start_char: start, end_char: end } = source;
   const q = useQuery({
@@ -15,31 +16,52 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
     enabled: docId !== null && start !== null && end !== null,
   });
   const path = source.heading_path?.length ? source.heading_path.join(" > ") : null;
+  const close = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null;
+    close.current?.focus();
+    return () => opener?.focus();
+  }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.isComposing && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
     <aside
       aria-label="Source"
-      className="flex w-96 shrink-0 flex-col gap-2 overflow-y-auto border-l border-neutral-200 p-3 text-sm dark:border-neutral-800"
+      className="source-pane flex w-96 shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-4 text-sm max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:max-w-md max-lg:shadow-2xl"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="truncate font-semibold">
+          <h2 className="break-words font-semibold">
             [{source.marker}] {q.data?.filename ?? source.filename ?? "Source"}
           </h2>
-          {path && <p className="truncate text-xs text-neutral-500">{path}</p>}
+          {path && <p className="text-xs text-muted">{path}</p>}
         </div>
-        <Button size="icon" variant="ghost" aria-label="Close source" onClick={onClose}>
+        <button
+          ref={close}
+          type="button"
+          aria-label="Close source"
+          title="Close source"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500"
+          onClick={onClose}
+        >
           <X className="h-4 w-4" />
-        </Button>
+        </button>
       </div>
       {q.isPending && q.fetchStatus !== "idle" && (
         <div role="status" aria-label="Loading passage" className="flex flex-col gap-2">
-          <div className="h-3 animate-pulse rounded bg-neutral-200 dark:bg-neutral-700" />
-          <div className="h-3 w-5/6 animate-pulse rounded bg-neutral-200 dark:bg-neutral-700" />
-          <div className="h-3 w-2/3 animate-pulse rounded bg-neutral-200 dark:bg-neutral-700" />
+          <div className="h-3 animate-pulse rounded bg-hover" />
+          <div className="h-3 w-5/6 animate-pulse rounded bg-hover" />
+          <div className="h-3 w-2/3 animate-pulse rounded bg-hover" />
         </div>
       )}
       {q.isError && (
-        <div role="alert" className="rounded-md bg-red-100 px-3 py-2 text-xs text-red-900">
+        <div role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-800 dark:bg-red-950/40 dark:text-red-300">
           {q.error instanceof Error ? q.error.message : "Could not load the passage."}{" "}
           <button type="button" className="underline" onClick={() => void q.refetch()}>
             Retry
@@ -47,10 +69,10 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
         </div>
       )}
       {q.data && (
-        <p className="whitespace-pre-wrap leading-relaxed">
-          <span className="text-neutral-500">{q.data.before}</span>
-          <mark className="bg-yellow-200 text-inherit dark:bg-yellow-700/60">{q.data.text}</mark>
-          <span className="text-neutral-500">{q.data.after}</span>
+        <p lang={detectLang(q.data.text)} className="break-words whitespace-pre-wrap leading-7">
+          <span className="text-muted">{q.data.before}</span>
+          <mark className="rounded bg-amber-200/70 text-inherit dark:bg-amber-500/30">{q.data.text}</mark>
+          <span className="text-muted">{q.data.after}</span>
         </p>
       )}
     </aside>
