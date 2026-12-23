@@ -1,4 +1,4 @@
-"""Read stored runs and print everything the #51 reports quote, as JSON.
+"""Read stored runs and print everything the retrieval reports (#51, #206) quote, as JSON.
 
     cd backend && uv run python scripts/baseline51/analyze.py \
         --run NAME=<RUN_ID> [--run ...] --identical A=B [...] --compare BASE=CANDIDATE [...]
@@ -9,9 +9,20 @@ primary metric at B=2000, theta=0.5), Hit@B and MRR@10 at every stored budget an
 ``--check-queries`` re-embeds the dev questions with the model and compares them with the cached
 query vectors that runs read.
 ``--bias GOLDEN`` is the ADR-0023 rule 8 check (as reduced by ADR-0043): question-evidence
-content-token recall and every run's Hit@2000 (theta=0.5), split by the golden ``edited`` flag.
-Tokens come from the BM25 tokenizer with its ``english`` stop list; recall is the share of the
-question's distinct tokens that occur in its evidence quotes.
+content-token recall and every run's Hit@2000 (theta=0.5), split by the golden ``--bias-by``
+flag (``edited`` or ``paraphrased``). A golden set with question languages is also split by
+language and by whether all evidence is in that language (``documents.language``). Tokens come
+from the BM25 tokenizer with its ``english`` stop list; recall is the share of the question's
+distinct tokens that occur in its evidence quotes.
+``--ranks GOLDEN`` lists, per run and answerable dev question, Recall@2000 (theta=0.5), the rank
+and token position at which each gold span is covered and the documents ranked; per build, the
+chunk sizes by ``documents.language``. For reranked runs it also counts the (question, chunk) pairs
+longer than the cross-encoder's input limit and, per gold span, the share of the span that the
+cross-encoder could read.
+``--posthoc-budget B`` with ``--ranks GOLDEN`` compares Recall@B for every ``--compare`` pair at a
+budget outside the stored grid (theta=0.5, computed from the stored rankings, nothing stored).
+Each run's language and register splits and each comparison's per-cell results (ADR-0044,
+exploratory) are included when the run has them.
 """
 
 import argparse
@@ -27,17 +38,20 @@ import numpy as np
 from evidencerag.adapters.embedders.cache import text_hash
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.golden import load_golden
-from evidencerag.adapters.storage import runs_read
+from evidencerag.adapters.storage import build_content, runs_read
 from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.adapters.storage.embedding_cache import PgEmbeddingCache
 from evidencerag.core.evaluation import retrieval_metrics as rm
+from evidencerag.core.evaluation import stats
 from evidencerag.core.evaluation.split import Split
 from evidencerag.core.lexical.tokenize import TOKENIZER_VERSION, tokenize
+from evidencerag.domain.pipeline import RERANKER_MODEL
 from evidencerag.domain.trace import deterministic_view
+from evidencerag.model_pins import RERANKER_REVISION
 from evidencerag.services.compare import compare_runs
 from evidencerag.services.errors import ServiceError
-from evidencerag.services.metrics import BUDGETS, THETAS
+from evidencerag.services.metrics import BUDGETS, THETAS, resolve_gold
 from evidencerag.services.run_reports import get_run_detail, metric_ref
 from evidencerag.settings import Settings
 
@@ -80,7 +94,31 @@ async def check_queries(pool: Pool, golden_path: Path) -> dict[str, Any]:
     return {"questions": len(texts), "cached": len(cached), "bit_identical": equal}
 
 
-async def bias(pool: Pool, golden_path: Path, ids: dict[str, UUID]) -> dict[str, Any]:
+async def document_languages(conn: Any, ids: list[UUID]) -> dict[UUID, str]:
+    cursor = await conn.execute(
+        "SELECT id, coalesce(language, 'unknown') FROM documents WHERE id = ANY(%s)", (ids,)
+    )
+    return {row[0]: row[1] for row in await cursor.fetchall()}
+
+
+async def ranked_chunks(conn: Any, trace: Any) -> list[rm.RetrievedChunk]:
+    """The trace's final ranking with each chunk's coordinates."""
+    ranked = sorted(trace.ranked_hits() or (), key=lambda h: h.rank)
+    coords = await build_content.chunk_spans(conn, [h.chunk for h in ranked])
+    return [
+        rm.RetrievedChunk(
+            document_id=coords[h.chunk].document_id,
+            start=coords[h.chunk].start,
+            end=coords[h.chunk].end,
+            token_count=coords[h.chunk].token_count,
+        )
+        for h in ranked
+    ]
+
+
+async def bias(
+    pool: Pool, golden_path: Path, ids: dict[str, UUID], by: str = "edited"
+) -> dict[str, Any]:
     golden = load_golden(golden_path)
     questions = [q for q in golden.split(Split.DEV) if q.answerable]
     overlap = {}
@@ -97,23 +135,186 @@ async def bias(pool: Pool, golden_path: Path, ids: dict[str, UUID]) -> dict[str,
     )
     hits: dict[str, dict[str, float | None]] = {}
     async with pool.connection() as conn:
+        run = await traces_repo.get_run(conn, next(iter(ids.values())))
+        assert run is not None
+        documents = await build_content.build_documents(conn, run.build_id)
+        found = await document_languages(conn, [d.id for d in documents])
+        languages = {d.filename: found[d.id] for d in documents}
         for name, run_id in ids.items():
             items = await runs_read.done_item_values(
                 conn, run_id, [hit.key], metric_version=rm.METRIC_VERSION
             )
             hits[name] = {q: i.values[hit.key] for q, i in items.items()}
+    labels: dict[str, str] = {}
+    for q in questions:
+        label = f"{by}={str(getattr(q, by)).lower()}"
+        if q.language is not None:
+            same = all(languages[e.doc] == q.language for e in q.evidence)
+            label = f"language={q.language},same_language_evidence={str(same).lower()},{label}"
+        labels[q.id] = label
     groups = {}
-    for edited in (False, True):
-        members = [q.id for q in questions if q.edited is edited]
-        groups[f"edited={str(edited).lower()}"] = {
+    for label in sorted(set(labels.values())):
+        members = [q for q, found in labels.items() if found == label]
+        groups[label] = {
             "n": len(members),
-            "mean_overlap": statistics.mean(overlap[q] for q in members) if members else None,
+            "mean_overlap": statistics.mean(overlap[q] for q in members),
             "hits_at_2000": {
                 name: [sum(values[q] or 0.0 for q in members), len(members)]
                 for name, values in hits.items()
             },
         }
     return {"tokenizer_version": TOKENIZER_VERSION, "stopwords": "english", "groups": groups}
+
+
+def load_reranker_tokenizer() -> Any:
+    from transformers import AutoTokenizer
+
+    return AutoTokenizer.from_pretrained(RERANKER_MODEL, revision=RERANKER_REVISION)
+
+
+def visible_share(tok: Any, query: str, text: str, start: int, end: int) -> float:
+    """Characters of ``text[start:end]`` inside the part of ``text`` that fits the pair's input,
+    as a share of ``end - start``. ``start``/``end`` may reach outside ``text``."""
+    enc = tok(query, text, truncation=True, return_offsets_mapping=True)
+    seen = max(
+        (
+            o[1]
+            for o, seq in zip(enc["offset_mapping"], enc.sequence_ids(), strict=True)
+            if seq == 1
+        ),
+        default=0,
+    )
+    return float(max(0, min(seen, end) - max(start, 0)) / (end - start))
+
+
+async def ranks(pool: Pool, golden_path: Path, run_id: UUID) -> dict[str, Any]:
+    """Where each answerable dev question's gold spans sit in the run's final ranking."""
+    golden = load_golden(golden_path)
+    questions = {q.id: q for q in golden.split(Split.DEV) if q.answerable}
+    out: dict[str, Any] = {}
+    pairs: dict[str, list[int]] = {}
+    tok: Any = None
+    async with pool.connection() as conn:
+        run = await traces_repo.get_run(conn, run_id)
+        assert run is not None
+        documents = await build_content.build_documents(conn, run.build_id)
+        by_id = {d.id: d for d in documents}
+        languages = await document_languages(conn, list(by_id))
+        gold = resolve_gold(questions.values(), documents)
+        for question_id, trace_id in await traces_repo.done_items(conn, run_id):
+            trace = await traces_repo.get_trace(conn, trace_id)
+            assert trace is not None
+            chunks = await ranked_chunks(conn, trace)
+            names = [by_id[c.document_id].filename for c in chunks]
+            asked = next(q for q in golden.questions if q.id == question_id)
+            if trace.rerank is not None:
+                tok = tok or load_reranker_tokenizer()
+                for c in chunks:
+                    text = by_id[c.document_id].text[c.start : c.end]
+                    key = f"question={asked.language},chunk={languages[c.document_id]}"
+                    ids = tok(asked.text, text, truncation=False, verbose=False)["input_ids"]
+                    pairs.setdefault(key, []).append(len(ids))
+            if question_id not in questions:
+                continue
+            spans = []
+            for span in gold[asked.id]:
+                rank = next(
+                    (i for i in range(1, len(chunks) + 1) if rm.coverage(span, chunks[:i]) >= 0.5),
+                    None,
+                )
+                found: dict[str, Any] = {
+                    "doc": by_id[span.document_id].filename,
+                    "covered_at_rank": rank,
+                    "tokens_to_rank": None
+                    if rank is None
+                    else sum(c.token_count for c in chunks[:rank]),
+                }
+                if trace.rerank is not None:
+                    found["reranker_sees"] = max(
+                        (
+                            visible_share(
+                                tok,
+                                asked.text,
+                                by_id[c.document_id].text[c.start : c.end],
+                                span.start - c.start,
+                                span.end - c.start,
+                            )
+                            for c in chunks
+                            if c.document_id == span.document_id
+                            and c.start < span.end
+                            and c.end > span.start
+                        ),
+                        default=None,
+                    )
+                spans.append(found)
+            out[question_id] = {
+                "language": asked.language,
+                "recall_at_2000": rm.recall_at_budget(gold[asked.id], chunks, 2000, 0.5),
+                "chunks_in_budget": len(rm.select_within_budget(chunks, 2000)),
+                "spans": spans,
+                "ranked_docs": names,
+            }
+        cursor = await conn.execute(
+            "SELECT coalesce(d.language, 'unknown'), count(*), avg(c.token_count),"
+            " avg(c.end_char - c.start_char) FROM chunks c JOIN documents d ON d.id = c.document_id"
+            " WHERE c.build_id = %s GROUP BY 1 ORDER BY 1",
+            (run.build_id,),
+        )
+        sizes = {
+            row[0]: {"chunks": row[1], "mean_tokens": float(row[2]), "mean_chars": float(row[3])}
+            for row in await cursor.fetchall()
+        }
+    return {
+        "questions": out,
+        "chunk_sizes": sizes,
+        "reranker_pairs": {
+            key: {
+                "n": len(v),
+                "median_tokens": statistics.median(v),
+                "over_limit": sum(n > tok.model_max_length for n in v),
+            }
+            for key, v in sorted(pairs.items())
+        },
+    }
+
+
+async def recalls(pool: Pool, golden_path: Path, run_id: UUID, budget: int) -> dict[str, float]:
+    """Recall@``budget`` (theta=0.5) of each answerable dev question, from the stored ranking."""
+    questions = {q.id: q for q in load_golden(golden_path).split(Split.DEV) if q.answerable}
+    out = {}
+    async with pool.connection() as conn:
+        run = await traces_repo.get_run(conn, run_id)
+        assert run is not None
+        documents = await build_content.build_documents(conn, run.build_id)
+        gold = resolve_gold(questions.values(), documents)
+        for question_id, trace_id in await traces_repo.done_items(conn, run_id):
+            if question_id not in questions:
+                continue
+            trace = await traces_repo.get_trace(conn, trace_id)
+            assert trace is not None
+            chunks = await ranked_chunks(conn, trace)
+            spans = gold[questions[question_id].id]
+            out[question_id] = rm.recall_at_budget(spans, chunks, budget, 0.5)
+    return out
+
+
+def paired(a: dict[str, float], b: dict[str, float]) -> dict[str, Any]:
+    """The run comparison statistics (ADR-0036) on per-question recall."""
+    keys = sorted(a.keys() & b.keys())
+    x, y = [a[k] for k in keys], [b[k] for k in keys]
+    interval = stats.paired_bootstrap(x, y)
+    wins, losses, ties = stats.wins_losses_ties(x, y)
+    mc = stats.mcnemar_exact([v > 0 for v in x], [v > 0 for v in y])
+    return {
+        "n": len(keys),
+        "mean_a": statistics.mean(x),
+        "mean_b": statistics.mean(y),
+        "mean_diff": interval.mean_diff,
+        "interval": [interval.low, interval.high],
+        "verdict": stats.verdict(interval),
+        "wins_losses_ties": [wins, losses, ties],
+        "mcnemar": [mc.a_only, mc.b_only, mc.p_value],
+    }
 
 
 async def main(args: argparse.Namespace) -> None:
@@ -132,7 +333,7 @@ async def main(args: argparse.Namespace) -> None:
                         m["name"]: [m["mean"], m["n"]] for m in d["metrics"]
                     }
                     if (budget, theta) == (2000, 0.5):
-                        head = {k: d.get(k) for k in ("config", "environment", "by_type")}
+                        head = {k: d.get(k) for k in ("config", "environment", "by_type", "splits")}
                         head["run"] = {
                             k: str(v)
                             for k, v in d.items()
@@ -184,6 +385,7 @@ async def main(args: argparse.Namespace) -> None:
                                 "ties",
                                 "mcnemar",
                                 "excluded",
+                                "splits",
                             ):
                                 row[k] = c[k]
                             row["changed"] = {
@@ -191,7 +393,18 @@ async def main(args: argparse.Namespace) -> None:
                             }
                         result["compare"].append(row)
         if args.bias:
-            result["bias"] = await bias(pool, args.bias, ids)
+            result["bias"] = await bias(pool, args.bias, ids, args.bias_by)
+        if args.ranks:
+            result["ranks"] = {
+                name: await ranks(pool, args.ranks, rid) for name, rid in ids.items()
+            }
+        if args.posthoc_budget:
+            result["posthoc"] = {}
+            for pair in args.compare:
+                a, b = pair.split("=", 1)
+                x = await recalls(pool, args.ranks, ids[a], args.posthoc_budget)
+                y = await recalls(pool, args.ranks, ids[b], args.posthoc_budget)
+                result["posthoc"][pair] = paired(x, y)
         if args.check_queries:
             result["query_embeddings"] = await check_queries(pool, args.check_queries)
         print(json.dumps(result, indent=1, default=str))
@@ -206,4 +419,10 @@ if __name__ == "__main__":
     parser.add_argument("--compare", action="append", default=[])
     parser.add_argument("--check-queries", type=Path)
     parser.add_argument("--bias", type=Path)
-    asyncio.run(main(parser.parse_args()))
+    parser.add_argument("--bias-by", choices=("edited", "paraphrased"), default="edited")
+    parser.add_argument("--ranks", type=Path)
+    parser.add_argument("--posthoc-budget", type=int)
+    args = parser.parse_args()
+    if args.posthoc_budget and not args.ranks:
+        parser.error("--posthoc-budget needs --ranks GOLDEN")
+    asyncio.run(main(args))

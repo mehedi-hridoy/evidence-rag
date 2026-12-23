@@ -4,6 +4,7 @@
 
 | Date | Report | What it answers |
 |---|---|---|
+| 2026-12-23 | [Retrieval on corpus B, English and Bangla](2026-12-23-corpus-b-retrieval.md) | Baseline, the four paired comparisons, language cells, bias check and failure analysis on golden B v1 (#206) |
 | 2026-12-23 | [Baseline retrieval, FastAPI golden v1](2026-12-23-baseline-fastapi-v1.md) | Vector baseline numbers, θ and budget sensitivity, determinism, timings (#51) |
 | 2026-12-23 | [Retrieval comparisons, FastAPI golden v1](2026-12-23-retrieval-comparisons-fastapi-v1.md) | BM25, hybrid RRF, rerank and structure chunks against the baseline (#51) |
 | 2026-12-23 | [Bangla tokens per character](2026-12-23-bangla-tokens-per-char.md) | Token density of Bangla text |
