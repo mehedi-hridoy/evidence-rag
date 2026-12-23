@@ -32,7 +32,7 @@ Committed as `0fd5199`, before the first run.
 
 | Item | Value |
 |---|---|
-| Code commit of all runs | `0fd51995484bd31c140692151d033d063d9bd4e2` (reachable through `PRREF_PENDING`; squash merge drops it from `dev`) |
+| Code commit of all runs | `0fd51995484bd31c140692151d033d063d9bd4e2` (reachable through `refs/pull/207/head`; squash merge drops it from `dev`) |
 | Corpus | `corpus/bangladesh-wiki` (`docs/corpus/bangladesh-wiki.md`): 60 documents, 30 English, 30 Bangla |
 | Collection | `exp-bangladesh-wiki-v1`, `01a2a361-01fb-749c-b51a-a3953ea3a20e` |
 | Golden | `golden/bangladesh-wiki/v1.jsonl`, sha256 `d57657b575230d719f4502d6beeb2c788a8b804749abd571e2389631a87e6f02` |
