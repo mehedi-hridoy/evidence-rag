@@ -40,6 +40,9 @@ class NliEntailment:
                 revision=self.revision,
                 device="cpu",
                 activation_fn=torch.nn.Identity(),
+                # The mDeBERTa checkpoint is stored in float16, which CPUs run 5-7x slower:
+                # about 9 s per claim, so two claims exceeded the chat timeout.
+                model_kwargs={"dtype": torch.float32},
             )
             id2label = getattr(getattr(model, "config", None), "id2label", None) or {}
             labels = {str(label).lower(): int(idx) for idx, label in id2label.items()}

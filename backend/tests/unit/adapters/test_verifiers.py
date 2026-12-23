@@ -112,6 +112,7 @@ def _patch_st(monkeypatch: pytest.MonkeyPatch, id2label: dict[int, str]) -> dict
 
     torch_mod = types.ModuleType("torch")
     torch_mod.nn = types.SimpleNamespace(Identity=Identity)  # type: ignore[attr-defined]
+    torch_mod.float32 = "float32"  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "torch", torch_mod)
     seen["Identity"] = Identity
     st_mod = types.ModuleType("sentence_transformers")
@@ -174,6 +175,7 @@ def test_mnli_load_pins_revision_cpu_identity_and_reads_label_index(
     with m._lock:
         m._load()
     assert m._entail_idx == 0 and seen["device"] == "cpu" and seen["revision"] == MNLI_REVISION
+    assert seen["model_kwargs"] == {"dtype": "float32"}  # the checkpoint is float16: slow on CPU
     assert isinstance(seen["activation_fn"], seen["Identity"])  # type: ignore[arg-type]
     assert MNLI_MODEL_ID.endswith("nli-2mil7") and len(MNLI_REVISION) == 40
 
