@@ -55,9 +55,13 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
   }, [value]);
 
-  // Not on phones or touch screens: focusing there opens the keyboard over the page.
+  // Not on phones or touch screens: focusing there opens the keyboard over the page. `ready` can
+  // turn true late, so never pull the focus out of a dialog or a field (search, a chat rename).
   useEffect(() => {
-    if (autoFocus && ready && window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches) box.current?.focus();
+    if (!autoFocus || !ready) return;
+    if (!window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches) return;
+    if (document.querySelector('[aria-modal="true"]') || document.activeElement?.matches("input")) return;
+    box.current?.focus();
   }, [autoFocus, ready]);
 
   const attached = !!chips;
