@@ -84,11 +84,11 @@ describe("message states", () => {
     const flagged = screen.getByTestId("flagged");
     expect(flagged.getAttribute("title")).toBe("misattributed");
     expect(flagged.className).toContain("underline");
-    expect(screen.getByText("Trace").getAttribute("href")).toBe("/workbench/traces/t9");
+    expect(screen.getByRole("link", { name: "Trace" }).getAttribute("href")).toBe("/workbench/traces/t9");
   });
   it("shows no regenerate button", () => {
     render(<Thread messages={[msg("a", 1, "x")]} active={null} onOpenSource={vi.fn()} />);
-    expect(screen.queryByText(/regenerate/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: /regenerate/i })).toBeNull();
   });
 });
 
@@ -115,6 +115,18 @@ describe("SourcePane", () => {
     expect(mark.previousSibling?.textContent).toBe("before ctx ");
     expect(mark.nextSibling?.textContent).toBe(" after ctx");
     fireEvent.click(screen.getByLabelText("Close source"));
+  });
+
+  it("closes on Escape", () => {
+    const onClose = vi.fn();
+    const source: Source = { marker: "c1", chunk_id: null, document_id: null, filename: "f.md", start_char: null, end_char: null };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SourcePane source={source} onClose={onClose} />
+      </QueryClientProvider>,
+    );
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -202,5 +214,16 @@ describe("lang attribute", () => {
     const [a, b] = screen.getAllByTestId("message-assistant");
     expect(a.getAttribute("lang")).toBe("bn");
     expect(b.hasAttribute("lang")).toBe(false);
+  });
+});
+
+describe("copy button", () => {
+  it("copies the shown answer and says so", async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+    render(<Thread messages={[msg("a", 1, "the answer [c1]")]} active={null} onOpenSource={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("the answer [c1]");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   });
 });

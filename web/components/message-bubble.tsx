@@ -1,8 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { memo, useCallback, useState } from "react";
-import { AlertTriangle, ChevronLeft, ChevronRight, RefreshCw, SearchX } from "lucide-react";
+import { memo, useCallback, useEffect, useState } from "react";
+import {
+  Activity,
+  AlertTriangle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  RefreshCw,
+  SearchX,
+} from "lucide-react";
 import { listGenerations } from "@/lib/api";
 import { fromApiMessage, isAbstain, type ChatMessage, type Source } from "@/lib/chat-model";
 import { langAttr } from "@/lib/lang";
@@ -59,6 +68,66 @@ function useOlderGeneration(m: ChatMessage) {
   };
 }
 
+const action =
+  "flex h-8 w-8 items-center justify-center rounded-lg hover:bg-hover disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-500";
+
+/**
+ * Shown until the first token. A local model can take a minute, so it moves and counts instead of
+ * looking frozen; the counter is hidden from screen readers so it is not announced every second.
+ */
+function Waiting({ retrieved }: { retrieved: boolean }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => setSeconds((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  return (
+    <div className="text-muted">
+      <p role="status" className="flex items-center gap-2">
+        <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-current" />
+        <span className="animate-pulse">
+          {retrieved ? "Writing the answer..." : "Searching your documents..."}
+        </span>
+        {seconds >= 3 && (
+          <span aria-hidden="true" data-testid="elapsed" className="text-sm tabular-nums">
+            {seconds}s
+          </span>
+        )}
+      </p>
+      {seconds >= 15 && (
+        <p className="mt-1 text-sm">Local models can take a minute or more. Still working.</p>
+      )}
+    </div>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(id);
+  }, [copied]);
+  const label = copied ? "Copied" : "Copy";
+  return (
+    <button
+      type="button"
+      className={action}
+      aria-label={label}
+      title={label}
+      // No clipboard on plain http (other than localhost): the button then stays "Copy".
+      onClick={() =>
+        void navigator.clipboard?.writeText(text).then(
+          () => setCopied(true),
+          () => {},
+        )
+      }
+    >
+      {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+    </button>
+  );
+}
+
 /** Memoized: finished messages keep their object identity, so only the streaming one re-renders. */
 export const MessageBubble = memo(function MessageBubble({
   m,
@@ -66,6 +135,7 @@ export const MessageBubble = memo(function MessageBubble({
   onOpenSource,
   onRegenerate,
   regenerateDisabled = false,
+  latest = false,
 }: {
   m: ChatMessage;
   activeMarker: string | null;
@@ -73,102 +143,134 @@ export const MessageBubble = memo(function MessageBubble({
   /** Set only on the last assistant message. */
   onRegenerate?: (messageId: string) => void;
   regenerateDisabled?: boolean;
+  /** The newest answer keeps its actions on screen; older ones show them on hover or focus. */
+  latest?: boolean;
 }) {
   const shown = useOlderGeneration(m);
   const view = shown.view;
   const abstain = isAbstain(view) && view.status !== "streaming";
   const open = useCallback((src: Source) => onOpenSource(m.id, src), [onOpenSource, m.id]);
+
+  if (view.role === "user") {
+    return (
+      <div
+        lang={langAttr(view)}
+        data-testid="message-user"
+        className="max-w-[80%] self-end rounded-3xl bg-bubble px-5 py-2.5 text-base leading-7 break-words whitespace-pre-wrap"
+      >
+        {view.text}
+      </div>
+    );
+  }
+
+  const hasNav = (m.generationCount ?? 0) > 1;
+  const showActions =
+    m.status !== "streaming" && !!(view.text || onRegenerate || hasNav || view.traceId);
   return (
     <div
       lang={langAttr(view)}
-      data-testid={`message-${view.role}`}
-      className={cn(
-        "max-w-[75%] rounded-lg px-3 py-2 text-sm",
-        view.role === "user"
-          ? "self-end whitespace-pre-wrap bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
-          : abstain
-            ? "self-start border border-dashed border-amber-400 bg-amber-50 text-amber-950 dark:bg-amber-950/30 dark:text-amber-100"
-            : "self-start bg-neutral-100 dark:bg-neutral-800",
-      )}
+      data-testid="message-assistant"
+      className="group w-full min-w-0 text-base leading-7 break-words"
     >
-      {view.role === "user" ? (
-        view.text
-      ) : (
-        <>
-          {abstain && (
-            <p className="mb-1 flex items-center gap-1 text-xs font-semibold">
-              <SearchX className="h-3.5 w-3.5" /> Not found in your documents
-            </p>
+      {abstain && (
+        <p className="mb-1 flex items-center gap-1.5 text-sm text-muted">
+          <SearchX className="h-4 w-4" /> Not found in your documents
+        </p>
+      )}
+      {view.text ? (
+        <MarkdownText
+          text={view.text}
+          sources={view.sources}
+          activeMarker={activeMarker}
+          onOpenSource={open}
+        />
+      ) : view.status === "streaming" ? (
+        <Waiting retrieved={Object.keys(view.sources).length > 0} />
+      ) : null}
+      {view.unsupported.length > 0 && (
+        <details data-testid="unsupported" className="mt-2 text-sm text-muted">
+          <summary className="flex w-fit cursor-pointer items-center gap-1.5">
+            <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            {view.unsupported.length === 1
+              ? "1 statement is not supported by the sources"
+              : `${view.unsupported.length} statements are not supported by the sources`}
+          </summary>
+          <ul className="mt-1 space-y-1 border-l-2 border-amber-400/60 pl-3">
+            {view.unsupported.map((r) => (
+              <li key={`${r.start}:${r.end}`}>
+                <span
+                  data-testid="flagged"
+                  title={r.verdict ?? "unsupported"}
+                  className="underline decoration-dotted underline-offset-4"
+                >
+                  {view.text.slice(r.start, r.end).trim()}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {view.status === "cancelled" && <em className="block text-sm text-muted">Stopped</em>}
+      {view.status === "failed" && (
+        <span role="alert" className="mt-1 block text-sm text-red-700 dark:text-red-400">
+          {view.error?.message ?? "Generation failed"}
+          {view.error?.retryable ? " You can try again." : ""}
+        </span>
+      )}
+      {showActions && (
+        <div
+          className={cn(
+            "mt-1 -ml-2 flex items-center gap-0.5 text-muted",
+            !latest &&
+              "focus-within:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0",
           )}
-          {view.text ? (
-            <MarkdownText
-              text={view.text}
-              sources={view.sources}
-              activeMarker={activeMarker}
-              onOpenSource={open}
-            />
-          ) : view.status === "streaming" ? (
-            <span className="inline-block h-3 w-24 animate-pulse rounded bg-neutral-300 dark:bg-neutral-600" aria-label="Generating" />
-          ) : null}
-          {view.unsupported.length > 0 && (
-            <ul
-              data-testid="unsupported"
-              className="mt-2 border-t border-amber-300 pt-1 text-xs text-amber-800 dark:text-amber-300"
+        >
+          {view.text && <CopyButton text={view.text} />}
+          {onRegenerate && (
+            <button
+              type="button"
+              className={action}
+              aria-label="Regenerate"
+              title="Regenerate"
+              disabled={regenerateDisabled}
+              onClick={() => onRegenerate(m.id)}
             >
-              {view.unsupported.map((r) => (
-                <li key={`${r.start}:${r.end}`} className="flex gap-1">
-                  <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
-                  <span
-                    data-testid="flagged"
-                    title={r.verdict ?? "unsupported"}
-                    className="underline decoration-dotted underline-offset-2"
-                  >
-                    {view.text.slice(r.start, r.end).trim()}
-                  </span>
-                </li>
-              ))}
-            </ul>
+              <RefreshCw className="h-4 w-4" />
+            </button>
           )}
-          {view.status === "cancelled" && <em className="block text-xs opacity-70">Stopped</em>}
-          {view.status === "failed" && (
-            <span role="alert" className="mt-1 block text-xs text-red-600">
-              {view.error?.message ?? "Generation failed"}
-              {view.error?.retryable ? " You can try again." : ""}
+          {hasNav && (
+            <span className="flex items-center text-sm" data-testid="generation-nav">
+              <button
+                type="button"
+                className={action}
+                aria-label="Previous answer"
+                title="Previous answer"
+                disabled={!shown.canOlder}
+                onClick={shown.older}
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="tabular-nums">
+                {shown.position} / {m.generationCount}
+              </span>
+              <button
+                type="button"
+                className={action}
+                aria-label="Next answer"
+                title="Next answer"
+                disabled={!shown.canNewer}
+                onClick={shown.newer}
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </span>
           )}
-          {(onRegenerate || (m.generationCount ?? 0) > 1) && m.status !== "streaming" && (
-            <div className="mt-1 flex items-center gap-2 text-xs text-neutral-500">
-              {(m.generationCount ?? 0) > 1 && (
-                <span className="flex items-center gap-1" data-testid="generation-nav">
-                  <button type="button" aria-label="Previous answer" disabled={!shown.canOlder} onClick={shown.older}>
-                    <ChevronLeft className="h-3.5 w-3.5" />
-                  </button>
-                  <span>
-                    {shown.position} / {m.generationCount}
-                  </span>
-                  <button type="button" aria-label="Next answer" disabled={!shown.canNewer} onClick={shown.newer}>
-                    <ChevronRight className="h-3.5 w-3.5" />
-                  </button>
-                </span>
-              )}
-              {onRegenerate && (
-                <button
-                  type="button"
-                  className="flex items-center gap-1 disabled:opacity-50"
-                  disabled={regenerateDisabled}
-                  onClick={() => onRegenerate(m.id)}
-                >
-                  <RefreshCw className="h-3.5 w-3.5" /> Regenerate
-                </button>
-              )}
-            </div>
-          )}
           {view.traceId && (
-            <Link href={traceHref(view.traceId)} className="mt-1 block text-xs text-neutral-500 underline">
-              Trace
+            <Link href={traceHref(view.traceId)} className={action} aria-label="Trace" title="Trace">
+              <Activity className="h-4 w-4" />
             </Link>
           )}
-        </>
+        </div>
       )}
     </div>
   );
@@ -205,6 +307,7 @@ export function Thread({
           onOpenSource={onOpenSource}
           onRegenerate={m.id === lastId ? onRegenerate : undefined}
           regenerateDisabled={m.id === lastId ? regenerateDisabled : false}
+          latest={m.id === lastId}
         />
       ))}
     </>

@@ -1,13 +1,21 @@
 "use client";
 
-import { Component, memo, type ReactNode } from "react";
+import {
+  Component,
+  createContext,
+  memo,
+  useContext,
+  useMemo,
+  type ComponentProps,
+  type ReactNode,
+} from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { remarkCitations, type Source } from "@/lib/chat-model";
 import { cn } from "@/lib/utils";
 
 const chipClass =
-  "mx-0.5 rounded-full border border-neutral-300 px-1.5 py-0 align-baseline text-xs hover:bg-neutral-200 dark:border-neutral-600 dark:hover:bg-neutral-700";
+  "mx-0.5 inline-block rounded-full bg-hover px-1.5 align-baseline text-xs leading-5 text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-neutral-500";
 
 type MdNode = { type: string; url?: string; value?: string; children?: MdNode[] };
 const MAX_DEPTH = 40;
@@ -66,6 +74,81 @@ const DISALLOWED = ["img"];
 const urlTransform = (url: string) =>
   url.startsWith("cite:") || /^(https?:|mailto:|#|\/(?!\/))/i.test(url) ? url : "";
 
+interface Citations {
+  sources: Record<string, Source>;
+  activeMarker: string | null;
+  onOpenSource: (source: Source) => void;
+}
+
+const CitationContext = createContext<Citations>({
+  sources: {},
+  activeMarker: null,
+  onOpenSource: () => {},
+});
+
+/** A citation chip for our own `cite:` links, an ordinary external link otherwise. */
+function Anchor({ href, children }: ComponentProps<"a">) {
+  const { sources, activeMarker, onOpenSource } = useContext(CitationContext);
+  if (href?.startsWith("cite:")) {
+    const marker = href.slice(5);
+    const src = MARKER.test(marker) && Object.hasOwn(sources, marker) ? sources[marker] : undefined;
+    const resolvable = !!src && src.document_id !== null && src.start_char !== null;
+    return (
+      <button
+        type="button"
+        disabled={!resolvable}
+        aria-pressed={activeMarker === marker}
+        title={resolvable ? (src.filename ?? "Show source") : "Source not available"}
+        className={cn(
+          chipClass,
+          !resolvable && "opacity-50",
+          activeMarker === marker && "bg-foreground text-background hover:text-background",
+        )}
+        onClick={() => src && onOpenSource(src)}
+      >
+        {children}
+      </button>
+    );
+  }
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className="underline">
+      {children}
+    </a>
+  );
+}
+
+// Module level on purpose: a renderer with a new identity makes React remount every chip, which
+// loses keyboard focus when the source panel opens. Per-message data comes through context.
+const COMPONENTS: Components = {
+  a: Anchor,
+  pre: ({ children }) => (
+    <pre className="my-3 overflow-x-auto rounded-xl bg-neutral-900 p-4 text-sm leading-6 text-neutral-100 dark:bg-neutral-950 [&_code]:bg-transparent [&_code]:p-0">
+      {children}
+    </pre>
+  ),
+  code: ({ children, className }) => (
+    <code className={cn("font-mono text-[0.9em]", className, !className && "rounded bg-hover px-1")}>
+      {children}
+    </code>
+  ),
+  h1: ({ children }) => <h3 className="mt-4 mb-2 text-xl font-semibold">{children}</h3>,
+  h2: ({ children }) => <h3 className="mt-4 mb-2 text-lg font-semibold">{children}</h3>,
+  h3: ({ children }) => <h3 className="mt-3 mb-1 font-semibold">{children}</h3>,
+  p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
+  ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-6">{children}</ul>,
+  ol: ({ children }) => <ol className="my-2 list-decimal space-y-1 pl-6">{children}</ol>,
+  blockquote: ({ children }) => (
+    <blockquote className="my-2 border-l-2 border-line pl-4 text-muted">{children}</blockquote>
+  ),
+  table: ({ children }) => (
+    <div className="my-3 overflow-x-auto">
+      <table className="w-full border-collapse text-sm [&_td]:border-t [&_td]:border-line [&_td]:px-2 [&_td]:py-1.5 [&_th]:px-2 [&_th]:py-1.5 [&_th]:text-left">
+        {children}
+      </table>
+    </div>
+  ),
+};
+
 /** Markdown with `[c1]` markers rendered as chips. No raw HTML is ever interpreted. */
 export const MarkdownText = memo(function MarkdownText({
   text,
@@ -78,65 +161,22 @@ export const MarkdownText = memo(function MarkdownText({
   activeMarker: string | null;
   onOpenSource: (source: Source) => void;
 }) {
-  const components: Components = {
-    a({ href, children }) {
-      if (href?.startsWith("cite:")) {
-        const marker = href.slice(5);
-        const src =
-          MARKER.test(marker) && Object.hasOwn(sources, marker) ? sources[marker] : undefined;
-        const resolvable = !!src && src.document_id !== null && src.start_char !== null;
-        return (
-          <button
-            type="button"
-            disabled={!resolvable}
-            aria-pressed={activeMarker === marker}
-            title={resolvable ? (src.filename ?? "Show source") : "Source not available"}
-            className={cn(
-              chipClass,
-              !resolvable && "opacity-50",
-              activeMarker === marker && "bg-neutral-200 dark:bg-neutral-700",
-            )}
-            onClick={() => src && onOpenSource(src)}
-          >
-            {children}
-          </button>
-        );
-      }
-      return (
-        <a href={href} target="_blank" rel="noopener noreferrer" className="underline">
-          {children}
-        </a>
-      );
-    },
-    pre: ({ children }) => (
-      <pre className="my-2 overflow-x-auto rounded-md bg-neutral-900 p-2 text-xs text-neutral-100">
-        {children}
-      </pre>
-    ),
-    code: ({ children, className }) => (
-      <code className={cn(className, !className && "rounded bg-neutral-200 px-1 dark:bg-neutral-700")}>
-        {children}
-      </code>
-    ),
-    p: ({ children }) => <p className="my-1">{children}</p>,
-    ul: ({ children }) => <ul className="my-1 list-disc pl-5">{children}</ul>,
-    ol: ({ children }) => <ol className="my-1 list-decimal pl-5">{children}</ol>,
-    table: ({ children }) => (
-      <table className="my-2 border-collapse text-xs [&_td]:border [&_td]:px-2 [&_th]:border [&_th]:px-2">
-        {children}
-      </table>
-    ),
-  };
+  const citations = useMemo(
+    () => ({ sources, activeMarker, onOpenSource }),
+    [sources, activeMarker, onOpenSource],
+  );
   return (
     <RenderGuard fallback={text}>
-      <Markdown
-        remarkPlugins={REMARK}
-        urlTransform={urlTransform}
-        components={components}
-        disallowedElements={DISALLOWED}
-      >
-        {text}
-      </Markdown>
+      <CitationContext value={citations}>
+        <Markdown
+          remarkPlugins={REMARK}
+          urlTransform={urlTransform}
+          components={COMPONENTS}
+          disallowedElements={DISALLOWED}
+        >
+          {text}
+        </Markdown>
+      </CitationContext>
     </RenderGuard>
   );
 });

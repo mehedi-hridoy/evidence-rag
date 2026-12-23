@@ -7,5 +7,5 @@ test("unknown conversation id shows the not-found state", async ({ page }) => {
   await expect(alert).toContainText(/not found/i);
   await expect(page.getByRole("button", { name: "Retry" })).toBeVisible();
   // The shell is still usable.
-  await expect(page.getByRole("link", { name: "Collections" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Documents" })).toBeVisible();
 });

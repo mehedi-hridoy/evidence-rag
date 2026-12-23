@@ -19,9 +19,9 @@ vi.mock("@/lib/api", () => ({
     next_cursor: null,
   })),
 }));
-vi.mock("@/components/app-header", () => ({ AppHeader: () => null }));
-vi.mock("@/components/collections-sidebar", () => ({ CollectionsSidebar: () => null }));
-vi.mock("@/components/conversation-list", () => ({ ConversationList: () => null }));
+vi.mock("@/components/app-shell", () => ({
+  AppShell: ({ children }: { children: React.ReactNode }) => children,
+}));
 vi.mock("@/components/chat-panel", () => ({
   ChatPanel: (p: { onCreated: (id: string) => void; onReload: () => void } & Record<string, unknown>) => {
     probe.props.push(p);
@@ -80,5 +80,30 @@ describe("ChatRoute", () => {
     expect(probe.mounts).toBe(2);
     expect(probe.props.at(-1)!.conversationId).toBe("conv-9");
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("New chat after a created conversation mounts an empty thread", async () => {
+    nav.search = "";
+    const qc = new QueryClient();
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <ChatRoute />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    await act(async () => {});
+    await act(async () => {
+      screen.getByText("create").click();
+    });
+    nav.pathname = "/chat/conv-9";
+    rerender(tree());
+    await act(async () => {});
+    expect(probe.mounts).toBe(1);
+
+    nav.pathname = "/chat/new"; // the New chat link
+    rerender(tree());
+    await act(async () => {});
+    expect(probe.mounts).toBe(2);
+    expect(probe.props.at(-1)!.conversationId).toBeNull();
   });
 });
