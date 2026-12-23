@@ -1,7 +1,8 @@
 "use client";
 
-import { ArrowUp, Square } from "lucide-react";
+import { ArrowUp, Plus, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
+import { ACCEPT } from "@/lib/files";
 import { detectLang } from "@/lib/lang";
 import { cn } from "@/lib/utils";
 
@@ -21,6 +22,9 @@ export function Composer({
   loading = false,
   autoFocus,
   footer,
+  chips,
+  onAttach,
+  readOnly = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -35,8 +39,14 @@ export function Composer({
   autoFocus: boolean;
   /** Left side of the bottom row (the collection picker). */
   footer?: React.ReactNode;
+  /** Attached files. With any, the message can be sent without a question. */
+  chips?: React.ReactNode;
+  onAttach?: (files: File[]) => void;
+  /** The question being sent along with files stays as it is until it has been asked. */
+  readOnly?: boolean;
 }) {
   const box = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
 
   useLayoutEffect(() => {
     const el = box.current;
@@ -50,7 +60,9 @@ export function Composer({
     if (autoFocus && ready && window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches) box.current?.focus();
   }, [autoFocus, ready]);
 
-  const canSend = ready && !busy && value.trim() !== "";
+  const attached = !!chips;
+  const canSend = !busy && (attached || (ready && value.trim() !== ""));
+  const writable = ready || attached;
 
   return (
     <form
@@ -60,14 +72,43 @@ export function Composer({
         if (canSend) onSubmit();
       }}
     >
+      {chips && <div className="-order-2 basis-full">{chips}</div>}
+      {onAttach && (
+        <>
+          <input
+            ref={picker}
+            type="file"
+            data-testid="attach-input"
+            accept={ACCEPT}
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = "";
+              if (files.length) onAttach(files);
+            }}
+          />
+          <button
+            type="button"
+            aria-label="Attach files"
+            title="Attach .md, .txt or .pdf files"
+            disabled={busy}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted hover:bg-hover disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-500"
+            onClick={() => picker.current?.click()}
+          >
+            <Plus className="h-5 w-5" />
+          </button>
+        </>
+      )}
       <textarea
         ref={box}
         rows={1}
         aria-label="Ask a question"
-        placeholder={ready || loading ? "Ask a question..." : "No index to ask yet"}
+        placeholder={writable || loading ? "Ask a question..." : "No index to ask yet"}
         value={value}
         lang={detectLang(value)}
-        disabled={!ready}
+        disabled={!writable}
+        readOnly={readOnly}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" || e.shiftKey) return;
@@ -80,7 +121,7 @@ export function Composer({
         className={cn(
           "block min-w-0 resize-none bg-transparent px-2 py-1 text-base leading-7 outline-none placeholder:text-muted disabled:cursor-not-allowed",
           // With a picker the box takes its own row; in a thread it shares one with the button.
-          footer ? "basis-full" : "flex-1",
+          footer ? "-order-1 basis-full" : "flex-1",
         )}
       />
       {/* The collection cannot change while the first question is being sent. */}
