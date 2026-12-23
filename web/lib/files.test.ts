@@ -20,7 +20,7 @@ describe("checkFiles", () => {
       "photo.png: only .md, .txt and .pdf files can be added.",
       ".md: only .md, .txt and .pdf files can be added.",
       "empty.txt is empty.",
-      "big.pdf is larger than 2 MB.",
+      "big.pdf is larger than 20 MB.",
       "a.md is already attached.",
     ]);
   });

@@ -157,6 +157,31 @@ class Busy(ServiceError):
     """The process is at its concurrent-generation cap; retry shortly (503, Retry-After)."""
 
     code = "busy"
+    retry_after_s = 5
+
+
+class UploadBusy(Busy):
+    """Too many uploads are already being read (503 ``busy``); nothing was stored."""
+
+    retry_after_s = 15
+
+
+class ParserUnavailable(ServiceError):
+    """The file reader failed to start or died: the server's fault, not the file's (503)."""
+
+    code = "parser_unavailable"
+
+
+class UploadTimedOut(ServiceError):
+    """The files were not all read within the request's deadline (503); nothing was stored."""
+
+    code = "upload_timeout"
+
+
+class UploadAbandoned(ServiceError):
+    """The client left before its files were read; nothing was stored."""
+
+    code = "upload_abandoned"
 
 
 class MessageNotFound(ServiceError):

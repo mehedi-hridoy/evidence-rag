@@ -153,6 +153,18 @@ describe("attaching in a new chat", () => {
     expect(screen.getByTestId("attach-problems").textContent).toBe("a.md was already in this collection.");
   });
 
+  it("leaves the focus in a field or dialog the reader moved to while indexing", async () => {
+    setup();
+    const search = document.body.appendChild(document.createElement("input"));
+    attach(file("a.md"));
+    send();
+    search.focus();
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith("n1"));
+    expect(screen.queryByRole("list", { name: "Attached files" })).toBeNull();
+    expect(document.activeElement).toBe(search);
+    search.remove();
+  });
+
   it("shows each step and can be stopped before asking", async () => {
     let finish = () => {};
     api.uploadDocuments.mockImplementation(

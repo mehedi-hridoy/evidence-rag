@@ -3,6 +3,7 @@
 import unicodedata
 from pathlib import Path
 
+import anyio
 import pytest
 from fakes import make_pdf
 
@@ -102,10 +103,11 @@ def test_ingest_maps_the_guard_to_its_own_error_code() -> None:
     from evidencerag.interfaces.api.errors import _SERVICE_STATUS
     from evidencerag.interfaces.parsers import PARSERS
     from evidencerag.services.errors import LegacyBanglaEncoding
-    from evidencerag.services.ingest import IncomingFile, _prepare
+    from evidencerag.services.ingest import _parse
+    from evidencerag.services.parse_queue import ParseQueue
 
     with pytest.raises(LegacyBanglaEncoding, match="convert it to Unicode") as info:
-        _prepare([IncomingFile(filename="b.txt", data=(BIJOY * 3).encode())], PARSERS)
+        anyio.run(_parse, "b.txt", (BIJOY * 3).encode(), PARSERS[".txt"], ParseQueue())
     assert info.value.code == "legacy_bangla_encoding"
     assert _SERVICE_STATUS[LegacyBanglaEncoding] == 422
 

@@ -1,3 +1,4 @@
+from functools import partial
 from typing import Annotated
 from uuid import UUID
 
@@ -21,7 +22,9 @@ from evidencerag.interfaces.api.schemas import (
 )
 from evidencerag.services import collections as collections_service
 from evidencerag.services import documents as documents_service
-from evidencerag.services.ingest import IncomingFile, ingest_documents
+from evidencerag.services.ingest import UPLOAD_DEADLINE_S, IncomingFile, ingest_documents
+from evidencerag.services.parse_queue import lane_for
+from evidencerag.settings import Settings
 
 router = APIRouter()
 
@@ -115,6 +118,41 @@ async def upload_documents(
     settings = request.app.state.settings
     if len(files) > settings.max_files_per_request:
         raise PayloadTooLarge(f"At most {settings.max_files_per_request} files per request")
+    queue = request.app.state.parse_queue
+    # Refuse before the files are read into memory.
+    lanes = {lane for f in files if (lane := lane_for(f.filename or "", f.size or 0))}
+    with queue.admit(lanes):
+        incoming = await _read(files, settings)
+        outcomes = await ingest_documents(
+            request.app.state.pool,
+            request.app.state.parsers,
+            collection_id,
+            incoming,
+            queue=queue,
+            abandoned=partial(_disconnected, request),
+            deadline_s=UPLOAD_DEADLINE_S,
+        )
+    return UploadOut(
+        documents=[
+            UploadedDocumentOut(
+                id=o.id,
+                filename=o.filename,
+                content_hash=o.content_hash,
+                parser_version=o.parser_version,
+                status=o.status,
+            )
+            for o in outcomes
+        ]
+    )
+
+
+async def _disconnected(request: Request) -> None:
+    """Return once the client has gone. The body is already consumed, so this only waits."""
+    while (await request.receive())["type"] != "http.disconnect":
+        pass
+
+
+async def _read(files: list[UploadFile], settings: Settings) -> list[IncomingFile]:
     incoming: list[IncomingFile] = []
     for file in files:
         if not file.filename:
@@ -130,18 +168,4 @@ async def upload_documents(
         if len(data) > settings.max_file_bytes:
             raise PayloadTooLarge(f"{filename!r} exceeds the per-file size limit")
         incoming.append(IncomingFile(filename=filename, data=data))
-    outcomes = await ingest_documents(
-        request.app.state.pool, request.app.state.parsers, collection_id, incoming
-    )
-    return UploadOut(
-        documents=[
-            UploadedDocumentOut(
-                id=o.id,
-                filename=o.filename,
-                content_hash=o.content_hash,
-                parser_version=o.parser_version,
-                status=o.status,
-            )
-            for o in outcomes
-        ]
-    )
+    return incoming

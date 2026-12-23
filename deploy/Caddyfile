@@ -13,9 +13,9 @@
 		-Server
 	}
 
-	# Upload cap = api max_request_bytes (16 MiB) plus multipart overhead headroom.
+	# Upload cap = api max_request_bytes (21 MiB); the API does the precise check.
 	request_body {
-		max_size 17MB
+		max_size 22MiB
 	}
 
 	handle /api/* {

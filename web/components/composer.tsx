@@ -3,6 +3,7 @@
 import { ArrowUp, Plus, Square } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { ACCEPT } from "@/lib/files";
+import { mayTakeFocus } from "@/lib/focus";
 import { detectLang } from "@/lib/lang";
 import { cn } from "@/lib/utils";
 
@@ -55,13 +56,11 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
   }, [value]);
 
-  // Not on phones or touch screens: focusing there opens the keyboard over the page. `ready` can
-  // turn true late, so never pull the focus out of a dialog or a field (search, a chat rename).
+  // Not on phones or touch screens: focusing there opens the keyboard over the page.
   useEffect(() => {
     if (!autoFocus || !ready) return;
     if (!window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches) return;
-    if (document.querySelector('[aria-modal="true"]') || document.activeElement?.matches("input")) return;
-    box.current?.focus();
+    if (mayTakeFocus()) box.current?.focus();
   }, [autoFocus, ready]);
 
   const attached = !!chips;

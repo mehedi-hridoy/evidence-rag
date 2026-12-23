@@ -47,7 +47,7 @@ def test_pdf_page_and_char_caps() -> None:
     data = make_pdf(["a", "b", "c"])
     with pytest.raises(ParseRejected, match="pages"):
         pdf.parse(data, max_pages=2)
-    with pytest.raises(ParseRejected, match="too large"):
+    with pytest.raises(ParseRejected, match="characters of text"):
         pdf.parse(data, max_chars=2)
 
 

@@ -157,11 +157,28 @@ describe("runAttach", () => {
     expect(api.startIndexBuild).toHaveBeenCalledTimes(2);
   });
 
-  it("uploads in several requests when the files exceed the request limit", async () => {
-    // Nine files of 2 MiB: seven fit under 15.5 MiB, two go in a second request.
-    const big = Array.from({ length: 9 }, (_, i) => new File([new Uint8Array(2 * 1024 * 1024)], `${i}.md`));
+  it("asks again for a batch the server was too busy to read, and only for that one", async () => {
+    const busy = new ApiError(503, "busy", "reading other files", true);
+    busy.retryAfter = 15;
+    const stored = { documents: Array.from({ length: 10 }, () => ({ status: "stored" })) };
+    api.uploadDocuments.mockResolvedValueOnce(stored).mockRejectedValueOnce(busy);
+    const big = Array.from({ length: 12 }, (_, i) => new File([new Uint8Array(2 * 1024 * 1024)], `${i}.md`));
     await settle(run(newJob("c1"), big));
-    expect(api.uploadDocuments.mock.calls.map((c) => c[1].length)).toEqual([7, 2]);
+    expect(api.uploadDocuments.mock.calls.map((c) => c[1].length)).toEqual([10, 2, 2]);
+  });
+
+  it("does not repeat an upload that failed for another reason", async () => {
+    const late = new ApiError(503, "upload_timeout", "too long", true);
+    api.uploadDocuments.mockRejectedValueOnce(late);
+    await expect(settle(run(newJob("c1")))).rejects.toThrow("too long");
+    expect(api.uploadDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("uploads in several requests when the files exceed the request limit", async () => {
+    // Twelve files of 2 MiB: ten fit under 20.5 MiB, two go in a second request.
+    const big = Array.from({ length: 12 }, (_, i) => new File([new Uint8Array(2 * 1024 * 1024)], `${i}.md`));
+    await settle(run(newJob("c1"), big));
+    expect(api.uploadDocuments.mock.calls.map((c) => c[1].length)).toEqual([10, 2]);
   });
 
   it("keeps polling through a rate limit but stops on a missing build", async () => {

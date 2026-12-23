@@ -48,6 +48,7 @@ from evidencerag.services.engine import EngineDeps
 from evidencerag.services.generations import GenerationRegistry
 from evidencerag.services.index_build_jobs import IndexBuildJobs
 from evidencerag.services.lexical_index import LexicalIndexCache
+from evidencerag.services.parse_queue import ParseQueue
 from evidencerag.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -166,6 +167,7 @@ def create_app(
     )
     app.state.settings = settings
     app.state.parsers = parser_registry.build_parsers(settings) if parsers is None else parsers
+    app.state.parse_queue = ParseQueue()
     register_error_handlers(app)
     # Last added is outermost: request IDs and logs cover the size-limit rejections too.
     app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)

@@ -29,8 +29,12 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
         raise ParseRejected("file content is not a PDF")
     try:
         with pdfplumber.open(io.BytesIO(data)) as pdf:
-            if len(pdf.pages) > max_pages:
-                raise ParseRejected(f"PDF has more than {max_pages} pages")
+            count = len(pdf.pages)
+            if count > max_pages:
+                raise ParseRejected(
+                    f"PDF has {count} pages and the limit is {max_pages} pages; "
+                    "split it and upload the parts"
+                )
             pages: list[tuple[int, str]] = []
             total = 0
             for number, page in enumerate(pdf.pages, start=1):
@@ -40,7 +44,10 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
                 if page_text:
                     total += len(page_text)
                     if total > max_chars:
-                        raise ParseRejected("PDF text is too large")
+                        raise ParseRejected(
+                            f"PDF has more than {max_chars:,} characters of text; "
+                            "split it and upload the parts"
+                        )
                     pages.append((number, page_text))
     except ParseRejected:  # includes LegacyBangla
         raise
@@ -51,7 +58,10 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
             raise ParseRejected("encrypted PDFs are not supported") from exc
         raise ParseRejected("PDF could not be read") from exc
     if not pages:
-        raise ParseRejected("no extractable text: scanned PDFs are not supported")
+        raise ParseRejected(
+            "no text found, only images or blank pages: scanned PDFs are not supported "
+            "(there is no OCR)"
+        )
 
     check_text("\n".join(t for _, t in pages))  # whole document, not per page
     parts: list[str] = []
