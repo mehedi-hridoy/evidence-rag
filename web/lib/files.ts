@@ -6,6 +6,10 @@
 export const ACCEPT = ".md,.txt,.pdf";
 export const MAX_FILE_BYTES = 2 * 1024 * 1024;
 export const MAX_FILES = 200;
+/** `max_request_bytes`: one upload request, all files together. */
+export const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
+/** Left free in each request for the multipart boundaries and part headers. */
+const MULTIPART_ROOM = 512 * 1024;
 const MAX_FILENAME_CHARS = 255;
 /** The API allows 200; the rest is room for " (12)". */
 const MAX_NAME_CHARS = 190;
@@ -32,7 +36,8 @@ export function checkFiles(
     if (!isSupported(name)) problems.push(`${name}: only .md, .txt and .pdf files can be added.`);
     else if (name.length > MAX_FILENAME_CHARS) problems.push(`${name}: the file name is too long.`);
     else if (file.size === 0) problems.push(`${name} is empty.`);
-    else if (file.size > MAX_FILE_BYTES) problems.push(`${name} is larger than 2 MB.`);
+    else if (file.size > MAX_FILE_BYTES)
+      problems.push(`${name} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
     else if ([...existing, ...accepted].some((f) => same(f, file)))
       problems.push(`${name} is already attached.`);
     else if (existing.length + accepted.length >= MAX_FILES)
@@ -42,11 +47,30 @@ export function checkFiles(
   return { accepted, problems };
 }
 
+/** Group files into upload requests that stay under the server's request size limit. */
+export function batches(files: File[], limit = MAX_REQUEST_BYTES - MULTIPART_ROOM): File[][] {
+  const out: File[][] = [];
+  let size = 0;
+  for (const file of files) {
+    if (out.length === 0 || size + file.size > limit) {
+      out.push([]);
+      size = 0;
+    }
+    out[out.length - 1].push(file);
+    size += file.size;
+  }
+  return out;
+}
+
+/** Direction overrides and marks, which the server strips from file names. */
+const BIDI = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
 /** A collection name from the first file: no extension, and not one that is already taken. */
 export function collectionName(filename: string, taken: string[]): string {
   const stem = filename
     .replace(/\.[^.]*$/, "")
     .replace(/\p{Cc}/gu, "")
+    .replace(BIDI, "")
     .trim();
   const base = [...stem].slice(0, MAX_NAME_CHARS).join("").trim() || "Attached files";
   const used = new Set(taken.map((n) => n.toLocaleLowerCase()));

@@ -3,7 +3,8 @@ import { ApiError, type IndexBuild } from "./api";
 
 const api = vi.hoisted(() => ({
   createCollection: vi.fn(),
-  listCollections: vi.fn(),
+  listAllCollections: vi.fn(),
+  listIndexBuilds: vi.fn(),
   uploadDocuments: vi.fn(),
   startIndexBuild: vi.fn(),
   getIndexBuild: vi.fn(),
@@ -26,7 +27,8 @@ beforeEach(() => {
   vi.useFakeTimers();
   steps = [];
   api.createCollection.mockResolvedValue({ id: "n1" });
-  api.listCollections.mockResolvedValue({ items: [] });
+  api.listAllCollections.mockResolvedValue([]);
+  api.listIndexBuilds.mockResolvedValue([]);
   api.uploadDocuments.mockImplementation(async (_id, files: File[]) => ({
     documents: files.map(() => ({ status: "created" })),
   }));
@@ -47,7 +49,7 @@ async function settle<T>(p: Promise<T>): Promise<T> {
 
 describe("runAttach", () => {
   it("creates, uploads, builds and waits, in that order", async () => {
-    await expect(settle(run(newJob(null, "a")))).resolves.toEqual({ collectionId: "n1", duplicates: [] });
+    await expect(settle(run(newJob(null)))).resolves.toEqual({ collectionId: "n1", duplicates: [] });
     expect(steps).toEqual(["creating", "uploading", "indexing"]);
     expect(api.createCollection).toHaveBeenCalledWith("a");
     expect(api.uploadDocuments).toHaveBeenCalledWith("n1", [a]);
@@ -63,7 +65,7 @@ describe("runAttach", () => {
 
   it("a retry after a failed build neither creates nor uploads again", async () => {
     api.getIndexBuild.mockResolvedValueOnce(build("failed"));
-    const job = newJob(null, "a");
+    const job = newJob(null);
     await expect(settle(run(job))).rejects.toThrow("Building the index failed.");
     await settle(run(job));
     expect(api.createCollection).toHaveBeenCalledTimes(1);
@@ -82,20 +84,84 @@ describe("runAttach", () => {
     expect(api.startIndexBuild).toHaveBeenCalledTimes(2);
   });
 
-  it("finds the collection whose create response was lost instead of making another", async () => {
+  const col = (id: string, name: string, document_count = 0) => ({ id, name, document_count });
+
+  it("adopts the collection whose create response was lost", async () => {
     api.createCollection.mockRejectedValueOnce(down());
-    const job = newJob(null, "a");
+    const job = newJob(null);
     await expect(settle(run(job))).rejects.toThrow("Cannot reach");
-    api.listCollections.mockResolvedValue({ items: [{ id: "n9", name: "a" }] });
+    api.listAllCollections.mockResolvedValue([col("n9", "a")]);
     await expect(settle(run(job))).resolves.toMatchObject({ collectionId: "n9" });
     expect(api.createCollection).toHaveBeenCalledTimes(1);
   });
 
-  it("waits out another build, then builds so the new files are included", async () => {
-    api.startIndexBuild.mockRejectedValueOnce(busy()).mockRejectedValueOnce(busy());
+  it("never adopts a collection that existed before the create", async () => {
+    api.listAllCollections.mockResolvedValue([col("old", "a")]);
+    api.createCollection.mockRejectedValueOnce(down());
+    const job = newJob(null);
+    await expect(settle(run(job))).rejects.toThrow();
+    await expect(settle(run(job))).resolves.toMatchObject({ collectionId: "n1" });
+    // The taken name was avoided, both times.
+    expect(api.createCollection.mock.calls).toEqual([["a (2)"], ["a (2)"]]);
+    expect(api.uploadDocuments).toHaveBeenCalledWith("n1", [a]);
+  });
+
+  it("names the collection after the current first file on every attempt", async () => {
+    api.createCollection.mockRejectedValueOnce(down());
+    const job = newJob(null);
+    await expect(settle(run(job, [a, b]))).rejects.toThrow();
+    api.listAllCollections.mockResolvedValue([col("n9", "a")]); // it did get created
+    await settle(run(job, [b]));
+    expect(api.createCollection).toHaveBeenLastCalledWith("b");
+    expect(job.collectionId).toBe("n1");
+  });
+
+  it("watches a running build with GET and asks for its own once, after it", async () => {
+    api.startIndexBuild.mockRejectedValueOnce(busy());
+    api.listIndexBuilds
+      .mockResolvedValueOnce([build("building")])
+      .mockResolvedValueOnce([build("building")])
+      .mockResolvedValueOnce([build("building")])
+      .mockResolvedValue([build("ready")]);
     await settle(run(newJob("c1")));
-    expect(steps).toEqual(["uploading", "indexing", "waiting", "waiting", "indexing"]);
+    expect(steps).toEqual(["uploading", "indexing", "waiting", "indexing"]);
+    expect(api.listIndexBuilds).toHaveBeenCalledTimes(4);
+    expect(api.startIndexBuild).toHaveBeenCalledTimes(2);
+  });
+
+  it("asks no faster than the limit allows while another collection is building", async () => {
+    api.startIndexBuild.mockRejectedValueOnce(busy()).mockRejectedValueOnce(busy());
+    const p = run(newJob("c1"));
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(api.startIndexBuild).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(api.startIndexBuild).toHaveBeenCalledTimes(2);
+    await settle(p);
     expect(api.startIndexBuild).toHaveBeenCalledTimes(3);
+  });
+
+  it("waits as long as a 429 asks, then carries on", async () => {
+    const slow = new ApiError(429, "rate_limited", "Too many requests", true);
+    slow.retryAfter = 12;
+    api.uploadDocuments.mockRejectedValueOnce(slow);
+    api.startIndexBuild.mockRejectedValueOnce(slow);
+    const p = run(newJob("c1"));
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(api.uploadDocuments).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(api.uploadDocuments).toHaveBeenCalledTimes(2);
+    expect(api.startIndexBuild).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(api.startIndexBuild).toHaveBeenCalledTimes(1);
+    await expect(settle(p)).resolves.toMatchObject({ collectionId: "c1" });
+    expect(api.startIndexBuild).toHaveBeenCalledTimes(2);
+  });
+
+  it("uploads in several requests when the files exceed the request limit", async () => {
+    // Nine files of 2 MiB: seven fit under 15.5 MiB, two go in a second request.
+    const big = Array.from({ length: 9 }, (_, i) => new File([new Uint8Array(2 * 1024 * 1024)], `${i}.md`));
+    await settle(run(newJob("c1"), big));
+    expect(api.uploadDocuments.mock.calls.map((c) => c[1].length)).toEqual([7, 2]);
   });
 
   it("keeps polling through a rate limit but stops on a missing build", async () => {

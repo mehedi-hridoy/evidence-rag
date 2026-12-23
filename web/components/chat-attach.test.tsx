@@ -6,7 +6,9 @@ import type { Collection } from "@/lib/api";
 
 const api = vi.hoisted(() => ({
   createCollection: vi.fn(),
-  listCollections: vi.fn(),
+  listAllCollections: vi.fn(),
+  listIndexBuilds: vi.fn(),
+  deleteCollection: vi.fn(),
   uploadDocuments: vi.fn(),
   startIndexBuild: vi.fn(),
   getIndexBuild: vi.fn(),
@@ -40,7 +42,9 @@ const onSelect = vi.fn();
 
 beforeEach(() => {
   api.createCollection.mockResolvedValue({ id: "n1" });
-  api.listCollections.mockResolvedValue({ items: [] });
+  api.listAllCollections.mockResolvedValue([]);
+  api.listIndexBuilds.mockResolvedValue([]);
+  api.deleteCollection.mockResolvedValue(undefined);
   api.uploadDocuments.mockResolvedValue({ documents: [{ status: "created" }] });
   api.startIndexBuild.mockResolvedValue({ id: "b1", status: "ready" });
   chat.send.mockResolvedValue(true);
@@ -202,5 +206,89 @@ describe("attaching in an existing chat", () => {
       clipboardData: { files: [file("image.png")], getData: () => "copied words" },
     });
     expect(handled).toBe(false);
+  });
+});
+
+/** A request that stays in flight until the test lets it finish. */
+function held<T>(value: T) {
+  let release = () => {};
+  const call = () => new Promise<T>((resolve) => (release = () => resolve(value)));
+  return { call, release: () => act(async () => release()) };
+}
+const stop = () => fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+describe("stopping and retrying never repeats work", () => {
+  it.each([
+    ["create", "createCollection", { id: "n1" }],
+    ["upload", "uploadDocuments", { documents: [{ status: "created" }] }],
+  ] as const)("Stop then Send during %s does it once", async (_name, method, value) => {
+    const request = held(value);
+    api[method].mockImplementationOnce(request.call);
+    setup();
+    attach(file("a.md"));
+    type("q?");
+    send();
+    await waitFor(() => expect(api[method]).toHaveBeenCalledTimes(1));
+    stop();
+    send();
+    expect((await screen.findByTestId("attach-status")).textContent).toBe(
+      "Finishing the previous step...",
+    );
+    await request.release();
+    await waitFor(() => expect(chat.send).toHaveBeenCalledTimes(1));
+    expect(api.createCollection).toHaveBeenCalledTimes(1);
+    expect(api.uploadDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("an older chat error offers no Retry while files are being sent", async () => {
+    chat.error = "Could not send.";
+    const request = held({ documents: [{ status: "created" }] });
+    api.uploadDocuments.mockImplementationOnce(request.call);
+    setup({ conversationId: "x", newChat: undefined });
+    attach(file("a.md"));
+    type("q?");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    send();
+    await screen.findByTestId("attach-status");
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    chat.error = null;
+    await request.release();
+    await waitFor(() => expect(chat.send).toHaveBeenCalledTimes(1));
+    expect(api.uploadDocuments).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks uploaded files and says that removing one does not delete it", async () => {
+    api.startIndexBuild.mockRejectedValueOnce(new ApiError(500, "internal_error", "Build broke", true));
+    setup();
+    attach(file("a.md"), file("b.md"));
+    send();
+    await screen.findByRole("alert");
+    expect(screen.getAllByText("added")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Remove a.md" }));
+    expect(screen.getByTestId("attach-problems").textContent).toContain("already in the collection");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove b.md" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove b.md" }));
+    expect(api.deleteCollection).not.toHaveBeenCalled();
+  });
+
+  it("removes the empty collection it made when the files are given up", async () => {
+    api.uploadDocuments.mockRejectedValueOnce(new ApiError(422, "parse_failed", "Could not parse", false));
+    setup();
+    attach(file("scan.pdf"));
+    send();
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Remove scan.pdf" }));
+    await waitFor(() => expect(api.deleteCollection).toHaveBeenCalledWith("n1"));
+  });
+});
+
+describe("drag and drop", () => {
+  it("leaves dragged text alone", () => {
+    const { container } = setup();
+    const section = container.querySelector("section")!;
+    const dataTransfer = { types: ["text/plain"], files: [] };
+    // fireEvent returns true when the default (inserting the text) was not prevented.
+    expect(fireEvent.dragOver(section, { dataTransfer })).toBe(true);
+    expect(fireEvent.drop(section, { dataTransfer })).toBe(true);
   });
 });

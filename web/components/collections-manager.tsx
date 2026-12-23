@@ -14,7 +14,7 @@ import {
   renameCollection,
   uploadDocuments,
 } from "@/lib/api";
-import { ACCEPT, checkFiles } from "@/lib/files";
+import { ACCEPT, batches, checkFiles } from "@/lib/files";
 import { newChatHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -129,8 +129,11 @@ export function CollectionsManager({
     },
   });
   const upload = useMutation({
-    mutationFn: (v: { id: string; files: File[] }) => uploadDocuments(v.id, v.files),
-    onSuccess: refreshDocs,
+    mutationFn: async (v: { id: string; files: File[] }) => {
+      for (const batch of batches(v.files)) await uploadDocuments(v.id, batch);
+    },
+    // Settled: earlier batches stay uploaded when a later one fails.
+    onSettled: refreshDocs,
   });
   const removeDoc = useMutation({
     mutationFn: (v: { cid: string; did: string }) => deleteDocument(v.cid, v.did),

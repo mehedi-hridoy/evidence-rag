@@ -27,6 +27,7 @@ function ThreadSkeleton() {
 }
 
 const STEP_TEXT: Record<AttachStep, string> = {
+  preparing: "Finishing the previous step...",
   creating: "Creating the collection...",
   uploading: "Uploading the files...",
   indexing: "Indexing. This can take a few minutes for large files...",
@@ -125,6 +126,19 @@ export function ChatPanel({
     : chatCollection;
 
   const busy = chat.busy || sending;
+  // After a chip is removed, focus moves to the one that took its place, else to the question.
+  const [removedAt, setRemovedAt] = useState<{ index: number } | null>(null);
+  useEffect(() => {
+    if (!removedAt) return;
+    const root = section.current;
+    const chips = root?.querySelectorAll<HTMLElement>('[aria-label="Attached files"] button');
+    const next =
+      chips?.[Math.min(removedAt.index, chips.length - 1)] ??
+      root?.querySelector<HTMLElement>("textarea:not(:disabled)") ??
+      root?.querySelector<HTMLElement>('[aria-label="Attach files"]');
+    next?.focus();
+  }, [removedAt]);
+
   const addFiles = (files: File[]) => {
     if (!busy) attach.add(files);
   };
@@ -162,7 +176,10 @@ export function ChatPanel({
 
   const sendFiles = async () => {
     const sent = text;
-    const id = await attach.run(target, newName ?? "");
+    const running = attach.run(target);
+    // Sending from now on, before the first step reports itself.
+    attach.setStep((s) => s ?? (target ? "uploading" : "creating"));
+    const id = await running;
     if (!id) return;
     if (!sent.trim()) {
       // No question: the files are ready, the reader writes one now. Never invented.
@@ -182,6 +199,7 @@ export function ChatPanel({
   };
 
   const submit = () => {
+    if (busy) return;
     if (attached) return void sendFiles();
     const sent = text;
     attach.dismiss();
@@ -198,12 +216,14 @@ export function ChatPanel({
       onDragOver={(e) => {
         if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
-        setDragging(true);
+        if (!busy) setDragging(true);
       }}
       onDragLeave={(e) => {
         if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
       }}
       onDrop={(e) => {
+        // Dragged text must still land in the question box.
+        if (!e.dataTransfer.types.includes("Files")) return;
         e.preventDefault();
         setDragging(false);
         addFiles(Array.from(e.dataTransfer.files));
@@ -251,7 +271,7 @@ export function ChatPanel({
               active={active}
               onOpenSource={onOpenSource}
               onRegenerate={(id) => void chat.regenerate(id)}
-              regenerateDisabled={chat.busy}
+              regenerateDisabled={busy}
             />
           </div>
         </div>
@@ -294,12 +314,17 @@ export function ChatPanel({
             className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300"
           >
             <span className="min-w-0 break-words">{attach.error}</span>
-            <button type="button" className="shrink-0 underline" onClick={submit}>
+            <button
+              type="button"
+              className="shrink-0 underline disabled:opacity-40"
+              disabled={busy}
+              onClick={submit}
+            >
               Retry
             </button>
           </div>
         )}
-        {chat.error && (
+        {chat.error && !sending && !attach.error && (
           <div
             role="alert"
             className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300"
@@ -332,7 +357,11 @@ export function ChatPanel({
               <AttachmentChips
                 files={attach.files}
                 locked={busy}
-                onRemove={attach.remove}
+                added={attach.added}
+                onRemove={(file) => {
+                  setRemovedAt({ index: attach.files.indexOf(file) });
+                  attach.remove(file);
+                }}
                 target={
                   target === null
                     ? `Files will go into a new collection, ${newName}`
@@ -348,7 +377,8 @@ export function ChatPanel({
                 selectedId={attached ? target : newChat.selectedId}
                 newName={newName}
                 onSelect={(id) => {
-                  if (id !== attach.createdId) attach.reset();
+                  if (id === attach.createdId) attach.keep();
+                  else attach.discard();
                   if (attached) setChoice(id);
                   if (id !== null) newChat.onSelect(id);
                 }}

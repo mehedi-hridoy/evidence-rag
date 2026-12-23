@@ -9,6 +9,7 @@ export function AttachmentChips({
   files,
   target,
   locked,
+  added,
   onRemove,
 }: {
   files: File[];
@@ -16,6 +17,8 @@ export function AttachmentChips({
   target: string;
   /** While sending, the set of files cannot change. */
   locked: boolean;
+  /** Already uploaded: removing the chip leaves the document in the collection. */
+  added: ReadonlySet<File>;
   onRemove: (file: File) => void;
 }) {
   return (
@@ -30,7 +33,9 @@ export function AttachmentChips({
             <span lang={detectLang(f.name)} title={f.name} className="max-w-48 truncate">
               {f.name}
             </span>
-            <span className="shrink-0 text-xs text-muted">{size(f.size)}</span>
+            <span className="shrink-0 text-xs text-muted">
+              {added.has(f) ? "added" : size(f.size)}
+            </span>
             <button
               type="button"
               aria-label={`Remove ${f.name}`}

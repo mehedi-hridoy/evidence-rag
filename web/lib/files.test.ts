@@ -41,6 +41,10 @@ describe("collectionName", () => {
     expect(collectionName("   .md", [])).toBe("Attached files");
   });
 
+  it("drops direction overrides, as the server does for file names", () => {
+    expect(collectionName("a\u202egpj\u200f.md", [])).toBe("agpj");
+  });
+
   it("stays within the name limit", () => {
     expect(collectionName(`${"a".repeat(240)}.md`, [])).toHaveLength(190);
   });
