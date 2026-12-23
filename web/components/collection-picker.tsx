@@ -5,6 +5,18 @@ import { useEffect, useRef, useState } from "react";
 import type { Collection } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
+const MAX_LIST = 208;
+/** Search box, padding and gap around the list. */
+const CHROME = 72;
+
+/** Open towards the side with room, so the shell (overflow hidden) does not cut the list off. */
+function placeList(trigger: DOMRect, viewport: number) {
+  const below = viewport - trigger.bottom;
+  const up = below < MAX_LIST + CHROME && trigger.top > below;
+  const room = (up ? trigger.top : below) - CHROME;
+  return { up, height: Math.max(80, Math.min(MAX_LIST, room)) };
+}
+
 /** Past this many collections the list gets a search box. */
 export const SEARCH_FROM = 8;
 
@@ -20,6 +32,7 @@ export function CollectionPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [place, setPlace] = useState({ up: false, height: MAX_LIST });
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const current = collections.find((c) => c.id === selectedId);
@@ -68,7 +81,12 @@ export function CollectionPicker({
         aria-expanded={open}
         aria-label={`Collection: ${current?.name ?? "none selected"}`}
         className="flex h-9 max-w-full items-center gap-1 rounded-full border border-line px-3 text-sm text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500"
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={(e) => {
+          if (open) return close();
+          const viewport = window.visualViewport?.height ?? window.innerHeight;
+          setPlace(placeList(e.currentTarget.getBoundingClientRect(), viewport));
+          setOpen(true);
+        }}
       >
         <span className="truncate">{current?.name ?? "Choose a collection"}</span>
         <ChevronDown className="h-4 w-4 shrink-0" />
@@ -77,7 +95,10 @@ export function CollectionPicker({
         <div
           role="dialog"
           aria-label="Choose a collection"
-          className="absolute top-full left-0 z-20 mt-2 w-72 max-w-[calc(100vw-4rem)] rounded-2xl border border-line bg-popover p-1.5 shadow-lg"
+          className={cn(
+            "absolute left-0 z-20 w-72 max-w-[calc(100vw-4rem)] rounded-2xl border border-line bg-popover p-1.5 shadow-lg",
+            place.up ? "bottom-full mb-2" : "top-full mt-2",
+          )}
         >
           {searchable && (
             <input
@@ -88,7 +109,7 @@ export function CollectionPicker({
               className="mb-1 w-full rounded-lg bg-transparent px-2.5 py-2 text-base outline-none md:text-sm"
             />
           )}
-          <ul className="max-h-52 overflow-y-auto">
+          <ul className="overflow-y-auto" style={{ maxHeight: place.height }}>
             {shown.map((c) => (
               <li key={c.id}>
                 <button

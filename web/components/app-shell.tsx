@@ -50,7 +50,7 @@ export function AppShell({
   }, [drawer]);
 
   return (
-    <div className="flex h-dvh overflow-hidden">
+    <div data-shell className="flex h-dvh overflow-hidden">
       {drawer && (
         <div
           aria-hidden="true"

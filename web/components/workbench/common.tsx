@@ -10,7 +10,7 @@ export function WorkbenchNav({ current }: { current: string }) {
   ];
   return (
     <nav className="mb-6 flex items-center gap-4 text-sm" aria-label="Workbench">
-      <Link href="/" className="text-neutral-500 underline">
+      <Link href="/" className="text-muted underline">
         Chat
       </Link>
       {items.map(([href, label]) => (
@@ -18,7 +18,7 @@ export function WorkbenchNav({ current }: { current: string }) {
           key={href}
           href={href}
           aria-current={current === href ? "page" : undefined}
-          className={current === href ? "font-semibold" : "text-neutral-500 hover:underline"}
+          className={current === href ? "font-semibold" : "text-muted hover:underline"}
         >
           {label}
         </Link>
@@ -47,12 +47,12 @@ export function ErrorNotice({ error }: { error: unknown }) {
 }
 
 export const Loading = ({ what }: { what: string }) => (
-  <p role="status" className="text-sm text-neutral-500">
+  <p role="status" className="text-sm text-muted">
     Loading {what}...
   </p>
 );
 export const Empty = ({ children }: { children: ReactNode }) => (
-  <p className="rounded-md border border-dashed border-neutral-300 p-6 text-center text-sm text-neutral-500 dark:border-neutral-700">
+  <p className="rounded-md border border-dashed border-neutral-300 p-6 text-center text-sm text-muted dark:border-neutral-700">
     {children}
   </p>
 );
@@ -146,7 +146,7 @@ export function IntervalBar({
           style={{ left: `${pct(0)}%` }}
         />
       </div>
-      <figcaption className="mt-1 flex justify-between text-xs text-neutral-500">
+      <figcaption className="mt-1 flex justify-between text-xs text-muted">
         <span>{(-extent).toFixed(2)}</span>
         <span>0 (no difference)</span>
         <span>{extent.toFixed(2)}</span>

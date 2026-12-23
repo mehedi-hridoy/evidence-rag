@@ -81,4 +81,29 @@ describe("ChatRoute", () => {
     expect(probe.props.at(-1)!.conversationId).toBe("conv-9");
     expect(screen.queryByRole("status")).toBeNull();
   });
+
+  it("New chat after a created conversation mounts an empty thread", async () => {
+    nav.search = "";
+    const qc = new QueryClient();
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <ChatRoute />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    await act(async () => {});
+    await act(async () => {
+      screen.getByText("create").click();
+    });
+    nav.pathname = "/chat/conv-9";
+    rerender(tree());
+    await act(async () => {});
+    expect(probe.mounts).toBe(1);
+
+    nav.pathname = "/chat/new"; // the New chat link
+    rerender(tree());
+    await act(async () => {});
+    expect(probe.mounts).toBe(2);
+    expect(probe.props.at(-1)!.conversationId).toBeNull();
+  });
 });

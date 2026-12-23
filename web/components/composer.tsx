@@ -18,6 +18,7 @@ export function Composer({
   busy,
   stopping,
   ready,
+  loading = false,
   autoFocus,
   footer,
 }: {
@@ -29,6 +30,8 @@ export function Composer({
   stopping: boolean;
   /** False while the collection has no usable index. */
   ready: boolean;
+  /** Whether there is an index is not known yet. */
+  loading?: boolean;
   autoFocus: boolean;
   /** Left side of the bottom row (the collection picker). */
   footer?: React.ReactNode;
@@ -42,9 +45,9 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT)}px`;
   }, [value]);
 
-  // Not on touch screens: focusing there opens the keyboard over the page.
+  // Not on phones or touch screens: focusing there opens the keyboard over the page.
   useEffect(() => {
-    if (autoFocus && ready && window.matchMedia?.("(pointer: fine)").matches) box.current?.focus();
+    if (autoFocus && ready && window.matchMedia?.("(min-width: 768px) and (pointer: fine)").matches) box.current?.focus();
   }, [autoFocus, ready]);
 
   const canSend = ready && !busy && value.trim() !== "";
@@ -61,7 +64,7 @@ export function Composer({
         ref={box}
         rows={1}
         aria-label="Ask a question"
-        placeholder={ready ? "Ask a question..." : "No index to ask yet"}
+        placeholder={ready || loading ? "Ask a question..." : "No index to ask yet"}
         value={value}
         lang={detectLang(value)}
         disabled={!ready}
@@ -80,7 +83,12 @@ export function Composer({
           footer ? "basis-full" : "flex-1",
         )}
       />
-      {footer && <div className="min-w-0 flex-1">{footer}</div>}
+      {/* The collection cannot change while the first question is being sent. */}
+      {footer && (
+        <fieldset disabled={busy} className="min-w-0 flex-1 disabled:opacity-50">
+          {footer}
+        </fieldset>
+      )}
       {busy ? (
         <button
           type="button"

@@ -61,3 +61,26 @@ describe("Composer", () => {
     expect((box as HTMLTextAreaElement).disabled).toBe(true);
   });
 });
+
+describe("Composer focus and hints", () => {
+  const wide = (matches: boolean) => vi.stubGlobal("matchMedia", () => ({ matches }));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("takes focus on a desktop, not on a phone", () => {
+    wide(false);
+    expect(setup({ autoFocus: true }).box).not.toBe(document.activeElement);
+    cleanup();
+    wide(true);
+    expect(setup({ autoFocus: true }).box).toBe(document.activeElement);
+  });
+
+  it("does not claim there is no index while that is unknown", () => {
+    const { box } = setup({ ready: false, loading: true });
+    expect(box.getAttribute("placeholder")).toBe("Ask a question...");
+  });
+
+  it("locks the picker while a question is being sent", () => {
+    setup({ busy: true, footer: <button type="button">pick</button> });
+    expect(screen.getByText("pick").matches(":disabled")).toBe(true);
+  });
+});

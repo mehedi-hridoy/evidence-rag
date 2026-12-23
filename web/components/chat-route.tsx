@@ -3,11 +3,11 @@
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { getConversation, listCollections, type Collection } from "@/lib/api";
 import type { Source } from "@/lib/chat-model";
 import { NEW_CHAT, chatHref, initialSession, onCreated, onParamChange } from "@/lib/routes";
-import { COLLECTION_KEY, useStored, writeStored } from "@/lib/use-stored";
+import { COLLECTION_KEY, readStored, writeStored } from "@/lib/use-stored";
 import { AppShell } from "@/components/app-shell";
 import { ChatPanel, type ChatPanelProps } from "@/components/chat-panel";
 import { CollectionPicker } from "@/components/collection-picker";
@@ -71,8 +71,21 @@ export function ChatRoute() {
   if (routeKey !== session.param) setSession(onParamChange(session, routeKey));
   const [createdCollection, setCreatedCollection] = useState<string | null>(null);
   // Picking a collection for a new chat must not remount the thread (and lose the typed text).
-  const [picked, setPicked] = useState<{ key: string; id: string } | null>(null);
-  const [lastUsed] = useStored(COLLECTION_KEY);
+  const [picked, setPicked] = useState<{ mount: number; id: string } | null>(null);
+  // Read once per thread: another tab must not change the collection of an unsent chat. Nothing
+  // depends on it until the collections load, so the server's null cannot mismatch.
+  const [lastUsed, setLastUsed] = useState(() => ({
+    mount: session.mount,
+    id: readStored(COLLECTION_KEY),
+  }));
+  if (lastUsed.mount !== session.mount) {
+    setLastUsed({ mount: session.mount, id: readStored(COLLECTION_KEY) });
+  }
+  const mount = session.mount;
+  const currentMount = useRef(mount);
+  useEffect(() => {
+    currentMount.current = mount;
+  }, [mount]);
 
   const justCreated = !isNew && param === session.created;
   const conv = useQuery({
@@ -84,9 +97,9 @@ export function ChatRoute() {
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
   const items = collections.data?.items ?? [];
   const newId =
-    (picked?.key === routeKey ? picked.id : null) ??
+    (picked?.mount === mount ? picked.id : null) ??
     qCollection ??
-    defaultCollection(items, lastUsed);
+    defaultCollection(items, lastUsed.id);
   const collectionId = isNew
     ? newId
     : (justCreated ? createdCollection : (conv.data?.collection_id ?? null));
@@ -97,13 +110,15 @@ export function ChatRoute() {
 
   const handleCreated = useCallback(
     (id: string) => {
+      // A first send still in flight when the reader left must not pull them back.
+      if (currentMount.current !== mount) return;
       setSession((s) => onCreated(s, id));
       setCreatedCollection(collectionId);
       if (collectionId) writeStored(COLLECTION_KEY, collectionId);
       // Update the URL without a navigation, so the live stream is not remounted.
       window.history.replaceState(null, "", chatHref(id));
     },
-    [collectionId],
+    [collectionId, mount],
   );
 
   const documentsLink = (
@@ -147,10 +162,11 @@ export function ChatRoute() {
   } else {
     main = (
       <Workspace
-        key={session.key}
+        key={`${session.key}#${mount}`}
         collectionId={collectionId ?? ""}
         conversationId={mountedId}
         indexed={indexed}
+        loading={collections.isPending}
         onCreated={handleCreated}
         notice={notice}
         picker={
@@ -159,7 +175,7 @@ export function ChatRoute() {
               collections={items}
               selectedId={collectionId}
               onSelect={(id) => {
-                setPicked({ key: routeKey, id });
+                setPicked({ mount, id });
                 writeStored(COLLECTION_KEY, id);
               }}
             />

@@ -27,6 +27,15 @@ describe("routes", () => {
     s = onParamChange(s, "c2");
     expect(s.key).toBe("c2");
   });
+  it("starts a fresh thread for New chat after a chat was created", () => {
+    const first = initialSession("new:");
+    let s = onParamChange(onCreated(first, "c9"), "c9");
+    expect(s.mount).toBe(first.mount);
+    s = onParamChange(s, "new:");
+    expect(s.created).toBeNull();
+    expect(s.key).toBe("new:");
+    expect(s.mount).not.toBe(first.mount);
+  });
   it("is referentially stable for an unchanged param", () => {
     const s = initialSession("a");
     expect(onParamChange(s, "a")).toBe(s);

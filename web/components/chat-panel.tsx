@@ -25,6 +25,8 @@ export interface ChatPanelProps {
   collectionId: string;
   conversationId: string | null;
   indexed: boolean;
+  /** Collections are still loading, so `indexed` is not known yet. */
+  loading?: boolean;
   active: ActiveSource | null;
   onCreated: (id: string) => void;
   onOpenSource: (messageId: string, source: Source) => void;
@@ -40,6 +42,7 @@ export function ChatPanel({
   collectionId,
   conversationId,
   indexed,
+  loading = false,
   active,
   onCreated,
   onOpenSource,
@@ -160,7 +163,8 @@ export function ChatPanel({
           busy={chat.busy}
           stopping={chat.stopping}
           ready={indexed}
-          autoFocus={empty}
+          loading={loading}
+          autoFocus
           footer={picker}
         />
       </div>

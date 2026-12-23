@@ -16,12 +16,54 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
     enabled: docId !== null && start !== null && end !== null,
   });
   const path = source.heading_path?.length ? source.heading_path.join(" > ") : null;
+  const pane = useRef<HTMLElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
+
+  // Below lg the panel covers the page, so what is behind it leaves the tab order. Declared first:
+  // its cleanup must run before focus goes back to the citation.
+  useEffect(() => {
+    const narrow = window.matchMedia?.("(max-width: 1023px)");
+    if (!narrow) return;
+    let hidden: HTMLElement[] = [];
+    const restore = () => {
+      for (const el of hidden) el.inert = false;
+      hidden = [];
+    };
+    const apply = () => {
+      restore();
+      if (!narrow.matches) return;
+      // Stops at the app shell, so dialogs outside it (the access-key prompt) stay usable.
+      let node: HTMLElement | null = pane.current;
+      while (node && !node.hasAttribute("data-shell")) {
+        for (const el of node.parentElement?.children ?? []) {
+          if (el !== node && el instanceof HTMLElement && !el.inert) {
+            el.inert = true;
+            hidden.push(el);
+          }
+        }
+        node = node.parentElement;
+      }
+    };
+    apply();
+    narrow.addEventListener("change", apply);
+    return () => {
+      narrow.removeEventListener("change", apply);
+      restore();
+    };
+  }, []);
+
+  // The citation last used to open or switch the panel gets focus back when it closes.
+  useEffect(() => {
+    const el = document.activeElement;
+    if (el instanceof HTMLElement && el !== document.body && !pane.current?.contains(el)) {
+      opener.current = el;
+    }
+  }, [source]);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
     close.current?.focus();
-    return () => opener?.focus();
+    return () => opener.current?.focus();
   }, []);
 
   useEffect(() => {
@@ -32,6 +74,7 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
 
   return (
     <aside
+      ref={pane}
       aria-label="Source"
       className="source-pane flex w-96 shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-4 text-sm max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:max-w-md max-lg:shadow-2xl"
     >

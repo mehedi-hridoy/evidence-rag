@@ -23,6 +23,13 @@ test("create collection, upload, index, ask, cite, reload", async ({ page, conso
   await expect(pane.locator("mark")).toHaveText(/\S/);
 
   await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/);
+  // New chat after an answer is an empty thread, not the one just used.
+  const chatUrl = page.url();
+  await page.getByRole("link", { name: "New chat" }).click();
+  await expect(page.getByRole("heading", { name: "What would you like to know?" })).toBeVisible();
+  await expect(page.getByTestId("message-user")).toHaveCount(0);
+
+  await page.goto(chatUrl);
   await page.reload();
   await expect(page.getByTestId("message-user")).toContainText("vacation days");
   await expect(page.getByTestId("message-assistant").last()).toContainText(finalText.slice(0, 20));
