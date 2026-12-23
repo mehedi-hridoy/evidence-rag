@@ -119,9 +119,26 @@ export function applyEvent(m: ChatMessage, type: string, p: Payload): ChatMessag
   }
 }
 
+/** Stored answers carry only the failure code. Same texts as `FAILURE_MESSAGES` in the API. */
+const FAILURES: Record<string, [message: string, retryable: boolean]> = {
+  llm_timeout: ["The model took too long to answer.", true],
+  llm_rate_limited: ["The model provider is rate limiting requests.", true],
+  llm_provider_error: ["The model provider failed.", true],
+  llm_bad_request: ["The model rejected the request.", false],
+  llm_error: ["The model failed.", false],
+  context_overflow: ["The question and its sources do not fit the model's context budget.", false],
+  interrupted: ["The server restarted or shut down during this answer.", true],
+  internal_error: ["Internal error while generating the answer.", false],
+};
+
 function errorFromApi(e: unknown): GenerationError | null {
   if (e == null) return null;
-  if (typeof e === "string") return { code: "error", message: e, retryable: false };
+  if (typeof e === "string") {
+    const known = Object.hasOwn(FAILURES, e) ? FAILURES[e] : undefined;
+    return known
+      ? { code: e, message: known[0], retryable: known[1] }
+      : { code: "error", message: e, retryable: false };
+  }
   if (typeof e === "object") {
     const o = e as Payload;
     return {

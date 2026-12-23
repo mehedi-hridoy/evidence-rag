@@ -279,3 +279,78 @@ def test_fake_failure_injection_after_n_tokens() -> None:
     with pytest.raises(LLMProviderError):
         asyncio.run(run())
     assert got == ["a ", "b "]
+
+
+# Real sockets: httpx applies its read timeout in the network layer, which MockTransport skips.
+def _serve_and_stream(
+    header_delay_s: float, stall_s: float, first_token_timeout_s: float
+) -> tuple[list[str], int, Exception | None]:
+    """Stream from a server that is silent before its headers and again after the first token."""
+
+    async def run() -> tuple[list[str], int, Exception | None]:
+        requests = 0
+
+        async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            nonlocal requests
+            requests += 1
+            try:
+                await reader.readuntil(b"\r\n\r\n")
+                await asyncio.sleep(header_delay_s)
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n"
+                    b"connection: close\r\n\r\n" + _sse(_tok("Hel"))
+                )
+                await writer.drain()
+                await asyncio.sleep(stall_s)
+                writer.write(
+                    _sse(
+                        _tok("lo"),
+                        {"choices": [{"delta": {}, "finish_reason": "stop"}]},
+                        "[DONE]",
+                    )
+                )
+                await writer.drain()
+            except (ConnectionError, asyncio.IncompleteReadError):
+                pass
+            finally:
+                writer.close()
+
+        server = await asyncio.start_server(handle, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        client = OpenAICompatClient(
+            f"http://127.0.0.1:{port}/v1",
+            "k",
+            timeout=httpx.Timeout(5.0, read=0.2),
+            first_token_timeout_s=first_token_timeout_s,
+            max_retries=0,
+        )
+        got: list[str] = []
+        error: Exception | None = None
+        try:
+            async for d in client.stream(MSGS, "m"):
+                if d.text:
+                    got.append(d.text)
+        except LLMTimeoutError as exc:
+            error = exc
+        finally:
+            await client.aclose()
+            server.close()
+        return got, requests, error
+
+    return asyncio.run(run())
+
+
+def test_slow_prompt_processing_may_use_the_whole_first_token_deadline() -> None:
+    got, requests, error = _serve_and_stream(0.6, 0.0, first_token_timeout_s=5.0)
+    assert (got, requests, error) == (["Hel", "lo"], 1, None)
+
+
+def test_silence_past_the_first_token_deadline_times_out() -> None:
+    got, _, error = _serve_and_stream(2.0, 0.0, first_token_timeout_s=0.4)
+    assert got == [] and isinstance(error, LLMTimeoutError)
+
+
+def test_stall_after_the_first_token_uses_the_read_timeout() -> None:
+    got, _, error = _serve_and_stream(0.0, 2.0, first_token_timeout_s=5.0)
+    assert got == ["Hel"] and isinstance(error, LLMTimeoutError)
+    assert str(error) == "the stream stalled"
