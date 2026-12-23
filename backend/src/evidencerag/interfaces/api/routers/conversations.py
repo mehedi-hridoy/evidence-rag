@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Sequence
 from typing import Annotated
 from uuid import UUID
@@ -35,6 +36,11 @@ def _check_key(key: str | None) -> None:
         not 1 <= len(key) <= MAX_IDEMPOTENCY_KEY_CHARS or has_control_chars(key)
     ):
         raise ValidationFailed("Invalid request: header.Idempotency-Key (invalid_key)")
+
+
+def _blank(text: str) -> bool:
+    """Nothing visible: only spaces and invisible format characters (ZWJ, ZWNJ, ZWSP, BOM)."""
+    return all(ch.isspace() or unicodedata.category(ch) == "Cf" for ch in text)
 
 
 def conversation_out(c: Conversation) -> ConversationOut:
@@ -114,7 +120,7 @@ async def list_conversations(
     collection_id: UUID | None = None,
     q: Annotated[str | None, Query(max_length=MAX_SEARCH_CHARS)] = None,
 ) -> ConversationListOut:
-    if q is not None and (not q.strip() or has_control_chars(q)):
+    if q is not None and (_blank(q) or has_control_chars(q)):
         raise ValidationFailed("Invalid request: query.q (invalid_query)")
     try:
         after = decode_keyset(cursor) if cursor is not None else None

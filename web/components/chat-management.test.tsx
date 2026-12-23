@@ -131,6 +131,16 @@ describe("chat menu", () => {
     expect(screen.queryByRole("alertdialog")).toBeNull();
   });
 
+  it("announces a failed delete and stays open", async () => {
+    vi.mocked(deleteConversation).mockRejectedValueOnce(new Error("boom"));
+    show();
+    await openMenu("Rivers");
+    choose("Delete");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not delete: boom");
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
+  });
+
   it("keeps the phone drawer open when Escape closes a dialog", async () => {
     show();
     fireEvent.click(screen.getByRole("button", { name: "Open sidebar" }));
@@ -165,6 +175,40 @@ describe("search chats", () => {
     expect(screen.getByRole("option", { name: "Rivers" }).getAttribute("aria-selected")).toBe("true");
     fireEvent.keyDown(input, { key: "Enter" });
     expect(push).toHaveBeenCalledWith("/chat/b");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("ignores Enter until the results are for the current text", async () => {
+    show();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const input = screen.getByRole("combobox");
+    fireEvent.change(input, { target: { value: "foo" } });
+    await screen.findByRole("option", { name: "Rivers" });
+    fireEvent.change(input, { target: { value: "bar" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(push).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    await waitFor(() => expect(searchConversations).toHaveBeenCalledWith("bar", null));
+    await screen.findByRole("option", { name: "Rivers" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(push).toHaveBeenCalledWith("/chat/a");
+  });
+
+  it("gives the focus back to what opened it", async () => {
+    show();
+    const button = screen.getByRole("button", { name: "Search chats" });
+    button.focus();
+    fireEvent.click(button);
+    expect(document.activeElement).toBe(screen.getByRole("combobox"));
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
+  it("does not open over the delete confirmation", async () => {
+    show();
+    await openMenu("Rivers");
+    choose("Delete");
+    expect(fireEvent.keyDown(window, { key: "k", ctrlKey: true })).toBe(false);
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 

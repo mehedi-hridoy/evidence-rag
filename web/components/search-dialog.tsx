@@ -37,12 +37,15 @@ export function SearchDialog({
     return () => clearTimeout(id);
   }, [text]);
 
-  useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    return () => {
-      setTimeout(() => opener?.isConnected && opener.focus());
-    };
-  }, []);
+  // Read while rendering: the input's `autoFocus` runs before any effect.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  useEffect(
+    () => () => {
+      // The ref stays set when React only replays the effect (development strict mode).
+      setTimeout(() => !panel.current && opener?.isConnected && opener.focus());
+    },
+    [opener],
+  );
 
   const q = useInfiniteQuery({
     queryKey: ["conversations", "search", term],
@@ -78,8 +81,10 @@ export function SearchDialog({
           const step = e.key === "ArrowDown" ? 1 : -1;
           setIndex((active + step + results.length) % results.length);
         }
-      } else if (e.key === "Enter" && results[active]) {
+      } else if (e.key === "Enter") {
         e.preventDefault();
+        // Within the debounce the list still shows the previous text's results.
+        if (text.trim() !== term || !results[active]) return;
         router.push(chatHref(results[active].id));
         onNavigate();
       }

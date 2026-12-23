@@ -38,6 +38,8 @@ export function AppShell({
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
       e.preventDefault();
+      // Never a second modal on top of an open one.
+      if (document.querySelector('[aria-modal="true"]')) return;
       setSearch(true);
     };
     window.addEventListener("keydown", onKey);

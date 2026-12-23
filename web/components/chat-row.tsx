@@ -171,11 +171,8 @@ function DeleteChat({
   return (
     <ConfirmDialog
       title="Delete chat?"
-      description={
-        remove.isError
-          ? `Could not delete: ${remove.error.message}`
-          : `"${title}" will be removed from your chats. You cannot undo this.`
-      }
+      description={`"${title}" will be removed from your chats. You cannot undo this.`}
+      error={remove.isError ? `Could not delete: ${remove.error.message}` : undefined}
       busy={remove.isPending}
       onConfirm={() => remove.mutate()}
       onCancel={() => onClose(false)}

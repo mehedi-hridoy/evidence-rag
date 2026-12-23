@@ -176,7 +176,8 @@ def test_search_titles_and_messages(migrated_db_url: str) -> None:
             )
         assert _ids(client, q="zzsuperseded") == []
 
-        for bad in ("", "   ", "x" * 201, "a\x00b", "a\nb"):
+        invisible = ("\u200d", "\u200c \u200d", "\u200b\ufeff")
+        for bad in ("", "   ", "x" * 201, "a\x00b", "a\nb", *invisible):
             got = client.get("/conversations", params={"q": bad})
             assert _code(got) == (422, "validation_error"), repr(bad)
 

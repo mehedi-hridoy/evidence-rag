@@ -80,6 +80,63 @@ def test_noise_extra_words_and_mixed_kinds(text: str, kind: str, language: str) 
     assert (got.kind, got.language) == (kind, language)
 
 
+@pytest.mark.parametrize(
+    ("kind", "language", "text"),
+    [
+        ("greeting", "bn", "আপনি কেমন আছেন"),
+        ("greeting", "bn", "তুমি কেমন আছো?"),
+        ("greeting", "bn", "কেমন আছেন আপনি"),
+        ("greeting", "bn", "আপনি ভালো আছেন?"),
+        ("greeting", "bn", "tumi kemon acho"),
+        ("greeting", "bn", "apni kmn asen?"),
+        ("greeting", "bn", "kemon acho tumi"),
+        ("greeting", "bn", "হাইইই"),
+        ("greeting", "en", "hii"),
+        ("greeting", "en", "heyy there"),
+        ("greeting", "en", "helllo"),
+        ("greeting", "en", "goood morninggg"),
+        ("greeting", "en", "how's it going?"),
+        ("greeting", "en", "hello, how are you today?"),
+        ("thanks", "en", "thank u"),
+        ("thanks", "en", "ok thanks"),
+        ("thanks", "bn", "আচ্ছা ধন্যবাদ"),
+        ("identity", "en", "who r u"),
+        ("identity", "en", "can you please tell me your name"),
+        ("identity", "bn", "তুমি কি করতে পার"),
+        ("identity", "bn", "কে তুমি?"),
+        ("identity", "bn", "tomar name ki"),
+        ("identity", "en", "help!"),
+    ],
+)
+def test_common_spellings_and_pronoun_forms(kind: str, language: str, text: str) -> None:
+    got = match_small_talk(text)
+    assert got is not None
+    assert (got.kind, got.language) == (kind, language)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "help()",
+        "help(len)",
+        "--help",
+        "-help",
+        "`help`",
+        "__help__",
+        "what is --help?",
+        "helo",  # a letter fewer than listed is not a stretched spelling
+        "god morning",
+        "ok",
+        "আপনি কেমন আছেন সেটা নথিতে কী বলা আছে?",
+        "tumi kemon acho bolte paro path parameter ki",
+        "how are you today supposed to configure it?",
+        "who r u required to notify?",
+    ],
+)
+def test_code_and_near_misses_do_not_match(text: str) -> None:
+    assert match_small_talk(text) is None
+
+
 def test_precomposed_and_decomposed_yya_match() -> None:
     precomposed, decomposed = "হাই ভাই\u09dfা", "হাই ভাই\u09af\u09bcা"
     assert precomposed != decomposed
@@ -114,6 +171,7 @@ def test_questions_and_noise_do_not_match(text: str) -> None:
 
 def test_length_limit_is_on_the_normalised_text() -> None:
     assert match_small_talk("hi" + "!" * 500) is not None
+    assert match_small_talk("h" + "i" * 500) is not None
     assert len("hi " * 27) - 1 == MAX_CHARS  # "hi" 27 times is exactly 80 characters
     assert match_small_talk("hi " * 27) is not None
     assert match_small_talk("hi " * 28) is None
