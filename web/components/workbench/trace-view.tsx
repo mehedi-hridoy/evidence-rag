@@ -4,7 +4,7 @@ import type { TraceHit, TraceView } from "@/lib/workbench-api";
 import { Button } from "@/components/ui/button";
 import { TABLE, TD, TH, fmt } from "./common";
 
-export const STAGE_ORDER = ["rewrite", "vector", "bm25", "fused", "reranked", "context", "generate", "verify"];
+export const STAGE_ORDER = ["rewrite", "vector", "bm25", "fused", "language_floor", "reranked", "context", "generate", "verify"];
 
 /** Known stages in canonical order, then unknown ones in stored order. */
 export function orderStages(stages: Record<string, unknown>): string[] {

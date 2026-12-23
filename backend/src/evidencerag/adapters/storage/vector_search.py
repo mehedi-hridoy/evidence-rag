@@ -14,7 +14,7 @@ from psycopg.rows import TupleRow
 from evidencerag.adapters.storage.embeddings import DIM, to_text
 from evidencerag.domain.ids import ChunkId
 from evidencerag.domain.index_build import BuildStatus, IndexBuild
-from evidencerag.domain.retrieval import Hit
+from evidencerag.domain.retrieval import Hit, LabelledHit
 
 Conn = AsyncConnection[TupleRow]
 
@@ -30,6 +30,23 @@ JOIN embeddings e
 WHERE c.build_id = %(build_id)s
 ORDER BY distance, c.document_id, c.ord
 LIMIT %(k)s"""
+
+
+# ADR-0048 §9: the best k of each document language (NULL is its own group), in score order.
+# Same join, distance and tie-break as SEARCH_SQL, so the first k rows are its result.
+SEARCH_BY_LANGUAGE_SQL: Final = """
+WITH scored AS (
+  SELECT c.id, c.document_id, c.ord, d.language, e.vector <=> %(q)s::vector AS distance
+  FROM chunks c
+  JOIN documents d ON d.id = c.document_id
+  JOIN embeddings e
+    ON e.model = %(model)s AND e.revision = %(revision)s AND e.text_hash = c.text_hash
+  WHERE c.build_id = %(build_id)s
+), ranked AS (
+  SELECT *, row_number() OVER (PARTITION BY language ORDER BY distance, document_id, ord) AS n
+  FROM scored
+)
+SELECT id, language, distance FROM ranked WHERE n <= %(k)s ORDER BY distance, document_id, ord"""
 
 
 def _validate(build: IndexBuild, query: npt.NDArray[np.float32], k: int) -> None:
@@ -72,5 +89,33 @@ async def search_build(
     )
     return [
         Hit(chunk_id=ChunkId(row[0]), rank=i + 1, score=1.0 - float(row[1]))
+        for i, row in enumerate(await cur.fetchall())
+    ]
+
+
+async def search_build_by_language(
+    conn: Conn, *, build: IndexBuild, query: npt.NDArray[np.float32], k: int
+) -> list[LabelledHit]:
+    """The best ``k`` chunks of each document language, merged in score order (ADR-0048).
+
+    Ranks are 1..n over the returned rows, so the first ``k`` equal ``search_build``.
+    Invalid input raises ``ValueError``.
+    """
+    _validate(build, query, k)
+    cur = await conn.execute(
+        SEARCH_BY_LANGUAGE_SQL,
+        {
+            "q": to_text(query.tolist()),
+            "model": build.embed_model,
+            "revision": build.embed_revision,
+            "build_id": build.id,
+            "k": k,
+        },
+    )
+    return [
+        LabelledHit(
+            hit=Hit(chunk_id=ChunkId(row[0]), rank=i + 1, score=1.0 - float(row[2])),
+            language=row[1],
+        )
         for i, row in enumerate(await cur.fetchall())
     ]

@@ -37,6 +37,7 @@ from evidencerag.domain.trace import (
     Bm25Stage,
     ContextStage,
     GenerateStage,
+    LanguageFloorStage,
     Origin,
     RankingStage,
     RerankStage,
@@ -84,6 +85,7 @@ class Prepared:
     vector: RankingStage | None
     bm25: Bm25Stage | None
     fused: RankingStage | None
+    language_floor: LanguageFloorStage | None
     rewrite: RewriteStage | None  # None: rewrite disabled
     rewrite_call: RewriteCall | None  # the LLM call to record in llm_calls (ADR-015)
     rerank: RerankStage | None
@@ -234,6 +236,7 @@ async def answer_question(
         vector=retrieved.vector,
         bm25=retrieved.bm25,
         fused=retrieved.fused,
+        language_floor=retrieved.language_floor,
         rewrite=rewrite,
         rewrite_call=rewrite_call,
         rerank=rerank_stage,
@@ -366,6 +369,7 @@ def build_trace(
         vector=None if prepared is None else prepared.vector,
         bm25=None if prepared is None else prepared.bm25,
         fused=None if prepared is None else prepared.fused,
+        language_floor=None if prepared is None else prepared.language_floor,
         rerank=None if prepared is None else prepared.rerank,
         context=None if prepared is None else prepared.context,
         generate=generate,
