@@ -10,7 +10,6 @@ import { NEW_CHAT, chatHref, initialSession, onCreated, onParamChange } from "@/
 import { COLLECTION_KEY, readStored, writeStored } from "@/lib/use-stored";
 import { AppShell } from "@/components/app-shell";
 import { ChatPanel, type ChatPanelProps } from "@/components/chat-panel";
-import { CollectionPicker } from "@/components/collection-picker";
 import type { ActiveSource } from "@/components/message-bubble";
 import { SourcePane } from "@/components/source-pane";
 
@@ -109,12 +108,12 @@ export function ChatRoute() {
     session.created ?? (session.key.startsWith(`${NEW_CHAT}:`) ? null : session.key);
 
   const handleCreated = useCallback(
-    (id: string) => {
+    (id: string, used: string | null = collectionId) => {
       // A first send still in flight when the reader left must not pull them back.
       if (currentMount.current !== mount) return;
       setSession((s) => onCreated(s, id));
-      setCreatedCollection(collectionId);
-      if (collectionId) writeStored(COLLECTION_KEY, collectionId);
+      setCreatedCollection(used);
+      if (used) writeStored(COLLECTION_KEY, used);
       // Update the URL without a navigation, so the live stream is not remounted.
       window.history.replaceState(null, "", chatHref(id));
     },
@@ -137,9 +136,9 @@ export function ChatRoute() {
       </span>
     );
   } else if (collections.isSuccess && isNew && items.length === 0) {
-    notice = <>No collections yet. Add your files on the {documentsLink} page to start.</>;
+    notice = <>No collections yet. Attach files here, or add them on the {documentsLink} page.</>;
   } else if (collections.isSuccess && collection && !indexed) {
-    notice = <>This collection has no index yet. Build it on the {documentsLink} page.</>;
+    notice = <>This collection has no index yet. Attach a file, or build it on the {documentsLink} page.</>;
   }
 
   let main;
@@ -169,24 +168,26 @@ export function ChatRoute() {
         loading={collections.isPending}
         onCreated={handleCreated}
         notice={notice}
-        picker={
-          isNew && items.length > 0 ? (
-            <CollectionPicker
-              collections={items}
-              selectedId={collectionId}
-              onSelect={(id) => {
-                setPicked({ mount, id });
-                writeStored(COLLECTION_KEY, id);
-              }}
-            />
-          ) : undefined
+        collectionName={collection?.name}
+        newChat={
+          isNew
+            ? {
+                collections: items,
+                selectedId: collectionId,
+                chosen: picked?.mount === mount || qCollection !== null,
+                onSelect: (id) => {
+                  setPicked({ mount, id });
+                  writeStored(COLLECTION_KEY, id);
+                },
+              }
+            : undefined
         }
       />
     );
   }
 
   return (
-    <AppShell title={collection?.name} selectedId={isNew ? null : param}>
+    <AppShell title={isNew ? undefined : collection?.name} selectedId={isNew ? null : param}>
       {main}
     </AppShell>
   );

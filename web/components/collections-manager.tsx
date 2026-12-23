@@ -14,6 +14,7 @@ import {
   renameCollection,
   uploadDocuments,
 } from "@/lib/api";
+import { ACCEPT, checkFiles } from "@/lib/files";
 import { newChatHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -266,12 +267,13 @@ export function CollectionsManager({
               <input
                 ref={fileInput}
                 type="file"
-                accept=".md,.txt,.pdf"
+                accept={ACCEPT}
                 multiple
                 hidden
                 onChange={(e) => {
-                  const files = Array.from(e.target.files ?? []);
-                  if (files.length) upload.mutate({ id: selectedId, files });
+                  const { accepted, problems } = checkFiles(Array.from(e.target.files ?? []));
+                  setNotice(problems.length ? problems.join(" ") : null);
+                  if (accepted.length) upload.mutate({ id: selectedId, files: accepted });
                   e.target.value = "";
                 }}
               />

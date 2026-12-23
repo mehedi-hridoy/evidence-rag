@@ -1,8 +1,14 @@
 "use client";
 
 import { ArrowDown } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Collection } from "@/lib/api";
+import type { AttachStep } from "@/lib/attach-flow";
+import { collectionName, isSupported } from "@/lib/files";
+import { useAttachments } from "@/lib/use-attachments";
 import { useConversation } from "@/lib/use-chat";
+import { AttachmentChips } from "@/components/attachment-chips";
+import { CollectionPicker } from "@/components/collection-picker";
 import { Composer } from "@/components/composer";
 import { Thread, type ActiveSource } from "@/components/message-bubble";
 import type { Source } from "@/lib/chat-model";
@@ -20,6 +26,24 @@ function ThreadSkeleton() {
   );
 }
 
+const STEP_TEXT: Record<AttachStep, string> = {
+  creating: "Creating the collection...",
+  uploading: "Uploading the files...",
+  indexing: "Indexing. This can take a few minutes for large files...",
+  waiting: "Waiting for another index build to finish...",
+  asking: "Asking your question...",
+};
+
+/** The collection choice of a chat that does not exist yet. */
+export interface NewChatTarget {
+  collections: Collection[];
+  /** What a question without files would go to. */
+  selectedId: string | null;
+  /** The reader chose it (picker, or "Ask" on the Documents page), so files go there too. */
+  chosen: boolean;
+  onSelect: (id: string) => void;
+}
+
 export interface ChatPanelProps {
   /** Empty until a new chat has a collection. */
   collectionId: string;
@@ -28,12 +52,13 @@ export interface ChatPanelProps {
   /** Collections are still loading, so `indexed` is not known yet. */
   loading?: boolean;
   active: ActiveSource | null;
-  onCreated: (id: string) => void;
+  onCreated: (id: string, collectionId?: string) => void;
   onOpenSource: (messageId: string, source: Source) => void;
   /** Remounts the thread (used by the retry button after a failed load). */
   onReload: () => void;
-  /** Collection picker, for a chat that does not exist yet. */
-  picker?: React.ReactNode;
+  newChat?: NewChatTarget;
+  /** Name of an existing chat's collection. */
+  collectionName?: string;
   /** Why the composer cannot be used, if it cannot. */
   notice?: React.ReactNode;
 }
@@ -47,7 +72,8 @@ export function ChatPanel({
   onCreated,
   onOpenSource,
   onReload,
-  picker,
+  newChat,
+  collectionName: chatCollection,
   notice,
 }: ChatPanelProps) {
   const chat = useConversation({
@@ -59,6 +85,14 @@ export function ChatPanel({
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const [atBottom, setAtBottom] = useState(true);
+  const attach = useAttachments();
+  // What the picker was set to while files were attached: undefined = not touched, null = new.
+  const [choice, setChoice] = useState<string | null | undefined>(undefined);
+  const [dragging, setDragging] = useState(false);
+  const [focusAsk, setFocusAsk] = useState(0);
+  const section = useRef<HTMLElement>(null);
+  const attached = attach.files.length > 0;
+  const sending = attach.step !== null;
   const empty = chat.messages.length === 0 && !chat.loading && !(chat.error && conversationId);
 
   // Follow the answer only while the reader is at the end.
@@ -74,8 +108,83 @@ export function ChatPanel({
     if (el) el.scrollTop = el.scrollHeight;
   };
 
-  const submit = () => {
+  // Where attached files will go. Null: a new collection named after the first one.
+  const target = !newChat
+    ? collectionId
+    : (attach.createdId ??
+      (choice !== undefined ? choice : newChat.chosen ? newChat.selectedId : null));
+  const newName = attached
+    ? collectionName(
+        attach.files[0].name,
+        // Not counting the one this job just made, or its name would gain a "(2)".
+        (newChat?.collections ?? []).filter((c) => c.id !== attach.createdId).map((c) => c.name),
+      )
+    : null;
+  const targetName = newChat
+    ? newChat.collections.find((c) => c.id === target)?.name
+    : chatCollection;
+
+  const busy = chat.busy || sending;
+  const addFiles = (files: File[]) => {
+    if (!busy) attach.add(files);
+  };
+
+  // Paste anywhere on the chat; a drop that misses it must not open the file and lose the thread.
+  const paste = useRef(addFiles);
+  useEffect(() => {
+    paste.current = addFiles;
+  });
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files ?? []);
+      // Text copied from an office app also carries a picture of itself: let the text through.
+      const text = e.clipboardData?.getData("text/plain");
+      if (files.length === 0 || (text && !files.some((f) => isSupported(f.name)))) return;
+      e.preventDefault();
+      paste.current(files);
+    };
+    const keep = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes("Files")) e.preventDefault();
+    };
+    window.addEventListener("paste", onPaste);
+    window.addEventListener("dragover", keep);
+    window.addEventListener("drop", keep);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("dragover", keep);
+      window.removeEventListener("drop", keep);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (focusAsk > 0) section.current?.querySelector("textarea")?.focus();
+  }, [focusAsk]);
+
+  const sendFiles = async () => {
     const sent = text;
+    const id = await attach.run(target, newName ?? "");
+    if (!id) return;
+    if (!sent.trim()) {
+      // No question: the files are ready, the reader writes one now. Never invented.
+      attach.clear();
+      setChoice(undefined);
+      newChat?.onSelect(id);
+      setFocusAsk((n) => n + 1);
+      return;
+    }
+    attach.setStep("asking");
+    toBottom();
+    const ok = await chat.send(sent, id);
+    attach.setStep(null);
+    if (!ok) return;
+    attach.clear();
+    setText((now) => (now === sent ? "" : now));
+  };
+
+  const submit = () => {
+    if (attached) return void sendFiles();
+    const sent = text;
+    attach.dismiss();
     toBottom();
     void chat.send(sent).then((ok) => {
       if (ok) setText((now) => (now === sent ? "" : now));
@@ -83,7 +192,28 @@ export function ChatPanel({
   };
 
   return (
-    <section className="relative flex min-w-0 flex-1 flex-col">
+    <section
+      ref={section}
+      className="relative flex min-w-0 flex-1 flex-col"
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        addFiles(Array.from(e.dataTransfer.files));
+      }}
+    >
+      {dragging && (
+        <div className="pointer-events-none absolute inset-2 z-10 flex items-center justify-center rounded-3xl border-2 border-dashed border-neutral-400 bg-background/90 text-base font-medium">
+          Drop files to attach
+        </div>
+      )}
       {empty ? (
         <div className="flex flex-[2] flex-col justify-end px-4 pb-6">
           <h2 className="text-center text-2xl font-medium sm:text-3xl">
@@ -139,6 +269,36 @@ export function ChatPanel({
             <ArrowDown className="h-4 w-4" />
           </button>
         )}
+        {attach.problems.length > 0 && (
+          <ul
+            data-testid="attach-problems"
+            role="status"
+            className="mb-2 max-h-24 overflow-y-auto px-2 text-sm text-amber-700 dark:text-amber-400"
+          >
+            {attach.problems.map((p, i) => (
+              <li key={i} className="break-words">
+                {p}
+              </li>
+            ))}
+          </ul>
+        )}
+        {attach.step && (
+          <p role="status" data-testid="attach-status" className="mb-2 flex items-center gap-2 px-2 text-sm text-muted">
+            <span aria-hidden="true" className="h-2.5 w-2.5 animate-pulse rounded-full bg-current" />
+            {STEP_TEXT[attach.step]}
+          </p>
+        )}
+        {attach.error && (
+          <div
+            role="alert"
+            className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300"
+          >
+            <span className="min-w-0 break-words">{attach.error}</span>
+            <button type="button" className="shrink-0 underline" onClick={submit}>
+              Retry
+            </button>
+          </div>
+        )}
         {chat.error && (
           <div
             role="alert"
@@ -148,24 +308,53 @@ export function ChatPanel({
             <button
               type="button"
               className="shrink-0 underline"
-              onClick={() => (chat.errorKind === "send" && text.trim() ? submit() : onReload())}
+              onClick={() => (chat.errorKind === "send" && (text.trim() || attached) ? submit() : onReload())}
             >
               Retry
             </button>
           </div>
         )}
-        {notice && <div className="mb-2 px-2 text-center text-sm text-muted">{notice}</div>}
+        {notice && !attached && <div className="mb-2 px-2 text-center text-sm text-muted">{notice}</div>}
         <Composer
           value={text}
           onChange={setText}
           onSubmit={submit}
-          onStop={() => void chat.stop()}
-          busy={chat.busy}
+          onStop={() => (sending && attach.step !== "asking" ? attach.cancel() : void chat.stop())}
+          busy={busy}
           stopping={chat.stopping}
           ready={indexed}
           loading={loading}
           autoFocus
-          footer={picker}
+          readOnly={sending}
+          onAttach={addFiles}
+          chips={
+            attached ? (
+              <AttachmentChips
+                files={attach.files}
+                locked={busy}
+                onRemove={attach.remove}
+                target={
+                  target === null
+                    ? `Files will go into a new collection, ${newName}`
+                    : `Files will be added to ${targetName ?? newName}`
+                }
+              />
+            ) : undefined
+          }
+          footer={
+            newChat && (newChat.collections.length > 0 || attached) ? (
+              <CollectionPicker
+                collections={newChat.collections}
+                selectedId={attached ? target : newChat.selectedId}
+                newName={newName}
+                onSelect={(id) => {
+                  if (id !== attach.createdId) attach.reset();
+                  if (attached) setChoice(id);
+                  if (id !== null) newChat.onSelect(id);
+                }}
+              />
+            ) : undefined
+          }
         />
       </div>
       {empty && <div className="flex-[3]" />}

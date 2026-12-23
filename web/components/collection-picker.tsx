@@ -24,11 +24,15 @@ export const SEARCH_FROM = 8;
 export function CollectionPicker({
   collections,
   selectedId,
+  newName = null,
   onSelect,
 }: {
   collections: Collection[];
   selectedId: string | null;
-  onSelect: (id: string) => void;
+  /** Attached files can start a collection of this name; selected while `selectedId` is null. */
+  newName?: string | null;
+  /** Null picks the new collection. */
+  onSelect: (id: string | null) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -36,6 +40,7 @@ export function CollectionPicker({
   const root = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const current = collections.find((c) => c.id === selectedId);
+  const label = current?.name ?? (newName !== null ? `New: ${newName}` : null);
   const searchable = collections.length >= SEARCH_FROM;
   const shown = collections.filter((c) =>
     c.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
@@ -79,7 +84,7 @@ export function CollectionPicker({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Collection: ${current?.name ?? "none selected"}`}
+        aria-label={`Collection: ${label ?? "none selected"}`}
         className="flex h-9 max-w-full items-center gap-1 rounded-full border border-line px-3 text-sm text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500"
         onClick={(e) => {
           if (open) return close();
@@ -88,7 +93,7 @@ export function CollectionPicker({
           setOpen(true);
         }}
       >
-        <span className="truncate">{current?.name ?? "Choose a collection"}</span>
+        <span className="truncate">{label ?? "Choose a collection"}</span>
         <ChevronDown className="h-4 w-4 shrink-0" />
       </button>
       {open && (
@@ -110,6 +115,25 @@ export function CollectionPicker({
             />
           )}
           <ul className="overflow-y-auto" style={{ maxHeight: place.height }}>
+            {newName !== null && query === "" && (
+              <li>
+                <button
+                  type="button"
+                  aria-pressed={selectedId === null}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+                  onClick={() => {
+                    onSelect(null);
+                    close();
+                  }}
+                >
+                  <span className="min-w-0 flex-1 truncate">New: {newName}</span>
+                  <Check
+                    className={cn("h-4 w-4 shrink-0", selectedId !== null && "invisible")}
+                    aria-hidden="true"
+                  />
+                </button>
+              </li>
+            )}
             {shown.map((c) => (
               <li key={c.id}>
                 <button
