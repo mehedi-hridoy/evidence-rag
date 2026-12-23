@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
+import { patiently } from "@/lib/attach-flow";
 import {
   ApiError,
   createCollection,
@@ -130,7 +131,9 @@ export function CollectionsManager({
   });
   const upload = useMutation({
     mutationFn: async (v: { id: string; files: File[] }) => {
-      for (const batch of batches(v.files)) await uploadDocuments(v.id, batch);
+      // A busy server is asked again for the same batch: it stored nothing of it.
+      const { signal } = new AbortController();
+      for (const batch of batches(v.files)) await patiently(() => uploadDocuments(v.id, batch), signal);
     },
     // Settled: earlier batches stay uploaded when a later one fails.
     onSettled: refreshDocs,

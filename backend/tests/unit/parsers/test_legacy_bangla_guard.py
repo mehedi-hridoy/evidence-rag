@@ -104,9 +104,10 @@ def test_ingest_maps_the_guard_to_its_own_error_code() -> None:
     from evidencerag.interfaces.parsers import PARSERS
     from evidencerag.services.errors import LegacyBanglaEncoding
     from evidencerag.services.ingest import _parse
+    from evidencerag.services.parse_queue import ParseQueue
 
     with pytest.raises(LegacyBanglaEncoding, match="convert it to Unicode") as info:
-        anyio.run(_parse, "b.txt", (BIJOY * 3).encode(), PARSERS[".txt"])
+        anyio.run(_parse, "b.txt", (BIJOY * 3).encode(), PARSERS[".txt"], ParseQueue())
     assert info.value.code == "legacy_bangla_encoding"
     assert _SERVICE_STATUS[LegacyBanglaEncoding] == 422
 

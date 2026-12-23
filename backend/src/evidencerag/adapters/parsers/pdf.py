@@ -44,7 +44,10 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
                 if page_text:
                     total += len(page_text)
                     if total > max_chars:
-                        raise ParseRejected("PDF text is too large")
+                        raise ParseRejected(
+                            f"PDF has more than {max_chars:,} characters of text; "
+                            "split it and upload the parts"
+                        )
                     pages.append((number, page_text))
     except ParseRejected:  # includes LegacyBangla
         raise

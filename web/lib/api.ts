@@ -11,7 +11,7 @@ type Schema = components["schemas"];
 const V1 = `${API_BASE}/api/v1`;
 
 export class ApiError extends Error {
-  /** Seconds the server asked us to wait (`Retry-After` on a 429). */
+  /** Seconds the server asked us to wait (`Retry-After` on a 429 or a 503). */
   retryAfter?: number;
   constructor(
     readonly status: number,

@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     # agree (tests/unit/test_upload_limits.py).
     max_request_bytes: int = 21 * 1024 * 1024
     max_pdf_pages: int = 500
-    max_pdf_chars: int = 4 * 1024 * 1024
+    max_pdf_chars: int = 4 * 1024 * 1024  # characters of text; .md and .txt files too
 
     # LLM (PLT-1, ADR-0032 §8). Default is the deterministic fake: no API key needed.
     llm_provider: Literal["fake", "openai"] = "fake"

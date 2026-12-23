@@ -1,11 +1,13 @@
 """Upload ingestion: parse and hash off the event loop, then store the batch atomically.
 
-PDFs are parsed in a worker process. pdfminer is pure Python, so in a thread it holds the GIL and
-every other request, including answer streams, slows down by two orders of magnitude.
+PDFs and large text files are read in a worker process. pdfminer is pure Python, so in a thread it
+holds the GIL and every other request, including answer streams, slows down by two orders of
+magnitude; a process also lets memory and time be capped (ADR-0051).
 """
 
 import hashlib
-from collections.abc import Mapping, Sequence
+import logging
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal
@@ -14,7 +16,6 @@ from uuid import UUID
 import anyio.to_process
 import anyio.to_thread
 import psycopg.errors
-from anyio.lowlevel import RunVar
 
 from evidencerag.adapters.parsers.limits import parse_within
 from evidencerag.adapters.storage import collections as collections_repo
@@ -26,24 +27,21 @@ from evidencerag.services.errors import (
     CollectionNotFound,
     LegacyBanglaEncoding,
     ParseFailed,
+    ParserUnavailable,
     UnsupportedMediaType,
+    UploadAbandoned,
+    UploadTimedOut,
 )
+from evidencerag.services.parse_queue import ParseQueue, lane_for
 
-# A full 500-page PDF reads in about 50 s on the development machine.
+logger = logging.getLogger(__name__)
+
+# Per file, from the moment it reaches a worker. A full 500-page PDF takes about 50 s here.
 PARSE_TIMEOUT_S = 180.0
+# Per upload request: waiting for a worker plus reading every file. The CLI has no deadline.
+UPLOAD_DEADLINE_S = 300.0
+# Ceiling of each worker process: about eight times what a dense 19 MiB PDF needs.
 PARSE_MEMORY_BYTES = 1024 * 1024 * 1024
-# One PDF at a time, so that concurrent uploads do not multiply the parsing memory.
-_PARSE_SLOT: RunVar[anyio.CapacityLimiter] = RunVar("parse_slot")
-
-
-def _parse_slot() -> anyio.CapacityLimiter:
-    """One limiter per event loop."""
-    try:
-        return _PARSE_SLOT.get()
-    except LookupError:
-        limiter = anyio.CapacityLimiter(1)
-        _PARSE_SLOT.set(limiter)
-        return limiter
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -73,12 +71,16 @@ def _suffix(filename: str) -> str:
     return PurePosixPath(filename).suffix.lower()
 
 
-async def _parse(filename: str, data: bytes, parser: Parser) -> ParsedDocument:
+async def _parse(
+    filename: str, data: bytes, parser: Parser, queue: ParseQueue | None = None
+) -> ParsedDocument:
     """Run one parser off the event loop and map its failures to service errors."""
+    lane = lane_for(filename, len(data))
+    too_much_memory = f"Could not parse {filename!r}: file needs too much memory to read"
     try:
-        if _suffix(filename) != ".pdf":
+        if lane is None:
             return await anyio.to_thread.run_sync(parser, data)
-        async with _parse_slot():
+        async with (queue or ParseQueue()).slot(lane):
             # Cancelling kills the worker, so a pathological file cannot keep the slot.
             with anyio.fail_after(PARSE_TIMEOUT_S):
                 return await anyio.to_process.run_sync(
@@ -95,8 +97,40 @@ async def _parse(filename: str, data: bytes, parser: Parser) -> ParsedDocument:
             f"Could not parse {filename!r}: reading it took more than "
             f"{PARSE_TIMEOUT_S:.0f} seconds; split it into smaller files"
         ) from exc
-    except anyio.BrokenWorkerProcess as exc:  # the worker crashed or was killed
-        raise ParseFailed(f"Could not parse {filename!r}") from exc
+    except MemoryError as exc:  # raised too late in the worker to be turned into a rejection
+        raise ParseFailed(too_much_memory) from exc
+    except (anyio.BrokenWorkerProcess, OSError) as exc:
+        logger.error("parse worker failed (%d bytes, %s lane)", len(data), lane, exc_info=True)
+        raise ParserUnavailable(
+            f"The server could not read {filename!r} because its file reader stopped; try again"
+        ) from exc
+
+
+async def _unless_abandoned[T](
+    work: Callable[[], Awaitable[T]], abandoned: Callable[[], Awaitable[None]] | None
+) -> T:
+    """Run ``work``, cancelling it if ``abandoned`` returns (the client left) first."""
+    if abandoned is None:
+        return await work()
+    results: list[T] = []
+    failures: list[Exception] = []
+    async with anyio.create_task_group() as group:
+
+        async def watch() -> None:
+            await abandoned()
+            group.cancel_scope.cancel()
+
+        group.start_soon(watch)
+        try:
+            results.append(await work())
+        except Exception as exc:  # re-raised below, outside the group, unwrapped
+            failures.append(exc)
+        group.cancel_scope.cancel()
+    if failures:
+        raise failures[0]
+    if not results:
+        raise UploadAbandoned("The client left before the files were read")
+    return results[0]
 
 
 def _describe(file: IncomingFile, parsed: ParsedDocument) -> _Prepared:
@@ -116,8 +150,15 @@ async def ingest_documents(
     parsers: Mapping[str, Parser],
     collection_id: UUID,
     files: Sequence[IncomingFile],
+    *,
+    queue: ParseQueue | None = None,
+    abandoned: Callable[[], Awaitable[None]] | None = None,
+    deadline_s: float | None = None,
 ) -> list[IngestOutcome]:
-    """Store `files` in one transaction; outcomes are in request order (ADR-0025)."""
+    """Store `files` in one transaction; outcomes are in request order (ADR-0025).
+
+    `abandoned` returns when nobody is waiting for the result any more: reading then stops.
+    """
     async with pool.connection() as conn:
         if not await collections_repo.exists(conn, collection_id):
             raise CollectionNotFound(f"Collection {collection_id} not found")
@@ -126,10 +167,24 @@ async def ingest_documents(
         if _suffix(file.filename) not in parsers:
             raise UnsupportedMediaType(f"Unsupported file type: {file.filename!r}")
 
-    prepared: list[_Prepared] = []
-    for file in files:
-        parsed = await _parse(file.filename, file.data, parsers[_suffix(file.filename)])
-        prepared.append(await anyio.to_thread.run_sync(_describe, file, parsed))
+    queue = queue or ParseQueue()
+
+    async def read_all() -> list[_Prepared]:
+        prepared: list[_Prepared] = []
+        for file in files:
+            parser = parsers[_suffix(file.filename)]
+            parsed = await _parse(file.filename, file.data, parser, queue)
+            prepared.append(await anyio.to_thread.run_sync(_describe, file, parsed))
+        return prepared
+
+    try:
+        with anyio.fail_after(deadline_s):
+            prepared = await _unless_abandoned(read_all, abandoned)
+    except TimeoutError as exc:
+        raise UploadTimedOut(
+            f"Reading the files took more than {deadline_s:.0f} seconds; "
+            "upload fewer files at a time or try again"
+        ) from exc
 
     # Insert in content_hash order, one row per distinct hash: concurrent batches then take
     # the unique-index locks in the same order and cannot deadlock. Outcomes still follow

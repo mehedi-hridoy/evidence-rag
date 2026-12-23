@@ -60,11 +60,13 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-const limited = (err: unknown): err is ApiError => err instanceof ApiError && err.status === 429;
+/** Refused before anything was done: by the rate limiter, or because uploads are queued up. */
+const limited = (err: unknown): err is ApiError =>
+  err instanceof ApiError && (err.status === 429 || (err.status === 503 && err.code === "busy"));
 const retryDelay = (err: ApiError) => (err.retryAfter ? err.retryAfter * 1000 : BUILD_GAP_MS);
 
-/** Repeat a request the rate limiter refused, after the wait it asked for. */
-async function patiently<T>(request: () => Promise<T>, signal: AbortSignal): Promise<T> {
+/** Repeat a refused request after the wait the server asked for. */
+export async function patiently<T>(request: () => Promise<T>, signal: AbortSignal): Promise<T> {
   for (let waited = 0; ; ) {
     try {
       return await request();

@@ -312,3 +312,20 @@ def test_scanned_pdf_is_422_not_500(migrated_db_url: str) -> None:
         assert response.status_code == 422
         assert "scanned PDFs are not supported" in response.json()["error"]["message"]
         assert _count(migrated_db_url) == 0
+
+
+def test_a_full_parse_queue_is_503_busy_with_retry_after(client: TestClient) -> None:
+    cid = _collection(client)
+    queue = client.app.state.parse_queue  # type: ignore[attr-defined]
+    places = [queue.admit({"small"}) for _ in range(8)]
+    for place in places:
+        place.__enter__()
+    big_enough = "x" * (256 * 1024 + 1)
+    response = _upload(client, cid, _files(("a.md", big_enough)))
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "15"
+    _assert_envelope(response, "busy")
+    # Light text needs no place, and a freed place is used again.
+    assert _upload(client, cid, _files(("b.md", "small"))).status_code == 200
+    places[0].__exit__(None, None, None)
+    assert _upload(client, cid, _files(("a.md", big_enough))).status_code == 200
