@@ -7,9 +7,14 @@
   worse than the baseline.
 - **Hybrid RRF** (0.6977) shows no detectable difference.
 - **Structure chunks** (0.8721) are better by the pre-set interval rule, but narrowly: the result
-  rests on 4 questions, McNemar gives p = 0.125, and the gain is gone at B = 4000.
+  rests on 4 questions, McNemar gives p = 0.125, and the gain is gone at B = 4000. **It is mostly
+  an effect of where the budget ends** (checked after the results): with 48 more tokens,
+  B = 2,048, the difference is +0.0233 [+0.0000, +0.0698] (McNemar p = 1.0), no detectable
+  difference.
 
-No multiplicity correction was applied to the four comparisons. The golden set is agent-curated
+No multiplicity correction was applied to the four comparisons. As a check made after the results,
+a Bonferroni correction over the four would leave BM25 and rerank below 0.05 on McNemar, and the
+structure interval would include zero. The golden set is agent-curated
 and no human has reviewed it.
 
 ## Analysis plan (committed before any run)
@@ -88,6 +93,10 @@ All tables are paired, θ = 0.5, n = 43, candidate minus baseline. No pair was r
 question was excluded. **Four comparisons share one baseline and no multiplicity correction was
 applied**; the other metrics and budgets add more looks.
 
+A check made after the results: with Bonferroni over the four comparisons, BM25 and rerank stay
+below 0.05 on McNemar (4 x 0.0018 = 0.007 and 4 x 0.0023 = 0.009). The structure result does not
+survive: the chance of a resample with no win, 0.015, is above the corrected tail of 0.00625.
+
 ### Primary: Recall@2000
 
 | Candidate | Baseline | Candidate value | Difference [95% CI] | W/L/T | McNemar on Hit@B: only baseline / only candidate | Verdict |
@@ -120,7 +129,7 @@ applied**; the other metrics and budgets add more looks.
 - **BM25: worse.** It wins on one question (`gb-056`) and loses on 14.
 - **Hybrid RRF: no detectable difference** at B = 2000 (one question up, five down). This does not
   show the two are equivalent. At B = 4000 it is worse than the baseline (exploratory).
-- **Vector + rerank: worse** on all three metrics. It wins on two questions and loses on 16, 14 of
+- **Vector + rerank: worse** on all three metrics (#208 is the follow-up). It wins on two questions and loses on 16, 14 of
   them asked in Bangla.
 - **Structure chunks: better** on Recall@2000 and Hit@2000, not on MRR@10. The four wins are
   `gb-014`, `gb-028`, `gb-056` and `gb-087`, and there is no loss. Read it with care:
@@ -129,6 +138,29 @@ applied**; the other metrics and budgets add more looks.
   - Exact McNemar on the same four questions gives p = 0.125.
   - In all four the baseline had the evidence, at rank 8 or 12, outside the 2,000 tokens (see the
     failure analysis). At B = 4000 the two configurations have equal Recall (one win, one loss).
+  - For three of the four (`gb-028`, `gb-056`, `gb-087`) the baseline's evidence ends at token
+    2,048: eight chunks of 256 tokens, 48 more than the budget. See the next section.
+  - Structure chunks are also smaller (about 200 tokens against 252, see Budget fill), so this
+    comparison cannot tell the effect of structure from the effect of chunk size. #209 is the
+    follow-up, with size-matched chunks.
+
+### The budget edge (post hoc)
+
+B = 2,048 is not in the plan or the stored metric grid. It was chosen after seeing the misses,
+and is computed from the stored rankings with the same statistics (θ = 0.5, n = 43). It does not
+replace the primary result.
+
+| Candidate | Baseline | Candidate value | Difference [95% CI] | W/L/T | McNemar on Hit@B: only baseline / only candidate | Verdict |
+|---|---|---|---|---|---|---|
+| BM25 | 0.8488 | 0.5233 | -0.3256 [-0.4651, -0.1860] | 0/15/28 | 14/0, p=0.0001 | baseline better |
+| Hybrid RRF | 0.8488 | 0.6977 | -0.1512 [-0.2558, -0.0581] | 0/7/36 | 6/0, p=0.0313 | baseline better |
+| Vector + rerank | 0.8488 | 0.4651 | -0.3837 [-0.5349, -0.2442] | 0/17/26 | 16/0, p<0.0001 | baseline better |
+| Structure chunks (vector) | 0.8488 | 0.8721 | +0.0233 [+0.0000, +0.0698] | 1/0/42 | 0/1, p=1.0000 | no detectable difference |
+
+The BM25 and rerank verdicts do not depend on these 48 tokens. The structure and hybrid verdicts
+do: hybrid's "no detectable difference" at 2,000 becomes "baseline better" at 2,048. Eight
+baseline chunks fit at 2,048 and seven at 2,000, so small changes of budget move the baseline in
+steps.
 
 ### Recall at other budgets (exploratory)
 
@@ -261,6 +293,7 @@ stemming) that occur in its evidence quotes. The last five columns are Hit@2000.
 | en | same language | no | 10 | 0.4620 | 10/10 | 9/10 | 10/10 | 10/10 | 10/10 |
 | en | same language | yes | 3 | 0.1333 | 3/3 | 2/3 | 3/3 | 2/3 | 3/3 |
 
+- `gb-016` has evidence in both languages. It is counted in the "other language" row for English.
 - Paraphrased questions share fewer words with their evidence than the others, in both languages.
 - The stop list is English only, so overlap is not comparable between English and Bangla.
 - Cross-language overlap is near zero by construction. All paraphrases are same-language.
@@ -296,6 +329,9 @@ languages' articles on the same topics, and the golden cross-language items were
 the question's own language article does not hold the fact. These traces do not show why the
 embedder ranks that way.
 
+Follow-ups: #210 (cross-language retrieval) for the first kind, and #209 (chunker default) for the
+budget edge and the structure result.
+
 `gb-061` depends on context the question does not give ("exports" of what). It should be on the
 list for a human review of the golden set.
 
@@ -309,11 +345,17 @@ list for a human review of the golden set.
   is.
 - Of the 14 Bangla questions it lost, 13 have Bangla evidence. In 8 of those the vector ranking
   had the evidence at rank 1, and reranking moved it to rank 10 or lower.
-- In every lost question the reranker could read the whole evidence sentence in the evidence
-  chunk. **So truncating the evidence did not cause these losses.** The traces show that the
-  model scored other chunks higher; they do not show why. Its tokenization of Bangla and the
-  truncation of competing chunks are possible factors that were not tested.
+- In every lost question but one, the reranker could read the whole evidence sentence in an
+  evidence chunk. The exception is `gb-053`, where the cut removes the last 16 of the sentence's
+  271 characters (94% visible, far above the θ = 0.5 threshold). **So truncating the evidence did
+  not cause these losses.** The traces show that the model scored other chunks higher; they do not
+  show why. Its tokenization of Bangla and the truncation of competing chunks are possible factors
+  that were not tested.
 - It also lost two English questions with English evidence (`gb-006`, half of `gb-009`).
+- ADR-0038 says to revisit the choice when a non-English corpus is added (`bge-reranker-v2-m3`).
+  That condition now applies. It also names a p95 above 2 s on the deploy VM; the median here was
+  2.9 s, but on a desktop, so that condition has not been measured. #208 is the follow-up (skip
+  reranking for Bangla queries or chunks).
 
 **BM25 cannot match across languages** except on shared tokens such as digits or names. All its
 hits are in the question's language, and it finds no evidence within 2,000 tokens in the 8 cross-language questions.
@@ -336,6 +378,10 @@ stored stages without timing keys.
 | Hybrid RRF | `01a2a368-4435-7741-8157-fe3f6526265e`, `01a2a368-4bd8-7acf-afbb-b765be59090e` | 50/50 | 50/50 |
 | Vector + rerank | `01a2a368-6961-70aa-a1b7-edcf7f91c3e8`, `01a2a36a-6112-7577-8e6d-fc68ff3fb637` | 50/50 | 50/50 |
 | Structure chunks | `01a2a368-5390-7759-a3e8-1ac50646a307`, `01a2a368-5963-7c99-8545-6380a2884e91` | 50/50 | 50/50 |
+
+QA re-ran the baseline (`01a2a371-ad93-7381-bf07-cd15055d5765`) and BM25
+(`01a2a371-b258-70c7-a5c6-53d000dbcdb6`) at `88d3313` and reported identical `det_hash` (50/50
+each) and metric values (PR #207).
 
 The first run of each pair is the one reported. All 50 query embeddings were computed again with
 the model and were bit-identical to the cached ones the runs read. Index builds were not rebuilt,
@@ -425,5 +471,7 @@ uv run --extra model python scripts/baseline51/analyze.py \
   --bias $G --bias-by paraphrased --check-queries $G
 # failure analysis, chunk sizes and reranker input lengths
 uv run --extra model python scripts/baseline51/analyze.py \
-  --run base=<ID> --run bm25=<ID> --run hybrid=<ID> --run rerank=<ID> --run structure=<ID> --ranks $G
+  --run base=<ID> --run bm25=<ID> --run hybrid=<ID> --run rerank=<ID> --run structure=<ID> --ranks $G \
+  --compare base=bm25 --compare base=hybrid --compare base=rerank --compare base=structure \
+  --posthoc-budget 2048   # the post hoc budget-edge table
 ```
