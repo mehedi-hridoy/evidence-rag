@@ -158,10 +158,10 @@ describe("runAttach", () => {
   });
 
   it("uploads in several requests when the files exceed the request limit", async () => {
-    // Nine files of 2 MiB: seven fit under 15.5 MiB, two go in a second request.
-    const big = Array.from({ length: 9 }, (_, i) => new File([new Uint8Array(2 * 1024 * 1024)], `${i}.md`));
+    // Twelve files of 2 MiB: ten fit under 20.5 MiB, two go in a second request.
+    const big = Array.from({ length: 12 }, (_, i) => new File([new Uint8Array(2 * 1024 * 1024)], `${i}.md`));
     await settle(run(newJob("c1"), big));
-    expect(api.uploadDocuments.mock.calls.map((c) => c[1].length)).toEqual([7, 2]);
+    expect(api.uploadDocuments.mock.calls.map((c) => c[1].length)).toEqual([10, 2]);
   });
 
   it("keeps polling through a rate limit but stops on a missing build", async () => {

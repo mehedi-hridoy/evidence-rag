@@ -1,4 +1,8 @@
-"""Upload ingestion: parse and hash off the event loop, then store the batch atomically."""
+"""Upload ingestion: parse and hash off the event loop, then store the batch atomically.
+
+PDFs are parsed in a worker process. pdfminer is pure Python, so in a thread it holds the GIL and
+every other request, including answer streams, slows down by two orders of magnitude.
+"""
 
 import hashlib
 from collections.abc import Mapping, Sequence
@@ -7,9 +11,12 @@ from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
 
+import anyio.to_process
 import anyio.to_thread
 import psycopg.errors
+from anyio.lowlevel import RunVar
 
+from evidencerag.adapters.parsers.limits import parse_within
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool
@@ -21,6 +28,22 @@ from evidencerag.services.errors import (
     ParseFailed,
     UnsupportedMediaType,
 )
+
+# A full 500-page PDF reads in about 50 s on the development machine.
+PARSE_TIMEOUT_S = 180.0
+PARSE_MEMORY_BYTES = 1024 * 1024 * 1024
+# One PDF at a time, so that concurrent uploads do not multiply the parsing memory.
+_PARSE_SLOT: RunVar[anyio.CapacityLimiter] = RunVar("parse_slot")
+
+
+def _parse_slot() -> anyio.CapacityLimiter:
+    """One limiter per event loop."""
+    try:
+        return _PARSE_SLOT.get()
+    except LookupError:
+        limiter = anyio.CapacityLimiter(1)
+        _PARSE_SLOT.set(limiter)
+        return limiter
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -50,30 +73,42 @@ def _suffix(filename: str) -> str:
     return PurePosixPath(filename).suffix.lower()
 
 
-def _prepare(files: Sequence[IncomingFile], parsers: Mapping[str, Parser]) -> list[_Prepared]:
+async def _parse(filename: str, data: bytes, parser: Parser) -> ParsedDocument:
+    """Run one parser off the event loop and map its failures to service errors."""
+    try:
+        if _suffix(filename) != ".pdf":
+            return await anyio.to_thread.run_sync(parser, data)
+        async with _parse_slot():
+            # Cancelling kills the worker, so a pathological file cannot keep the slot.
+            with anyio.fail_after(PARSE_TIMEOUT_S):
+                return await anyio.to_process.run_sync(
+                    parse_within, parser, data, PARSE_MEMORY_BYTES, cancellable=True
+                )
+    except LegacyBangla as exc:
+        raise LegacyBanglaEncoding(f"Could not parse {filename!r}: {exc}") from exc
+    except ParseRejected as exc:
+        raise ParseFailed(f"Could not parse {filename!r}: {exc}") from exc
+    except ValueError as exc:  # parser contract: bad input raises ValueError
+        raise ParseFailed(f"Could not parse {filename!r}") from exc
+    except TimeoutError as exc:
+        raise ParseFailed(
+            f"Could not parse {filename!r}: reading it took more than "
+            f"{PARSE_TIMEOUT_S:.0f} seconds; split it into smaller files"
+        ) from exc
+    except anyio.BrokenWorkerProcess as exc:  # the worker crashed or was killed
+        raise ParseFailed(f"Could not parse {filename!r}") from exc
+
+
+def _describe(file: IncomingFile, parsed: ParsedDocument) -> _Prepared:
     """CPU-bound: runs in a worker thread, with no DB connection held."""
-    prepared: list[_Prepared] = []
-    for file in files:
-        parser = parsers[_suffix(file.filename)]
-        try:
-            parsed = parser(file.data)
-        except LegacyBangla as exc:
-            raise LegacyBanglaEncoding(f"Could not parse {file.filename!r}: {exc}") from exc
-        except ParseRejected as exc:
-            raise ParseFailed(f"Could not parse {file.filename!r}: {exc}") from exc
-        except ValueError as exc:  # parser contract: bad input raises ValueError
-            raise ParseFailed(f"Could not parse {file.filename!r}") from exc
-        if "\x00" in parsed.text:
-            raise ParseFailed(f"Could not parse {file.filename!r}: text contains NUL")
-        prepared.append(
-            _Prepared(
-                filename=file.filename,
-                content_hash=hashlib.sha256(file.data).hexdigest(),
-                parsed=parsed,
-                language=text_language(parsed.text),
-            )
-        )
-    return prepared
+    if "\x00" in parsed.text:
+        raise ParseFailed(f"Could not parse {file.filename!r}: text contains NUL")
+    return _Prepared(
+        filename=file.filename,
+        content_hash=hashlib.sha256(file.data).hexdigest(),
+        parsed=parsed,
+        language=text_language(parsed.text),
+    )
 
 
 async def ingest_documents(
@@ -91,7 +126,10 @@ async def ingest_documents(
         if _suffix(file.filename) not in parsers:
             raise UnsupportedMediaType(f"Unsupported file type: {file.filename!r}")
 
-    prepared = await anyio.to_thread.run_sync(_prepare, files, parsers)
+    prepared: list[_Prepared] = []
+    for file in files:
+        parsed = await _parse(file.filename, file.data, parsers[_suffix(file.filename)])
+        prepared.append(await anyio.to_thread.run_sync(_describe, file, parsed))
 
     # Insert in content_hash order, one row per distinct hash: concurrent batches then take
     # the unique-index locks in the same order and cannot deadlock. Outcomes still follow

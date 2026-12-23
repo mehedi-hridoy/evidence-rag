@@ -20,10 +20,21 @@ def _markdown(data: bytes) -> ParsedDocument:
     return parse_markdown(data)
 
 
+def _capped(parser: Parser, max_chars: int) -> Parser:
+    """Text files get the same text ceiling as PDFs; the file limit alone would allow 20 MB."""
+
+    def parse(data: bytes) -> ParsedDocument:
+        if len(data) > max_chars and len(data.decode("utf-8", "replace")) > max_chars:
+            raise ParseRejected("file text is too large")
+        return parser(data)
+
+    return parse
+
+
 def build_parsers(settings: Settings) -> Mapping[str, Parser]:
     return {
-        ".md": _markdown,
-        ".txt": text.parse,
+        ".md": _capped(_markdown, settings.max_pdf_chars),
+        ".txt": _capped(text.parse, settings.max_pdf_chars),
         ".pdf": partial(
             pdf.parse, max_pages=settings.max_pdf_pages, max_chars=settings.max_pdf_chars
         ),

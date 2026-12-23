@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Collection } from "@/lib/api";
 import type { AttachStep } from "@/lib/attach-flow";
 import { collectionName, isSupported } from "@/lib/files";
+import { mayTakeFocus } from "@/lib/focus";
 import { useAttachments } from "@/lib/use-attachments";
 import { useConversation } from "@/lib/use-chat";
 import { AttachmentChips } from "@/components/attachment-chips";
@@ -171,7 +172,7 @@ export function ChatPanel({
   }, []);
 
   useEffect(() => {
-    if (focusAsk > 0) section.current?.querySelector("textarea")?.focus();
+    if (focusAsk > 0 && mayTakeFocus()) section.current?.querySelector("textarea")?.focus();
   }, [focusAsk]);
 
   const sendFiles = async () => {

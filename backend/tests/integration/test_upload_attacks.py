@@ -348,8 +348,9 @@ def test_request_body_over_limit_is_413_via_content_length(client: TestClient) -
 
 def test_request_just_under_limit_is_accepted(client: TestClient) -> None:
     cid = _cid(client)
-    n = MAX_REQ // MAX_FILE - 1
-    files = [("files", (f"{i}.md", bytes([65 + i]) * MAX_FILE)) for i in range(n)]
+    # A file at the limit plus a second one, leaving 4 KiB for the multipart framing.
+    sizes = [MAX_FILE, MAX_REQ - MAX_FILE - 4096]
+    files = [("files", (f"{i}.md", bytes([65 + i]) * size)) for i, size in enumerate(sizes)]
     assert _up(client, cid, files).status_code == 200
 
 

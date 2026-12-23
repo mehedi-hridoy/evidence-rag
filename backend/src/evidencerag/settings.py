@@ -11,9 +11,11 @@ class Settings(BaseSettings):
     db_timeout_s: float = 2.0
 
     # Upload limits (ING-1, #15).
-    max_file_bytes: int = 2 * 1024 * 1024
+    max_file_bytes: int = 20 * 1024 * 1024
     max_files_per_request: int = 200
-    max_request_bytes: int = 16 * 1024 * 1024
+    # One file at the limit plus multipart overhead. deploy/Caddyfile and web/lib/files.ts must
+    # agree (tests/unit/test_upload_limits.py).
+    max_request_bytes: int = 21 * 1024 * 1024
     max_pdf_pages: int = 500
     max_pdf_chars: int = 4 * 1024 * 1024
 
