@@ -14,6 +14,7 @@ import {
   renameCollection,
   uploadDocuments,
 } from "@/lib/api";
+import { ACCEPT, batches, checkFiles } from "@/lib/files";
 import { newChatHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -128,8 +129,11 @@ export function CollectionsManager({
     },
   });
   const upload = useMutation({
-    mutationFn: (v: { id: string; files: File[] }) => uploadDocuments(v.id, v.files),
-    onSuccess: refreshDocs,
+    mutationFn: async (v: { id: string; files: File[] }) => {
+      for (const batch of batches(v.files)) await uploadDocuments(v.id, batch);
+    },
+    // Settled: earlier batches stay uploaded when a later one fails.
+    onSettled: refreshDocs,
   });
   const removeDoc = useMutation({
     mutationFn: (v: { cid: string; did: string }) => deleteDocument(v.cid, v.did),
@@ -266,12 +270,13 @@ export function CollectionsManager({
               <input
                 ref={fileInput}
                 type="file"
-                accept=".md,.txt,.pdf"
+                accept={ACCEPT}
                 multiple
                 hidden
                 onChange={(e) => {
-                  const files = Array.from(e.target.files ?? []);
-                  if (files.length) upload.mutate({ id: selectedId, files });
+                  const { accepted, problems } = checkFiles(Array.from(e.target.files ?? []));
+                  setNotice(problems.length ? problems.join(" ") : null);
+                  if (accepted.length) upload.mutate({ id: selectedId, files: accepted });
                   e.target.value = "";
                 }}
               />

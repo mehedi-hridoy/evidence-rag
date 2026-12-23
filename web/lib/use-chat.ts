@@ -38,7 +38,7 @@ export interface UseConversationOptions {
   /** Conversation to load on mount; null starts a new one on first send. */
   initialConversationId: string | null;
   /** Called once when a new conversation is created by the first send. */
-  onCreated?: (id: string) => void;
+  onCreated?: (id: string, collectionId: string) => void;
 }
 
 /**
@@ -173,7 +173,7 @@ export function useConversation({
 
   /** Resolves true when the message was accepted (so the caller can clear its input). */
   const send = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, inCollection: string = collectionId): Promise<boolean> => {
       const content = text.trim();
       if (!content || busy || inFlight.current) return false;
       inFlight.current = true;
@@ -185,9 +185,9 @@ export function useConversation({
       }
       try {
         if (!convId.current) {
-          const c = await createConversation(collectionId);
+          const c = await createConversation(inCollection);
           convId.current = c.id;
-          onCreatedRef.current?.(c.id);
+          onCreatedRef.current?.(c.id, inCollection);
           void qc.invalidateQueries({ queryKey: ["conversations"] });
         }
         const sent = await sendMessage(convId.current, content, pendingKey.current.key);

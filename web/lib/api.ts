@@ -11,6 +11,8 @@ type Schema = components["schemas"];
 const V1 = `${API_BASE}/api/v1`;
 
 export class ApiError extends Error {
+  /** Seconds the server asked us to wait (`Retry-After` on a 429). */
+  retryAfter?: number;
   constructor(
     readonly status: number,
     readonly code: string,
@@ -49,7 +51,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(0, "network_error", "Cannot reach the API server", true);
   }
   if (res.status === 401) notifyUnauthorized();
-  if (!res.ok) throw await toError(res);
+  if (!res.ok) {
+    const error = await toError(res);
+    error.retryAfter = Number(res.headers.get("Retry-After")) || undefined;
+    throw error;
+  }
   if (res.status === 204) return undefined as T;
   return (await res.json()) as T;
 }
@@ -75,6 +81,18 @@ export interface UploadedDocument {
 
 // Capped at 100 collections: no pagination UI yet.
 export const listCollections = () => request<CollectionList>("/collections?limit=100");
+/** Every collection, newest first. For callers that must not miss one. */
+export async function listAllCollections(): Promise<Collection[]> {
+  const items: Collection[] = [];
+  let cursor: string | null = null;
+  do {
+    const after: string = cursor ? `&cursor=${encodeURIComponent(cursor)}` : "";
+    const page: CollectionList = await request<CollectionList>(`/collections?limit=100${after}`);
+    items.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return items;
+}
 export const listDocuments = (collectionId: string) =>
   request<{ items: DocumentSummary[] }>(`/collections/${collectionId}/documents`);
 export const createCollection = (name: string) =>
