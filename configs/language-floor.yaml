@@ -1,0 +1,7 @@
+# Cross-language retrieval (ADR-0048, #210): the baseline plus the language floor. Off by default.
+name: language-floor
+retrieval_k: 20
+budget_tokens: 2000
+language_floor:
+  enabled: true
+  every: 4

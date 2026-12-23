@@ -46,8 +46,19 @@ _RETRIEVER_KEYS = frozenset(k for d in _RETRIEVER_DEFAULTS.values() for k in d)
 # evidencerag.model_pins; a unit test (test_model_cache) asserts they stay equal.
 RERANKER_MODEL = "cross-encoder/ms-marco-MiniLM-L6-v2"
 _RERANK_DEFAULTS: dict[str, Any] = {"enabled": False, "top_n": 20}
+# ADR-0048: optional, vector only, and not in DEFAULTS so existing hashes keep their meaning.
+_LANGUAGE_FLOOR_DEFAULTS: dict[str, Any] = {"enabled": False, "every": 4}
 _KEYS = frozenset(
-    {*DEFAULTS, "model", "retriever", "rewrite", "rerank", "verify", *_RETRIEVER_KEYS}
+    {
+        *DEFAULTS,
+        "model",
+        "retriever",
+        "rewrite",
+        "rerank",
+        "verify",
+        "language_floor",
+        *_RETRIEVER_KEYS,
+    }
 )
 # ADR-0040 §2: the optional ``verify`` block. Per kind: the keys it takes (``model`` is the LLM's
 # id; nli/mnli models are pinned) and whether thresholds apply (llm decides by prompt, not score).
@@ -75,6 +86,8 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
     for key in sorted(set(body) & _RETRIEVER_KEYS):
         if key not in applicable:
             raise ValueError(f"{key} does not apply to retriever '{retriever}'")
+    if "language_floor" in body and retriever != "vector":
+        raise ValueError(f"language_floor does not apply to retriever '{retriever}'")
     merged = {**DEFAULTS, **applicable, "retriever": retriever, **body}
     for key in (*_INT_KEYS, *(k for k in ("vector_k", "bm25_k", "rrf_k") if k in merged)):
         value = merged[key]
@@ -100,6 +113,10 @@ def normalize_pipeline_config(body: dict[str, Any]) -> dict[str, Any]:
             raise ValueError("bm25_stopwords must be 'none' or 'english'")
     if "rerank" in merged:
         merged["rerank"] = _normalize_rerank(merged["rerank"])
+    if "language_floor" in merged:
+        merged["language_floor"] = _normalize_language_floor(merged["language_floor"])
+        if merged["language_floor"]["enabled"] and merged.get("rerank", {}).get("enabled"):
+            raise ValueError("language_floor cannot be combined with an enabled rerank")
     if "verify" in merged:
         merged["verify"] = _normalize_verify(merged["verify"])
     if "model" in merged and (not isinstance(merged["model"], str) or not merged["model"].strip()):
@@ -132,6 +149,21 @@ def _normalize_rerank(value: Any) -> dict[str, Any]:
     top_n = out["top_n"]
     if isinstance(top_n, bool) or not isinstance(top_n, int) or top_n < 1:
         raise ValueError("rerank.top_n must be an integer >= 1")
+    return out
+
+
+def _normalize_language_floor(value: Any) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise ValueError("language_floor must be an object")
+    unknown = sorted(set(value) - set(_LANGUAGE_FLOOR_DEFAULTS))
+    if unknown:
+        raise ValueError(f"unknown language_floor keys: {', '.join(map(str, unknown))}")
+    out = {**_LANGUAGE_FLOOR_DEFAULTS, **value}
+    if not isinstance(out["enabled"], bool):
+        raise ValueError("language_floor.enabled must be a boolean")
+    every = out["every"]
+    if isinstance(every, bool) or not isinstance(every, int) or every < 2:
+        raise ValueError("language_floor.every must be an integer >= 2")
     return out
 
 
@@ -206,6 +238,14 @@ class RerankConfig:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LanguageFloorConfig:
+    """The normalized ``language_floor`` block (ADR-0048)."""
+
+    enabled: bool
+    every: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MultilingualVerifyConfig:
     """The ``verify.multilingual`` sub-block: used when any Bangla is in the answer or context."""
 
@@ -272,6 +312,7 @@ class RetrievalConfig:
     bm25_k: int | None = None
     rrf_k: int | None = None
     rerank: RerankConfig | None = None  # None: not configured (same as disabled)
+    language_floor: LanguageFloorConfig | None = None  # None: not configured (same as disabled)
 
     @classmethod
     def from_normalized(cls, body: dict[str, Any]) -> "RetrievalConfig":
@@ -287,6 +328,9 @@ class RetrievalConfig:
             bm25_k=body.get("bm25_k"),
             rrf_k=body.get("rrf_k"),
             rerank=RerankConfig(**body["rerank"]) if "rerank" in body else None,
+            language_floor=(
+                LanguageFloorConfig(**body["language_floor"]) if "language_floor" in body else None
+            ),
         )
 
     def to_body(self) -> dict[str, Any]:
@@ -304,6 +348,11 @@ class RetrievalConfig:
             out["rerank"] = {
                 "enabled": self.rerank.enabled,
                 "top_n": self.rerank.top_n,
+            }
+        if self.language_floor is not None:
+            out["language_floor"] = {
+                "enabled": self.language_floor.enabled,
+                "every": self.language_floor.every,
             }
         return out
 

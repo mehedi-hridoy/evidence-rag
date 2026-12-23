@@ -450,6 +450,7 @@ async def _answer(
         vector=retrieved.vector,
         bm25=retrieved.bm25,
         fused=retrieved.fused,
+        language_floor=retrieved.language_floor,
         rerank=rerank_stage,
         context=ContextStage(
             chunks=tuple(c.id for c in selected),

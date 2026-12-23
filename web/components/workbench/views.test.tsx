@@ -144,6 +144,18 @@ describe("TraceDetail", () => {
     expect(within(unknown).queryByRole("table")).toBeNull();
     expect(unknown.textContent).toContain("unknown stage");
   });
+  it("renders the language floor stage after vector as a hit table", () => {
+    const stages = {
+      context: {},
+      language_floor: { ...(chat.stages.vector as object), languages: ["en", "bn"] },
+      vector: chat.stages.vector,
+    };
+    expect(orderStages(stages)).toEqual(["vector", "language_floor", "context"]);
+    render(<TraceDetail trace={{ ...chat, stages }} onPromote={() => {}} />);
+    const panel = screen.getByTestId("stage-language_floor");
+    expect(within(panel).getByRole("table")).toBeTruthy();
+    expect(within(panel).getByText("path-params.md")).toBeTruthy();
+  });
   it("tells created from already-promoted", () => {
     render(<TraceDetail trace={chat} onPromote={() => {}} promoted />);
     expect(screen.getByRole("status").textContent).toBe("Golden draft created.");

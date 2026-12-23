@@ -17,6 +17,14 @@ class Hit:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LabelledHit:
+    """A hit with its document's language label (ADR-0048)."""
+
+    hit: Hit
+    language: str | None  # documents.language: "en" | "bn" | "other" | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class ContextChunk:
     """A chunk selected for the prompt, with its text and its ``cN`` label (ADR-0032 §5)."""
 

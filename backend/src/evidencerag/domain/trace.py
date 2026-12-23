@@ -1,7 +1,7 @@
 """Trace: what the engine did for one question (PRD §6, ADR-0028).
 
 Stages: ``rewrite`` (ADR-015), ``vector``, ``bm25`` and ``fused`` (ADR-0035), ``reranked``
-(RET-4), ``context``, and for chat ``generate`` and ``verify``.
+(RET-4), ``language_floor`` (ADR-0048), ``context``, and for chat ``generate`` and ``verify``.
 An absent stage means it did not run.
 Unknown optional keys inside a known stage are ignored on read (ADR-0028 §2).
 """
@@ -89,6 +89,22 @@ class RerankStage:
     ms: float
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "ms", float(self.ms))
+        if not math.isfinite(self.ms) or self.ms < 0:
+            raise ValueError("ms must be finite and >= 0")
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LanguageFloorStage:
+    """The final ranking under the language floor (ADR-0048). ``ms`` is the merge only."""
+
+    hits: tuple[Hit, ...]
+    languages: tuple[str | None, ...]  # languages[i] is the document label of hits[i]
+    ms: float
+
+    def __post_init__(self) -> None:
+        if len(self.languages) != len(self.hits):
+            raise ValueError("languages must have the same length as hits")
         object.__setattr__(self, "ms", float(self.ms))
         if not math.isfinite(self.ms) or self.ms < 0:
             raise ValueError("ms must be finite and >= 0")
@@ -187,6 +203,7 @@ class Trace:
     bm25: Bm25Stage | None = None
     fused: RankingStage | None = None
     rerank: RerankStage | None = None
+    language_floor: LanguageFloorStage | None = None
     context: ContextStage | None = None
     generate: GenerateStage | None = None
     verify: VerifyStage | None = None
@@ -203,8 +220,8 @@ class Trace:
             raise UnknownTraceVersionError(f"unknown trace schema_version {self.schema_version}")
 
     def ranked_hits(self) -> tuple[Hit, ...] | None:
-        """The final ranking (ADR-0035): ``fused`` if present, else the single retriever's hits."""
-        for stage in (self.rerank, self.fused, self.vector, self.bm25):
+        """The final ranking (ADR-0035): the last ranking stage that ran."""
+        for stage in (self.rerank, self.fused, self.language_floor, self.vector, self.bm25):
             if stage is not None:
                 return stage.hits
         return None
@@ -233,6 +250,11 @@ class Trace:
                 **_ranking_json(self.rerank),
                 "model": self.rerank.model,
                 "inputs": _hits_json(self.rerank.inputs),
+            }
+        if self.language_floor is not None:
+            stages["language_floor"] = {
+                **_ranking_json(self.language_floor),
+                "languages": list(self.language_floor.languages),
             }
         if self.context is not None:
             stages["context"] = {
@@ -358,6 +380,14 @@ class Trace:
                 hits=_hits_from_json(r["hits"]),
                 ms=float(r["ms"]),
             )
+        language_floor = None
+        if "language_floor" in stages:
+            f = stages["language_floor"]
+            language_floor = LanguageFloorStage(
+                hits=_hits_from_json(f["hits"]),
+                languages=tuple(f["languages"]),
+                ms=float(f["ms"]),
+            )
         context = None
         if "context" in stages:
             c = stages["context"]
@@ -441,6 +471,7 @@ class Trace:
             bm25=bm25,
             fused=fused,
             rerank=rerank,
+            language_floor=language_floor,
             context=context,
             generate=generate,
             verify=verify,
@@ -458,7 +489,9 @@ def _hits_from_json(items: list[dict[str, Any]]) -> tuple[Hit, ...]:
     )
 
 
-def _ranking_json(stage: RankingStage | Bm25Stage | RerankStage) -> dict[str, Any]:
+def _ranking_json(
+    stage: RankingStage | Bm25Stage | RerankStage | LanguageFloorStage,
+) -> dict[str, Any]:
     return {"hits": _hits_json(stage.hits), "ms": stage.ms}
 
 
