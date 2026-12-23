@@ -84,3 +84,48 @@ describe("Composer focus and hints", () => {
     expect(screen.getByText("pick").matches(":disabled")).toBe(true);
   });
 });
+
+describe("Composer autofocus", () => {
+  const props = {
+    value: "",
+    onChange: vi.fn(),
+    onSubmit: vi.fn(),
+    onStop: vi.fn(),
+    busy: false,
+    stopping: false,
+    autoFocus: true,
+  };
+  const becomeReady = (around: React.ReactNode) => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const tree = (ready: boolean) => (
+      <>
+        {around}
+        <Composer {...props} ready={ready} />
+      </>
+    );
+    const view = render(tree(false));
+    (document.querySelector("input[data-first]") as HTMLInputElement | null)?.focus();
+    view.rerender(tree(true));
+    return screen.getByRole("textbox", { name: "Ask a question" });
+  };
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("focuses the question once ready", () => {
+    const box = becomeReady(null);
+    expect(document.activeElement).toBe(box);
+  });
+
+  it("leaves the focus in an open dialog", () => {
+    becomeReady(
+      <div role="dialog" aria-modal="true">
+        <input data-first aria-label="Search chats" />
+      </div>,
+    );
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Search chats");
+  });
+
+  it("leaves the focus in a field being edited", () => {
+    becomeReady(<input data-first aria-label="Chat title" />);
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Chat title");
+  });
+});

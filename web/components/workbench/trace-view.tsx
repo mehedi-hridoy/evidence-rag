@@ -75,6 +75,8 @@ export function TraceDetail({
 }) {
   const canPromote = trace.origin === "chat";
   const done = promoted || trace.draft_id != null;
+  const generate = trace.stages.generate as { finish_reason?: unknown } | undefined;
+  const fixedReply = generate?.finish_reason === "small_talk";
   return (
     <div className="space-y-4">
       <section className="space-y-1 text-sm">
@@ -113,6 +115,12 @@ export function TraceDetail({
           {!canPromote && <span className="text-xs text-neutral-500">Only chat traces can be promoted.</span>}
         </div>
       </section>
+      {fixedReply && (
+        <p className="text-sm text-muted">
+          Fixed reply to a greeting or similar message. No documents were searched and no model was
+          called.
+        </p>
+      )}
       {orderStages(trace.stages).map((name) => (
         <StagePanel key={name} name={name} stage={trace.stages[name]} chunks={trace.chunks} />
       ))}

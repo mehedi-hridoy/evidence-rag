@@ -227,3 +227,18 @@ describe("copy button", () => {
     expect(await screen.findByRole("button", { name: "Copied" })).toBeTruthy();
   });
 });
+
+describe("small talk answer (ADR-0050)", () => {
+  it("is a plain answer: no warning, no Not found label, no Regenerate", () => {
+    const reply = msg("s", 2, "Hello! I answer questions from your documents.", {
+      finishReason: "small_talk",
+      traceId: "t1",
+    });
+    render(<Thread messages={[reply]} active={null} onOpenSource={vi.fn()} onRegenerate={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Regenerate" })).toBeNull();
+    expect(screen.queryByTestId("unsupported")).toBeNull();
+    expect(screen.queryByText("Not found in your documents")).toBeNull();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Trace" })).toBeTruthy();
+  });
+});

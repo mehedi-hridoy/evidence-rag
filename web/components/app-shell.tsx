@@ -7,6 +7,7 @@ import { newChatPath } from "@/lib/routes";
 import { SIDEBAR_KEY, useStored } from "@/lib/use-stored";
 import { cn } from "@/lib/utils";
 import { AppSidebar } from "@/components/app-sidebar";
+import { SearchDialog } from "@/components/search-dialog";
 
 const iconButton =
   "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500";
@@ -28,8 +29,22 @@ export function AppShell({
   const [stored, setStored] = useStored(SIDEBAR_KEY);
   const collapsed = stored === "1";
   const [drawer, setDrawer] = useState(false);
+  const [search, setSearch] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
   const aside = useRef<HTMLElement>(null);
+
+  // Here, not in the sidebar: a collapsed sidebar is `display: none`.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "k") return;
+      e.preventDefault();
+      // Never a second modal on top of an open one.
+      if (document.querySelector('[aria-modal="true"]')) return;
+      setSearch(true);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   useEffect(() => {
     if (!drawer) return;
@@ -76,12 +91,22 @@ export function AppShell({
         <AppSidebar
           selectedId={selectedId}
           onNavigate={() => setDrawer(false)}
+          onSearch={() => setSearch(true)}
           onCollapse={() => {
             if (drawer) setDrawer(false);
             else setStored("1");
           }}
         />
       </aside>
+      {search && (
+        <SearchDialog
+          onClose={() => setSearch(false)}
+          onNavigate={() => {
+            setSearch(false);
+            setDrawer(false);
+          }}
+        />
+      )}
       <div className="flex min-w-0 flex-1 flex-col" inert={drawer}>
         <header className="flex h-12 shrink-0 items-center gap-1 px-2">
           <button

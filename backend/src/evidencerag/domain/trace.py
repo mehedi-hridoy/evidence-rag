@@ -127,7 +127,10 @@ class RewriteStage:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class GenerateStage:
-    """The LLM step (ADR-0032 §7). ``finish_reason``: stop|length|no_context|cancelled|error."""
+    """The LLM step (ADR-0032 §7).
+
+    ``finish_reason``: stop|length|no_context|small_talk|cancelled|error.
+    """
 
     model: str
     finish_reason: str

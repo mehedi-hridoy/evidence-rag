@@ -369,8 +369,10 @@ async def get_trace_links(conn: Conn, trace_id: UUID) -> TraceLinks:
     )
     run_row = await cur.fetchone()
     cur = await conn.execute(
-        "SELECT conversation_id, message_id, id, status, text FROM generations"
-        " WHERE trace_id = %s ORDER BY (status = 'completed') DESC, started_at DESC, id DESC"
+        "SELECT g.conversation_id, g.message_id, g.id FROM generations g"
+        " JOIN conversations c ON c.id = g.conversation_id AND c.deleted_at IS NULL"
+        " WHERE g.trace_id = %s"
+        " ORDER BY (g.status = 'completed') DESC, g.started_at DESC, g.id DESC"
         " LIMIT 1",
         (trace_id,),
     )

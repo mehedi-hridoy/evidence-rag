@@ -25,7 +25,8 @@ test("create collection, upload, index, ask, cite, reload", async ({ page, conso
   await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/);
   // New chat after an answer is an empty thread, not the one just used.
   const chatUrl = page.url();
-  await page.getByRole("link", { name: "New chat" }).click();
+  // The action is above the list, where a chat without a title is also called "New chat".
+  await page.getByRole("link", { name: "New chat" }).first().click();
   await expect(page.getByRole("heading", { name: "What would you like to know?" })).toBeVisible();
   await expect(page.getByTestId("message-user")).toHaveCount(0);
 

@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Sequence
 from typing import Annotated
 from uuid import UUID
@@ -17,6 +18,7 @@ from evidencerag.interfaces.api.schemas import (
     GenerationOut,
     MessageListOut,
     MessageOut,
+    RenameConversationRequest,
     SendMessageOut,
     SendMessageRequest,
     has_control_chars,
@@ -26,6 +28,7 @@ from evidencerag.services import conversations as service
 router = APIRouter()
 
 MAX_IDEMPOTENCY_KEY_CHARS = 200
+MAX_SEARCH_CHARS = 200
 
 
 def _check_key(key: str | None) -> None:
@@ -33,6 +36,11 @@ def _check_key(key: str | None) -> None:
         not 1 <= len(key) <= MAX_IDEMPOTENCY_KEY_CHARS or has_control_chars(key)
     ):
         raise ValidationFailed("Invalid request: header.Idempotency-Key (invalid_key)")
+
+
+def _blank(text: str) -> bool:
+    """Nothing visible: only spaces and invisible format characters (ZWJ, ZWNJ, ZWSP, BOM)."""
+    return all(ch.isspace() or unicodedata.category(ch) == "Cf" for ch in text)
 
 
 def conversation_out(c: Conversation) -> ConversationOut:
@@ -110,13 +118,16 @@ async def list_conversations(
     cursor: str | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     collection_id: UUID | None = None,
+    q: Annotated[str | None, Query(max_length=MAX_SEARCH_CHARS)] = None,
 ) -> ConversationListOut:
+    if q is not None and (_blank(q) or has_control_chars(q)):
+        raise ValidationFailed("Invalid request: query.q (invalid_query)")
     try:
         after = decode_keyset(cursor) if cursor is not None else None
     except InvalidCursor as exc:
         raise ValidationFailed("Invalid request: query.cursor (invalid_cursor)") from exc
     page = await service.list_conversations(
-        request.app.state.pool, after=after, limit=limit, collection_id=collection_id
+        request.app.state.pool, after=after, limit=limit, collection_id=collection_id, q=q
     )
     return ConversationListOut(
         items=[conversation_out(c) for c in page.items],
@@ -127,6 +138,21 @@ async def list_conversations(
 @router.get("/conversations/{conversation_id}")
 async def get_conversation(conversation_id: UUID, request: Request) -> ConversationOut:
     return conversation_out(await service.get_conversation(request.app.state.pool, conversation_id))
+
+
+@router.patch("/conversations/{conversation_id}")
+async def rename_conversation(
+    conversation_id: UUID, body: RenameConversationRequest, request: Request
+) -> ConversationOut:
+    return conversation_out(
+        await service.rename_conversation(request.app.state.pool, conversation_id, body.title)
+    )
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+async def delete_conversation(conversation_id: UUID, request: Request) -> None:
+    state = request.app.state
+    await service.delete_conversation(state.pool, state.registry, conversation_id)
 
 
 @router.get("/conversations/{conversation_id}/messages")

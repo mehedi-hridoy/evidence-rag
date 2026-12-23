@@ -62,9 +62,24 @@ async def insert_streaming(
 
 
 async def get(conn: Conn, generation_id: UUID) -> Generation | None:
-    cur = await conn.execute("SELECT " + COLS + " FROM generations WHERE id = %s", (generation_id,))
+    """None also when its chat is deleted (ADR-0049)."""
+    cur = await conn.execute(
+        "SELECT " + COLS + " FROM generations WHERE id = %s AND EXISTS (SELECT 1 FROM"
+        " conversations c WHERE c.id = generations.conversation_id AND c.deleted_at IS NULL)",
+        (generation_id,),
+    )
     row = await cur.fetchone()
     return None if row is None else to_generation(row)
+
+
+async def streaming_id(conn: Conn, conversation_id: UUID) -> UUID | None:
+    """The conversation's running generation, if any (at most one, ADR-0030)."""
+    cur = await conn.execute(
+        "SELECT id FROM generations WHERE conversation_id = %s AND status = 'streaming'",
+        (conversation_id,),
+    )
+    row = await cur.fetchone()
+    return None if row is None else UUID(str(row[0]))
 
 
 async def by_idempotency_key(conn: Conn, message_id: UUID, key: str) -> GenerationId | None:

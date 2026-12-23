@@ -192,6 +192,15 @@ export const listConversations = (cursor?: string | null, limit = 30) => {
   if (cursor) q.set("cursor", cursor);
   return request<ConversationPage>(`/conversations?${q}`);
 };
+export const searchConversations = (q: string, cursor?: string | null, limit = 30) => {
+  const p = new URLSearchParams({ q, limit: String(limit) });
+  if (cursor) p.set("cursor", cursor);
+  return request<ConversationPage>(`/conversations?${p}`);
+};
+export const renameConversation = (id: string, title: string) =>
+  request<Conversation>(`/conversations/${id}`, json("PATCH", { title }));
+export const deleteConversation = (id: string) =>
+  request<void>(`/conversations/${id}`, { method: "DELETE" });
 export const listMessages = (conversationId: string, beforeSeq?: number | null, limit = 50) => {
   const q = new URLSearchParams({ limit: String(limit) });
   if (beforeSeq != null) q.set("before_seq", String(beforeSeq));
