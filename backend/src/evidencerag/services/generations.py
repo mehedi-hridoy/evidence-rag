@@ -158,11 +158,11 @@ class GenerationRegistry:
         live = self._live.get(generation_id)
         return None if live is None else live.events(after_seq)
 
-    async def cancel(self, generation_id: UUID) -> GenerationStatus | None:
-        """Stop a live generation. None: not live. Otherwise the status once it settled.
+    def request_cancel(self, generation_id: UUID) -> LiveGeneration | None:
+        """Ask a live generation to stop, without waiting. None: not live.
 
-        The check and ``task.cancel()`` have no ``await`` between them (atomic on the loop).
-        A generation already finishing is left alone; a second Stop does not cancel again.
+        No ``await`` between the check and ``task.cancel()`` (atomic on the loop). A generation
+        already finishing is left alone; a second request does not cancel again.
         """
         live = self._live.get(generation_id)
         if live is None or live.task is None:
@@ -173,6 +173,13 @@ class GenerationRegistry:
                 live.task.cancel()
             # else: run_generation sees cancel_requested right after GenerationStarted and
             # takes the cancel path itself; cancelling an unstarted task would skip it entirely.
+        return live
+
+    async def cancel(self, generation_id: UUID) -> GenerationStatus | None:
+        """Stop a live generation. None: not live. Otherwise the status once it settled."""
+        live = self.request_cancel(generation_id)
+        if live is None or live.task is None:
+            return None
         await asyncio.wait({live.task}, timeout=self._cancel_wait_s)
         return live.final_status or GenerationStatus.STREAMING
 

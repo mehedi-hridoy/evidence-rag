@@ -8,6 +8,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 
 from evidencerag.adapters.storage import generations as gen_repo
+from evidencerag.core.small_talk import SMALL_TALK
 from evidencerag.domain.conversation import Citation, Generation, Message, Turn
 from evidencerag.domain.ids import ConversationId, MessageId
 
@@ -64,12 +65,13 @@ class AssistantTurn:
 
 
 async def assistant_turn(conn: Conn, message_id: UUID) -> AssistantTurn | None:
-    """None when the message does not exist or is not an assistant message."""
+    """None when the message does not exist, is not an assistant message or its chat is deleted."""
     cur = await conn.execute(
         "SELECT a.id, a.conversation_id, a.seq, u.content,"
         " a.seq = (SELECT MAX(seq) FROM messages WHERE conversation_id = a.conversation_id)"
         " FROM messages a LEFT JOIN messages u"
         " ON u.conversation_id = a.conversation_id AND u.seq = a.seq - 1 AND u.role = 'user'"
+        " JOIN conversations c ON c.id = a.conversation_id AND c.deleted_at IS NULL"
         " WHERE a.id = %s AND a.role = 'assistant'",
         (message_id,),
     )
@@ -105,7 +107,12 @@ async def activate_generation(conn: Conn, generation_id: UUID) -> None:
 
 
 async def conversation_of(conn: Conn, message_id: UUID) -> UUID | None:
-    cur = await conn.execute("SELECT conversation_id FROM messages WHERE id = %s", (message_id,))
+    """None when there is no such message or its chat is deleted."""
+    cur = await conn.execute(
+        "SELECT m.conversation_id FROM messages m JOIN conversations c"
+        " ON c.id = m.conversation_id AND c.deleted_at IS NULL WHERE m.id = %s",
+        (message_id,),
+    )
     row = await cur.fetchone()
     return None if row is None else UUID(str(row[0]))
 
@@ -210,12 +217,18 @@ async def page_before(
 
 async def history(conn: Conn, conversation_id: UUID, *, before_seq: int, limit: int) -> list[Turn]:
     """The newest ``limit`` turns before ``before_seq``: user turns plus the text of completed
-    assistant turns. Returned oldest first."""
+    assistant turns. Small-talk turns are left out whole (ADR-0050 §8). Returned oldest first."""
     cur = await conn.execute(
         "SELECT m.role, COALESCE(m.content, g.text), m.id FROM messages m"
         " LEFT JOIN generations g ON g.id = m.active_generation_id AND g.status = 'completed'"
         " WHERE m.conversation_id = %s AND m.seq < %s"
-        " AND (m.role = 'user' OR g.id IS NOT NULL) ORDER BY m.seq DESC LIMIT %s",
-        (conversation_id, before_seq, limit),
+        " AND (m.role = 'user' OR g.id IS NOT NULL)"
+        " AND NOT EXISTS (SELECT 1 FROM messages a"
+        " JOIN generations s ON s.id = a.active_generation_id"
+        " WHERE a.conversation_id = m.conversation_id AND a.role = 'assistant'"
+        " AND a.seq = CASE m.role WHEN 'user' THEN m.seq + 1 ELSE m.seq END"
+        " AND s.finish_reason = %s)"
+        " ORDER BY m.seq DESC LIMIT %s",
+        (conversation_id, before_seq, SMALL_TALK, limit),
     )
     return [Turn(role=r[0], text=r[1], id=r[2]) for r in reversed(await cur.fetchall())]

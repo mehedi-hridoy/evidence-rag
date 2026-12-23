@@ -35,3 +35,5 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0045: Multilingual NLI Model for the `mnli` Verifier](0045-multilingual-nli-model-mdeberta-xnli.md)
 - [ADR-0046: Chat Traces Carry the `verify` Stage](0046-chat-traces-carry-the-verify-stage.md)
 - [ADR-0047: Script-Aware Token Estimate and the Context-Window Check](0047-script-aware-token-estimate-and-context-window.md)
+- [ADR-0049: Chats Are Soft-Deleted; Search Is a Plain Substring Scan](0049-chat-deletion-rename-and-search.md)
+- [ADR-0050: Fixed Replies to Small Talk in Chat](0050-fixed-replies-to-small-talk.md)

@@ -2,12 +2,12 @@
 
 import Link from "next/link";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { FileText, FlaskConical, PanelLeftClose, SquarePen } from "lucide-react";
+import { FileText, FlaskConical, PanelLeftClose, Search, SquarePen } from "lucide-react";
 import { listConversations } from "@/lib/api";
 import { groupByDate } from "@/lib/group-conversations";
-import { detectLang } from "@/lib/lang";
-import { chatHref, newChatPath } from "@/lib/routes";
+import { newChatPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import { ChatRow } from "@/components/chat-row";
 
 const row =
   "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500";
@@ -17,11 +17,13 @@ export function AppSidebar({
   selectedId,
   onNavigate,
   onCollapse,
+  onSearch,
 }: {
   selectedId: string | null;
   /** Called when any link is followed (closes the phone drawer). */
   onNavigate: () => void;
   onCollapse: () => void;
+  onSearch: () => void;
 }) {
   const q = useInfiniteQuery({
     queryKey: ["conversations"],
@@ -48,6 +50,9 @@ export function AppSidebar({
       <Link href={newChatPath} className={row} onClick={onNavigate}>
         <SquarePen className="h-4 w-4" /> New chat
       </Link>
+      <button type="button" className={row} onClick={onSearch} aria-keyshortcuts="Control+K Meta+K">
+        <Search className="h-4 w-4" /> Search chats
+      </button>
 
       <nav aria-label="Conversations" className="mt-3 min-h-0 flex-1 overflow-y-auto">
         {q.isPending && (
@@ -72,23 +77,14 @@ export function AppSidebar({
           <section key={g.label} className="mb-4">
             <h2 className="px-2.5 pb-1 text-xs font-medium text-muted">{g.label}</h2>
             <ul>
-              {g.items.map((c) => {
-                const title = c.title ?? "Untitled";
-                return (
-                  <li key={c.id}>
-                    <Link
-                      href={chatHref(c.id)}
-                      lang={detectLang(title)}
-                      title={title}
-                      aria-current={c.id === selectedId ? "page" : undefined}
-                      className={cn(row, "block truncate", c.id === selectedId && "bg-hover")}
-                      onClick={onNavigate}
-                    >
-                      {title}
-                    </Link>
-                  </li>
-                );
-              })}
+              {g.items.map((c) => (
+                <ChatRow
+                  key={c.id}
+                  chat={c}
+                  selected={c.id === selectedId}
+                  onNavigate={onNavigate}
+                />
+              ))}
             </ul>
           </section>
         ))}

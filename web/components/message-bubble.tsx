@@ -226,7 +226,7 @@ export const MessageBubble = memo(function MessageBubble({
           )}
         >
           {view.text && <CopyButton text={view.text} />}
-          {onRegenerate && (
+          {onRegenerate && view.finishReason !== "small_talk" && (
             <button
               type="button"
               className={action}

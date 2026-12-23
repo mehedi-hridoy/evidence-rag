@@ -33,6 +33,7 @@ from evidencerag.core.events import (
     VerificationCompleted,
 )
 from evidencerag.core.llm import LLMError
+from evidencerag.core.small_talk import SMALL_TALK, match_small_talk
 from evidencerag.core.verification import apply_verdicts, verdict_json
 from evidencerag.domain.answer import LLM_SEED, attempt_seed
 from evidencerag.domain.conversation import (
@@ -136,9 +137,14 @@ async def list_conversations(
     after: tuple[datetime, UUID] | None,
     limit: int,
     collection_id: UUID | None = None,
+    q: str | None = None,
 ) -> ConversationPage:
+    """``q``: keep the chats matching all its whitespace-separated terms (ADR-0049 §6)."""
+    patterns = None if q is None else repo.like_patterns(q.split())
     async with pool.connection() as conn:
-        rows = await repo.list_page(conn, after=after, limit=limit + 1, collection_id=collection_id)
+        rows = await repo.list_page(
+            conn, after=after, limit=limit + 1, collection_id=collection_id, patterns=patterns
+        )
     if len(rows) > limit:
         items = rows[:limit]
         last = items[-1]
@@ -152,6 +158,28 @@ async def get_conversation(pool: Pool, conversation_id: UUID) -> Conversation:
     if conversation is None:
         raise ConversationNotFound(f"Conversation {conversation_id} not found")
     return conversation
+
+
+async def rename_conversation(pool: Pool, conversation_id: UUID, title: str) -> Conversation:
+    _check_text("title", title)
+    async with pool.connection() as conn, conn.transaction():
+        conversation = await repo.rename(conn, conversation_id, title)
+    if conversation is None:
+        raise ConversationNotFound(f"Conversation {conversation_id} not found")
+    return conversation
+
+
+async def delete_conversation(
+    pool: Pool, registry: GenerationRegistry, conversation_id: UUID
+) -> None:
+    """Soft delete (ADR-0049). A running answer is told to stop; its task then ends through the
+    normal path and still stores its trace. Returns without waiting for it."""
+    async with pool.connection() as conn, conn.transaction():
+        if not await repo.soft_delete(conn, conversation_id):
+            raise ConversationNotFound(f"Conversation {conversation_id} not found")
+        running = await gen_repo.streaming_id(conn, conversation_id)
+    if running is not None:
+        registry.request_cancel(running)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -270,7 +298,9 @@ async def _send_message(
                 conn, message_id=assistant_id, conversation_id=conversation_id, build_id=build.id
             )
             await messages_repo.set_active_generation(conn, assistant_id, generation_id)
-            await repo.touch(conn, conversation_id, title=" ".join(content.split())[:TITLE_CHARS])
+            # Small talk does not title a chat (ADR-0050 §9); the first real question does.
+            title = None if match_small_talk(content) else " ".join(content.split())[:TITLE_CHARS]
+            await repo.touch(conn, conversation_id, title=title)
     except psycopg.errors.UniqueViolation as exc:
         if exc.diag.constraint_name == ONE_STREAMING:
             raise GenerationInProgress(
@@ -508,44 +538,50 @@ async def run_generation(
     try:
         if live.cancel_requested:  # Stop/shutdown arrived before the first step
             raise asyncio.CancelledError
-        async with pool.connection() as conn:
-            history = await messages_repo.history(
-                conn, conversation_id, before_seq=user_seq, limit=config.history_max_turns
-            )
-        async with deadline:
-            events = answer_question(
-                deps,
-                origin="chat",
-                config=config,
-                build=build,
-                question=question,
-                history=history,
-                seed=seed,
-            )
-            try:
-                async for ev in events:
-                    if isinstance(ev, Prepared):
-                        progress.prepared = ev
-                        progress.llm_started = time.perf_counter()
-                        deadline.reschedule(
-                            asyncio.get_running_loop().time() + settings.llm_total_timeout_s
-                        )
-                        live.emit(
-                            RetrievalCompleted(ms=ev.retrieval_ms, chunks=chunk_payloads(ev.chunks))
-                        )
-                    elif isinstance(ev, TextDelta):
-                        assert progress.parts is not None
-                        if progress.first_token_ms is None and progress.llm_started is not None:
-                            progress.first_token_ms = (
-                                time.perf_counter() - progress.llm_started
-                            ) * 1000.0
-                        progress.parts.append(ev.text)
-                        live.emit(MessageDelta(text=ev.text))
-                    else:
-                        progress.answered = ev
-                        live.phase = "finishing"  # synchronous: Stop is now a no-op
-            finally:
-                await events.aclose()
+        talk = match_small_talk(question)
+        if talk is not None:  # ADR-0050: no history, rewrite, retrieval or model call
+            _reply_fixed(live, progress, talk.reply)
+        else:
+            async with pool.connection() as conn:
+                history = await messages_repo.history(
+                    conn, conversation_id, before_seq=user_seq, limit=config.history_max_turns
+                )
+            async with deadline:
+                events = answer_question(
+                    deps,
+                    origin="chat",
+                    config=config,
+                    build=build,
+                    question=question,
+                    history=history,
+                    seed=seed,
+                )
+                try:
+                    async for ev in events:
+                        if isinstance(ev, Prepared):
+                            progress.prepared = ev
+                            progress.llm_started = time.perf_counter()
+                            deadline.reschedule(
+                                asyncio.get_running_loop().time() + settings.llm_total_timeout_s
+                            )
+                            live.emit(
+                                RetrievalCompleted(
+                                    ms=ev.retrieval_ms, chunks=chunk_payloads(ev.chunks)
+                                )
+                            )
+                        elif isinstance(ev, TextDelta):
+                            assert progress.parts is not None
+                            if progress.first_token_ms is None and progress.llm_started is not None:
+                                progress.first_token_ms = (
+                                    time.perf_counter() - progress.llm_started
+                                ) * 1000.0
+                            progress.parts.append(ev.text)
+                            live.emit(MessageDelta(text=ev.text))
+                        else:
+                            progress.answered = ev
+                            live.phase = "finishing"  # synchronous: Stop is now a no-op
+                finally:
+                    await events.aclose()
         if progress.answered is None:
             raise RuntimeError("engine ended without Answered")
         outcome = _Outcome(status=GenerationStatus.COMPLETED)
@@ -587,6 +623,28 @@ async def run_generation(
         pool, live, deps, config, build, question, generation_id, conversation_id, progress, outcome
     )
     _emit_terminal(live, final, progress)
+
+
+def _reply_fixed(live: LiveGeneration, progress: _Progress, text: str) -> None:
+    """A small-talk answer: one delta, then the usual terminal transaction. ``prepared`` stays
+    None, so there are no citations, no verifier run and no ``llm_calls`` row."""
+    assert progress.parts is not None
+    progress.parts.append(text)
+    live.emit(MessageDelta(text=text))
+    progress.answered = Answered(
+        text=text,
+        finish_reason=SMALL_TALK,
+        usage=None,
+        cost_usd=0.0,
+        generate=GenerateStage(
+            model="none",
+            finish_reason=SMALL_TALK,
+            output_chars=len(text),
+            first_token_ms=None,
+            total_ms=0.0,
+        ),
+    )
+    live.phase = "finishing"  # synchronous: Stop is now a no-op
 
 
 def _emit_terminal(live: LiveGeneration, final: "_Final", progress: _Progress) -> None:

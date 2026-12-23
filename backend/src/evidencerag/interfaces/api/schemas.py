@@ -128,6 +128,10 @@ class CreateConversationRequest(BaseModel):
     title: ConversationTitle | None = None
 
 
+class RenameConversationRequest(BaseModel):
+    title: ConversationTitle
+
+
 class ConversationOut(BaseModel):
     id: UUID
     collection_id: UUID

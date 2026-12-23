@@ -36,7 +36,7 @@ describe("AppShell", () => {
     expect(current.getAttribute("href")).toBe("/chat/a");
     expect(screen.getByRole("heading", { name: "Today" })).toBeTruthy();
     expect(screen.getByRole("heading", { name: "Older" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Untitled" })).toBeTruthy();
+    expect(screen.getAllByRole("link", { name: "New chat" })).toHaveLength(2); // and the action
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Handbook");
   });
 
