@@ -1,8 +1,8 @@
 # ADR-0051: PDFs and large text files are read in bounded worker processes; uploads up to 20 MiB
 
-- Status: Proposed
+- **Status:** Accepted (tech-lead, 2026-12-23, under the user's standing delegation)
 - Date: 2026-12-23
-- Supersedes: only the upload size cap of ADR-0037 item 4 (16 MiB per file, `max_size 17MB`)
+- Supersedes: only the upload size cap of ADR-0037 item 4 (16 MiB per request, `max_size 17MB`)
 
 ## Context
 Users need PDFs up to 20 MB. pdfminer is pure Python: in a thread it holds the GIL (request latency
@@ -49,6 +49,8 @@ Option 2.
 - Admission is global, so one caller can fill a lane; only the per-IP rate limit (ADR-0037) slows it.
 - A request must stay connected while its files are read; open answer streams are also cut after
   3 s on shutdown.
+- A request whose files take longer than 300 s in total stores nothing; the user must send fewer
+  files.
 
 ## Revisit if
 Uploads are often refused as busy, files must be accepted while the client is away, more than one

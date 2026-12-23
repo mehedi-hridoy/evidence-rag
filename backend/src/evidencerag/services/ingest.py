@@ -8,9 +8,10 @@ magnitude; a process also lets memory and time be capped (ADR-0051).
 import hashlib
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import PurePosixPath
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
 
 import anyio.to_process
@@ -71,6 +72,27 @@ def _suffix(filename: str) -> str:
     return PurePosixPath(filename).suffix.lower()
 
 
+# The lane slots already bound the workers. anyio's own limiter would also yield to other tasks
+# between the warm-up below and the real call, which could then lose its worker to the other lane.
+_UNLIMITED = cast(anyio.CapacityLimiter, nullcontext())
+
+
+async def _in_worker(parser: Parser, data: bytes) -> ParsedDocument:
+    """Parse in a worker process that cancellation kills, so no file can keep its slot."""
+    # anyio does not kill a worker cancelled before it reports ready, so start (or reuse) one
+    # where it cannot be cancelled. The next call takes that same worker without yielding.
+    with anyio.CancelScope(shield=True):
+        await anyio.to_process.run_sync(abs, 0, limiter=_UNLIMITED)
+    return await anyio.to_process.run_sync(
+        parse_within,
+        parser,
+        data,
+        PARSE_MEMORY_BYTES,
+        cancellable=True,
+        limiter=_UNLIMITED,
+    )
+
+
 async def _parse(
     filename: str, data: bytes, parser: Parser, queue: ParseQueue | None = None
 ) -> ParsedDocument:
@@ -81,11 +103,8 @@ async def _parse(
         if lane is None:
             return await anyio.to_thread.run_sync(parser, data)
         async with (queue or ParseQueue()).slot(lane):
-            # Cancelling kills the worker, so a pathological file cannot keep the slot.
             with anyio.fail_after(PARSE_TIMEOUT_S):
-                return await anyio.to_process.run_sync(
-                    parse_within, parser, data, PARSE_MEMORY_BYTES, cancellable=True
-                )
+                return await _in_worker(parser, data)
     except LegacyBangla as exc:
         raise LegacyBanglaEncoding(f"Could not parse {filename!r}: {exc}") from exc
     except ParseRejected as exc:

@@ -1,6 +1,8 @@
 """The bounds on reading files: lanes, admission, deadline and abandoned requests (ADR-0051)."""
 
+import random
 import time
+from pathlib import Path
 from uuid import uuid4
 
 import anyio
@@ -117,3 +119,39 @@ def test_the_request_has_a_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ingest.UploadTimedOut, match="more than 1 seconds"):
         anyio.run(main)
     assert time.perf_counter() - started < 10
+
+
+def _children() -> set[int]:
+    found: set[int] = set()
+    for task in Path("/proc/self/task").iterdir():
+        for pid in (task / "children").read_text().split():
+            state = Path(f"/proc/{pid}/stat")
+            if state.exists() and state.read_text().rsplit(")", 1)[1].split()[0] != "Z":
+                found.add(int(pid))
+    return found
+
+
+def test_leaving_while_a_worker_starts_leaves_no_worker_behind() -> None:
+    """Both lanes, 20 clients each, gone within 100 ms: at most one pooled worker per lane."""
+
+    async def main() -> int:
+        queue = ParseQueue()
+        before = _children()
+
+        async def clients(data: bytes, seed: int) -> None:
+            delays = random.Random(seed)
+            for _ in range(20):
+                with anyio.move_on_after(delays.uniform(0, 0.1)):
+                    await ingest._parse("a.pdf", data, _stuck, queue)
+
+        async with anyio.create_task_group() as group:
+            group.start_soon(clients, b"x", 1)
+            group.start_soon(clients, b"x" * (MIB + 1), 2)
+        await anyio.sleep(1.0)
+        left = len(_children() - before)
+        assert queue.slot("small").borrowed_tokens == 0
+        assert queue.slot("large").borrowed_tokens == 0
+        await ingest._parse("next.pdf", b"x", _quick, queue)
+        return left
+
+    assert anyio.run(main) <= 2
