@@ -109,6 +109,17 @@ class OpenAICompatClient:
         price_per_mtok: tuple[float, float] | None = None,
         reasoning_effort: str | None = None,
     ) -> None:
+        # Local runtimes send no bytes, not even headers, until the prompt is processed. httpx's
+        # read timeout must therefore not fire before the first-token deadline. Between later
+        # chunks ``timeout.read`` still applies, enforced in ``stream``.
+        self._stall_s = timeout.read
+        if timeout.read is not None and first_token_timeout_s is not None:
+            timeout = httpx.Timeout(
+                connect=timeout.connect,
+                read=max(timeout.read, first_token_timeout_s),
+                write=timeout.write,
+                pool=timeout.pool,
+            )
         self._http = httpx.AsyncClient(
             base_url=base_url.rstrip("/"),
             headers={"Authorization": f"Bearer {api_key}"},
@@ -190,7 +201,7 @@ class OpenAICompatClient:
                     while True:
                         try:
                             if yielded or self._first_token_s is None:
-                                line = await anext(lines)
+                                line = await asyncio.wait_for(anext(lines), self._stall_s)
                             else:
                                 line = await asyncio.wait_for(
                                     anext(lines), max(0.0, deadline - time.monotonic())
@@ -198,7 +209,11 @@ class OpenAICompatClient:
                         except StopAsyncIteration:
                             break
                         except TimeoutError as exc:
-                            raise LLMTimeoutError("no first token before the deadline") from exc
+                            raise LLMTimeoutError(
+                                "the stream stalled"
+                                if yielded
+                                else "no first token before the deadline"
+                            ) from exc
                         if not line.startswith("data:"):
                             continue
                         data = line[5:].strip()

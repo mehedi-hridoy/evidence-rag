@@ -235,3 +235,23 @@ describe("verifier flags", () => {
     expect(Object.keys(m.sources)).toEqual(["c1"]);
   });
 });
+
+describe("stored failure codes", () => {
+  const stored = (error: string) =>
+    fromApiMessage({
+      id: "m", seq: 2, role: "assistant", content: null, created_at: "", generation_count: 1,
+      generation: { id: "g", status: "failed", text: "", error },
+    } as unknown as Parameters<typeof fromApiMessage>[0]).error;
+
+  it("shows a readable message instead of the code after a reload", () => {
+    expect(stored("llm_timeout")).toEqual({
+      code: "llm_timeout",
+      message: "The model took too long to answer.",
+      retryable: true,
+    });
+  });
+
+  it("keeps unknown text as it is", () => {
+    expect(stored("toString")).toEqual({ code: "error", message: "toString", retryable: false });
+  });
+});
