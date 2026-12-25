@@ -23,7 +23,7 @@ These come from [PRD §1](docs/PRD.md) and are not negotiable.
 ## Features on `dev` today
 
 Chat app (Next.js, `web/`)
-- Collections: create, rename, delete; upload Markdown, TXT and PDF documents (PDFs up to 20 MB); delete documents (refused while an index build uses them, ADR-0029).
+- Collections: create, rename, delete with their documents and chats (hidden, not erased, ADR-0056); upload Markdown, TXT and PDF documents (PDFs up to 20 MB); delete documents (refused while an index build uses them, ADR-0029).
 - Index builds: immutable, idempotent builds per collection (ADR-0027), triggered from the UI, API or CLI.
 - Streaming chat over SSE with replay, stop (cancel) mid-generation, conversation history and follow-up turns with a windowed history.
 - Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage with the closest sentences highlighted.

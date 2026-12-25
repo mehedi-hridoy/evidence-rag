@@ -17,9 +17,10 @@ async def delete_document(pool: Pool, collection_id: UUID, document_id: UUID) ->
     """Delete a document unless an index build references it (ON DELETE RESTRICT -> 409)."""
     try:
         async with pool.connection() as conn, conn.transaction():
-            deleted = await repo.delete(conn, collection_id, document_id)
-            if not deleted and not await collections_repo.exists(conn, collection_id):
+            # First: a removed collection keeps its documents (ADR-0056).
+            if not await collections_repo.exists(conn, collection_id):
                 raise CollectionNotFound(f"Collection {collection_id} not found")
+            deleted = await repo.delete(conn, collection_id, document_id)
     except (psycopg.errors.RestrictViolation, psycopg.errors.ForeignKeyViolation) as exc:
         raise DocumentInUse("Document is part of an index build") from exc
     if not deleted:
