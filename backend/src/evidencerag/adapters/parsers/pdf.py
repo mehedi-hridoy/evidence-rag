@@ -146,14 +146,14 @@ _BLANK = re.compile(r"[\s\x00-\x1f\x7f\ufeff]+")
 
 def _bookmarks(document: PDFDocument, page_ids: Sequence[object]) -> list[tuple[int, str, int]]:
     """``(level, title, page number)`` of the PDF's bookmarks. Many PDFs have none, or broken ones:
-    they only name chapters, so any failure means "no bookmarks", never a rejected file."""
+    they only name chapters, so a failure ends the list and never rejects the file."""
     numbers: dict[object, int] = {pid: n for n, pid in enumerate(page_ids, start=1)}
     found: list[tuple[int, str, int]] = []
     try:
         for level, title, dest, action, _ in islice(document.get_outlines(), MAX_BOOKMARKS):
-            if dest is None and action is not None:
-                dest = (resolve1(action) or {}).get("D")
             try:
+                if dest is None and action is not None:
+                    dest = (resolve1(action) or {}).get("D")
                 dest = resolve1(dest)
                 if isinstance(dest, bytes):
                     dest = resolve1(document.get_dest(dest))
@@ -167,8 +167,8 @@ def _bookmarks(document: PDFDocument, page_ids: Sequence[object]) -> list[tuple[
             name = _BLANK.sub(" ", nfc(str(title))).strip()[:200]
             if page is not None and name:
                 found.append((level, name, page))
-    except Exception:
-        return []
+    except Exception:  # also RecursionError: pdfminer walks siblings recursively
+        return found
     return found
 
 

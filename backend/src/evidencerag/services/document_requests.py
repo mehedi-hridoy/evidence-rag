@@ -90,6 +90,8 @@ async def read_request(
     name, chapters = found
     if number is None and chapters:
         return _contents_reply(name, chapters, bn)
+    if not chapters and not name.lower().endswith(".pdf"):
+        return None  # a text file without chapters: search it
     numbers = [c.number for c in chapters if c.number is not None]
     if number is not None and numbers:
         return _no_such_chapter_reply(name, number, numbers, bn)

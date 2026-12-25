@@ -73,35 +73,40 @@ _SUMMARY_N = re.compile(unicodedata.normalize("NFC", _SUMMARY.pattern))
 _ABOUT_N = re.compile(unicodedata.normalize("NFC", _ABOUT.pattern))
 
 
-def _titles(filename: str) -> Iterator[str]:
-    """Ways a person may write a file's name, longest first: with and without the extension, then
-    the first words of it ("Gray Hat Python" for "Gray Hat Python - Python Programming.pdf")."""
-    yield _normalise(filename)
+def _titles(filename: str) -> Iterator[tuple[str, bool]]:
+    """Ways a person may write a file's name, and whether each is only the start of it ("Gray Hat
+    Python" for "Gray Hat Python - Python Programming.pdf")."""
+    yield _normalise(filename), False
     words = _normalise(filename.rsplit(".", 1)[0]).split()
-    yield " ".join(words)
+    yield " ".join(words), False
     if words[:1] in (["the"], ["a"], ["an"]):
         words = words[1:]
-        yield " ".join(words)
+        yield " ".join(words), False
     for size in range(len(words) - 1, 1, -1):
-        yield " ".join(words[:size])
+        yield " ".join(words[:size]), True
 
 
 def name_documents(text: str, filenames: Sequence[str]) -> tuple[str, list[int]]:
-    """The normalised message with each file it names replaced by "document", and those files."""
+    """The normalised message with each file it names replaced by "document", and those files.
+    The longest name wins, whichever file it belongs to."""
     message = _normalise(text)
+    names = [(name, short, i) for i, f in enumerate(filenames) for name, short in _titles(f)]
     named: list[int] = []
-    for i, filename in enumerate(filenames):
-        for name in _titles(filename):
-            # A name made of listed words ("report.pdf") adds nothing to "summarise the report".
-            if len(name) <= 2 or f" {name} " not in f" {message} ":
-                continue
-            short = name.count(" ") == 1 and name != _normalise(filename.rsplit(".", 1)[0])
-            if short and not _SUMMARY_N.search(message) and " book" not in message:
-                continue  # "explain social engineering" is about the subject, not the book
-            named.append(i)
-            message = " ".join(f" {message} ".replace(f" {name} ", " document ").split())
-            break
-    return message, named
+    for name, short, i in sorted(names, key=lambda n: (-len(n[0]), n[2])):
+        # A name made of listed words ("report.pdf") adds nothing to "summarise the report".
+        if i in named or len(name) <= 2 or f" {name} " not in f" {message} ":
+            continue
+        # "Explain social engineering attacks" is about the subject, not a book that starts so.
+        if short and not (
+            _SUMMARY_N.search(message)
+            or " book" in message
+            or "chapter" in message
+            or (name.count(" ") >= 2 and re.search(r"\btell (?:me|us) about\b", message))
+        ):
+            continue
+        named.append(i)
+        message = " ".join(f" {message} ".replace(f" {name} ", " document ").split())
+    return message, sorted(named)
 
 
 def match_overview(text: str, filenames: Sequence[str]) -> tuple[int, ...] | None:

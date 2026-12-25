@@ -83,6 +83,15 @@ def test_a_book_is_named_by_the_start_of_its_title() -> None:
     assert match_overview("what is the story of this book", files) == (0,)
 
 
+def test_the_longest_name_wins_across_files() -> None:
+    reports = ["Annual Report 2024.pdf", "Annual Report Summary.pdf"]
+    assert match_overview("summarise annual report summary", reports) == (1,)
+    hats = ["Black Hat Go.pdf", "Black Hat Python.pdf"]
+    assert match_overview("summarise black hat python", hats) == (1,)
+    attacks = ["Social Engineering Attacks Explained.pdf"]
+    assert match_overview("explain social engineering attacks", attacks) is None
+
+
 def test_spread() -> None:
     assert spread([100] * 4, 1000) == [0, 1, 2, 3]
     assert spread([100] * 9, 300) == [0, 4, 8]

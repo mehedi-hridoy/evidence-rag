@@ -20,7 +20,7 @@ On a laptop the model reads about four passages (budget 1000, ADR-0053). For 24 
 2. The next passages come from the meaning ranking and a BM25 ranking, joined with RRF.
 3. Text is held back while it can still be the refusal phrase, so a refusal that is replaced is never shown. Other answers stream as before.
 4. A second `retrieval.completed` event replaces the first. The trace keeps the second search and context, and counts the tokens and cost of both calls.
-5. An answer that repeats the same 8 to 79 characters five times is stopped and marked `length`.
+5. Chat only: an answer that repeats the same words (8 to 79 characters, at least two different words) five times is stopped and marked `length`.
 
 ## Consequences (trade-offs accepted)
 

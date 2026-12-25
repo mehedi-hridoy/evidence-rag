@@ -52,9 +52,12 @@ def is_abstention(text: str) -> bool:
     return normalise_abstention(text) in _NORMALISED_PHRASES
 
 
+_OPEN_MARKER = re.compile(r"\s*\[(?:c\d*)?$")  # "[", "[c", "[c1": a marker still arriving
+
+
 def could_be_abstention(text: str) -> bool:
     """True while ``text``, the start of an answer, can still turn into an abstain phrase alone."""
-    start = normalise_abstention(text)
+    start = normalise_abstention(_OPEN_MARKER.sub("", text))
     return any(phrase.startswith(start) for phrase in _NORMALISED_PHRASES)
 
 
@@ -65,8 +68,8 @@ _LOOP = re.compile(r"(\S.{7,78}?)\1{4,}$", re.DOTALL)
 
 def is_looping(text: str) -> bool:
     """True when the end of ``text`` is the same 8 to 79 characters at least five times over.
-    Rows of dashes or dots do not count."""
+    It must hold two different words: "\\x90\\x90", "AAAA" and table lines are not loops."""
     if len(text) < 40:
         return False
     m = _LOOP.search(text[-_LOOP_WINDOW:])
-    return m is not None and sum(ch.isalnum() for ch in m[1]) >= 4
+    return m is not None and len({w for w in m[1].split() if any(map(str.isalnum, w))}) >= 2

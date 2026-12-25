@@ -26,12 +26,13 @@ Tried with real books of 16 to 914 pages:
 2. A message that asks only for a chapter ("tell me about chapter 1") is an overview (ADR-0060) of that chapter's passages. "What does chapter 2 say about ARP" is still searched.
 3. "List the chapters" and "what books do you have" get a fixed reply from stored data. So does a chapter that does not exist, or a book whose chapters are unknown: the reply says which.
 4. The overview of one document that does not fit reads its introduction without gaps (up to half the budget), then the openings of its chapters, or evenly spaced passages if they are unknown. The prompt says that the passages are a sample and that they must not be joined into one story.
-5. A file can be named by the start of its title ("Gray Hat Python").
-6. Limits: 50 MiB per file, 51 MiB per request, 1,200 pages, 400 s to read one file, 480 s per upload request. The text ceiling (4,194,304 characters) and the 1 GiB worker memory stay.
+5. Markdown headings that say "Chapter 2" count as chapters. In a text or Markdown file without them, a chapter request is searched like any question.
+6. A file can be named by the start of its title ("Gray Hat Python").
+7. Limits: 50 MiB per file, 51 MiB per request, 1,200 pages, 400 s to read one file, 480 s per upload request. The text ceiling (4,194,304 characters) and the 1 GiB worker memory stay.
 
 ## Consequences (trade-offs accepted)
 
-- Chapters of files added before this version are unknown until the file is added again.
+- Chapters of files added before this version stay unknown. Adding the same file to the same collection keeps the old copy, so it must be deleted first or added to a new collection.
 - A 914-page book took 144 s to read on a busy laptop, and it must then be indexed; the person waits minutes.
 - Up to three large requests can hold about 150 MiB of files in memory.
 - An overview still reads a small part of a long book, and the app says so.

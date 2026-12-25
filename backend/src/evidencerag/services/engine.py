@@ -9,6 +9,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator, Sequence
+from contextlib import aclosing
 from dataclasses import dataclass, field, replace
 
 from evidencerag.adapters.storage import chunks as chunks_repo
@@ -215,10 +216,11 @@ async def _read_across(
             picked = spread([p.token_count for p in passages], budget)
         else:
             text, sections = stored
+            # A whole book is searched for its introduction: not on the event loop.
             picked = book_passages(
                 [(p.start, p.token_count) for p in passages],
                 budget,
-                introduction=introduction(text, sections),
+                introduction=await asyncio.to_thread(introduction, text, sections),
                 chapters=[c.start for c in chapters_of(sections)],
             )
         hits = [Hit(chunk_id=passages[at].id, rank=i + 1, score=0.0) for i, at in enumerate(picked)]
@@ -238,13 +240,15 @@ async def answer_question(
     seed: int = LLM_SEED,
     overview_of: OverviewOf | None = None,
     second_look: bool = False,
+    stop_loops: bool = False,
 ) -> AsyncGenerator[EngineEvent, None]:
     """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions.
 
     ``seed`` is sent to the LLM and recorded in the trace; regenerates pass a distinct one.
     ``overview_of``: read across a document or chapter instead of searching. Chat only.
     ``second_look``: before refusing, read the next passages once (ADR-0062). Chat only: then a
-    second ``Prepared`` replaces the first."""
+    second ``Prepared`` replaces the first.
+    ``stop_loops``: end an answer that repeats itself (ADR-0062). Chat only."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
     shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
              for t in history]  # fmt: skip
@@ -361,14 +365,24 @@ async def answer_question(
     # Only a chat answer from plain search can look further; an overview has read its document.
     can_look_further = second_look and not overview and config.retrieval.retriever == "vector"
     first: Answered | None = None
-    async for event in _generate(
-        deps, config, prepared, max_output=max_output, seed=seed, partial=partial,
-        hold_refusal=can_look_further,
-    ):  # fmt: skip
-        if isinstance(event, Answered) and can_look_further and is_abstention(event.text):
-            first = event
-        else:
-            yield event
+    # aclosing: a cancelled answer must close the provider's stream now, not when it is collected.
+    async with aclosing(
+        _generate(
+            deps,
+            config,
+            prepared,
+            max_output=max_output,
+            seed=seed,
+            partial=partial,
+            hold_refusal=can_look_further,
+            stop_loops=stop_loops,
+        )
+    ) as events:
+        async for event in events:
+            if isinstance(event, Answered) and can_look_further and is_abstention(event.text):
+                first = event
+            else:
+                yield event
     if first is None:
         return
 
@@ -379,10 +393,20 @@ async def answer_question(
         yield first
         return
     yield wider
-    async for event in _generate(
-        deps, config, wider, max_output=max_output, seed=seed, partial=False, hold_refusal=False
-    ):
-        yield _with_first_call(event, first) if isinstance(event, Answered) else event
+    async with aclosing(
+        _generate(
+            deps,
+            config,
+            wider,
+            max_output=max_output,
+            seed=seed,
+            partial=False,
+            hold_refusal=False,
+            stop_loops=stop_loops,
+        )
+    ) as events:
+        async for event in events:
+            yield _with_first_call(event, first) if isinstance(event, Answered) else event
 
 
 def _with_first_call(answered: Answered, first: Answered) -> Answered:
@@ -452,11 +476,18 @@ async def _look_further(
         before,
         bm25=by_words.bm25,
         fused=fused,
+        rerank=None,
         retrieval_ms=before.retrieval_ms + _ms(t0),
         context=replace(
             before.context,
             chunks=tuple(c.chunk_id for c in chosen),
             tokens=sum(c.token_count for c in chosen),
+            history_turns=len(kept),
+            dropped_turns=before.context.dropped_turns + len(history) - len(kept),
+            dropped_message_ids=(
+                *before.context.dropped_message_ids,
+                *(str(t.id) for t in history[: len(history) - len(kept)] if t.id is not None),
+            ),
         ),
         chunks=chosen,
         candidates=tuple(ranked),
@@ -474,6 +505,7 @@ async def _generate(
     seed: int,
     partial: bool,
     hold_refusal: bool,
+    stop_loops: bool,
 ) -> AsyncGenerator[TextDelta | Answered, None]:
     """One model call. ``hold_refusal``: text is held back for as long as it could still be the
     refusal phrase; a refusal is then only in ``Answered``."""
@@ -501,7 +533,7 @@ async def _generate(
                 elif not could_be_abstention(text):
                     sent = -1
                     yield TextDelta(text=text)
-                if is_looping(text):
+                if stop_loops and is_looping(text):
                     looping = True
                     break
             if delta.finish_reason is not None:

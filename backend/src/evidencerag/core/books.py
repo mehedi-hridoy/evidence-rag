@@ -46,7 +46,7 @@ _REQUEST_BN = re.compile(
 _CONTENTS = re.compile(
     r"^(?:(?:hi|please|pls|plz|can|could|you|u|me|us|give|show|tell|list|name|what|whats|which|are"
     r"|is|the|all|of|a|i|want|to|see|does|do|have|has|how|many)\s+)*"
-    r"(?:table of contents|contents page|index page|chapters?(?: (?:names?|titles?|list))?"
+    r"(?:table of contents|contents page|index page|chapters|chapters? (?:names?|titles?|list)"
     r"|(?:names?|titles?|list) of (?:the |all )?(?:the )?chapters?)"
     r"(?:\s+(?:in|of|are|there|does|do|have|has|this|the|book|pdf|document|file|it|please))*$"
 )
@@ -54,8 +54,8 @@ _LIBRARY = re.compile(
     r"^(?:(?:hi|please|can|could|you|u|me|us|give|show|tell|list|name|a|what|whats|which|how|many"
     r"|are|is|the|all|of|my|i|to|see)\s+)+"
     r"(?:books?|documents?|docs?|pdfs?|files?)"
-    r"(?:\s+(?:do|does|did|have|has|you|u|i|we|are|there|here|in|uploaded|upload|added|loaded"
-    r"|can|read|know|got|this|chat|collection|please))+$"
+    r"(?:\s+(?:do|does|did|have|has|you|u|i|we|are|there|here|in|uploaded|added|loaded"
+    r"|know|got|this|chat|collection|please))+$"
     r"|^(?:please )?(?:list|show)(?: me)? (?:all )?(?:my|the|all)"
     r" (?:books|documents|docs|pdfs|files)$"
 )
@@ -85,6 +85,8 @@ def match_chapter(text: str) -> int | None:
     """The chapter a message asks to have told or summarised. A question about one thing in a
     chapter ("what does chapter 2 say about ARP") is not such a request: it is searched."""
     message = _normalise(text)
+    if message.startswith(("do ", "does ", "is ", "are ")):  # "do I need chapter 2"
+        return None
     m = _REQUEST.match(message) or _REQUEST_BN.match(unicodedata.normalize("NFC", message))
     return _to_int(m["number"]) if m else None
 
@@ -107,13 +109,22 @@ class Chapter:
     end: int
 
 
+def _part_title(section: Section) -> str | None:
+    path = section.heading_path
+    if path and path[-1].startswith("Page "):  # a PDF
+        return path[0] if len(path) > 1 else None
+    # Markdown: only headings that say "Chapter 2".
+    named = (h for h in path if (m := _NUMBERED.match(h)) and (m["named"] or m["bn"]))
+    return next(named, None)
+
+
 def chapters_of(sections: Sequence[Section]) -> list[Chapter]:
-    """The parts of a book, in order: runs of pages under the same heading."""
+    """The parts of a book, in order: runs of sections under the same chapter heading."""
     out: list[Chapter] = []
     for s in sections:
-        if len(s.heading_path) < 2 or not s.heading_path[-1].startswith("Page "):
+        title = _part_title(s)
+        if title is None:
             continue
-        title = s.heading_path[0]
         if out and out[-1].title == title:
             out[-1] = Chapter(title, out[-1].number, out[-1].start, s.end)
         else:
@@ -124,10 +135,23 @@ def chapters_of(sections: Sequence[Section]) -> list[Chapter]:
 # --- finding the chapters, used by the PDF parser ------------------------------------------------
 
 _ENTRY = re.compile(
-    rf"^(?:chapter\s+)?(?P<number>{_NUMBER})[\s:.–—-]+(?P<title>[^\W\d_].*?)"
-    r"(?:\s*\.){3,}\s*(?P<page>\d{1,4})$",
-    re.IGNORECASE,
+    rf"^(?:chapter\s+)?(?P<number>{_NUMBER})[\s:.–—-]+(?P<title>[^\W\d_].*)$", re.IGNORECASE
 )
+_PAGE_DIGITS = "0123456789ivxlIVXL"
+
+
+def _contents_line(line: str) -> tuple[str, str] | None:
+    """``("2 Skills", "17")`` for "2 Skills . . . . 17", else None. No regex: a page can be one
+    long run of dots."""
+    line = line.strip()
+    head = line.rstrip(_PAGE_DIGITS)
+    page = line[len(head) :]
+    title = head.rstrip(" .")
+    if not page or head[len(title) :].count(".") < 3:
+        return None
+    return title, page
+
+
 _STRAY_DOT = re.compile(r"(?<=[^\W\d_])\.(?=[^\W\d_])")  # "Education of.a.Hacker"
 _EDGE_NUMBER = re.compile(r"^(\d{1,4})\b|\b(\d{1,4})$")
 MIN_CHAPTERS = 3
@@ -151,8 +175,9 @@ def contents_titles(pages: Sequence[tuple[int, str]]) -> dict[int, str]:
     entries: list[tuple[int, str, int]] = []
     for _, text in pages[:40]:
         for line in text.splitlines():
-            if m := _ENTRY.match(line.strip()):
-                entries.append((_to_int(m["number"]), m["title"].strip(), int(m["page"])))
+            row = _contents_line(line)
+            if row and row[1].isascii() and row[1].isdigit() and (m := _ENTRY.match(row[0])):
+                entries.append((_to_int(m["number"]), m["title"].strip(), int(row[1])))
     # Printed number -> how far the PDF's page is ahead of it. Blank pages without text can shift
     # this inside a book, so it is looked up near each chapter, and one-off numbers are dropped.
     seen: dict[int, list[int]] = {}
@@ -190,7 +215,6 @@ def contents_titles(pages: Sequence[tuple[int, str]]) -> dict[int, str]:
 _FRONT = re.compile(
     r"^(introduction|preface|prologue|foreword|about this book|ভূমিকা|মুখবন্ধ)\W*$", re.IGNORECASE
 )
-_CONTENTS_LINE = re.compile(r"(?:\s*\.){4,}\s*(?:\d+|[ivxl]+)\s*$", re.IGNORECASE | re.MULTILINE)
 _FRONT_ORDER = (
     *("introduction", "about this book", "ভূমিকা", "preface", "মুখবন্ধ", "prologue", "foreword"),
 )
@@ -207,7 +231,9 @@ def introduction(text: str, sections: Sequence[Section]) -> int | None:
         if section.start > len(text) // 5:
             break
         page = text[section.start : section.end]
-        if len(_CONTENTS_LINE.findall(page)) >= 3:  # a table of contents
+        if (
+            sum(_contents_line(line) is not None for line in page.splitlines()) >= 3
+        ):  # a table of contents
             continue
         at = section.start
         for line in page.splitlines(keepends=True):

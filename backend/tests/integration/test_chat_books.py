@@ -72,7 +72,12 @@ def test_contents_and_documents_are_listed_without_the_model(migrated_db_url: st
     assert not getattr(llm, "last_messages", None)
 
 
-def test_a_file_without_chapters_says_so(migrated_db_url: str) -> None:
+def test_a_pdf_without_chapters_says_so(migrated_db_url: str) -> None:
     coll = seed_index(migrated_db_url)
+    llm = RecordingLLM()
+    _ask(migrated_db_url, coll, llm, "summarise chapter 1")
+    assert "summarise chapter 1" in llm.last_messages[-1].content  # a text file is searched
+    with psycopg.connect(migrated_db_url) as conn:
+        conn.execute("UPDATE documents SET filename = replace(filename, '.md', '.pdf')")
     [got] = _ask(migrated_db_url, coll, RecordingLLM(), "summarise chapter 1")
     assert "cannot tell where the chapters start" in got["text"]

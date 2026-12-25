@@ -1,5 +1,7 @@
 """Chapters, contents pages and introductions of book-length documents (ADR-0061)."""
 
+import time
+
 import pytest
 
 from evidencerag.core.books import (
@@ -29,6 +31,8 @@ from evidencerag.domain.document import Section
         ("What does chapter 2 say about ARP?", None),
         ("chapter 2 exercises", None),
         ("which chapter covers fuzzing", None),
+        ("do I need chapter 2", None),
+        ("is chapter 3 short", None),
         ("the 5 steps", None),
         ("", None),
     ],
@@ -40,11 +44,20 @@ def test_match_chapter(text: str, number: int | None) -> None:
 def test_contents_and_library_requests() -> None:
     for text in ("list the chapters", "Table of contents", "how many chapters are there"):
         assert asks_for_contents(text), text
-    for text in ("what does the chapter say", "contents of the packet", "explain chapters"):
+    for text in (
+        "what does the chapter say",
+        "contents of the packet",
+        "what is a chapter",
+        "explain chapters",
+    ):
         assert not asks_for_contents(text), text
     for text in ("what books do you have?", "which files are uploaded", "list my documents"):
         assert asks_for_library(text), text
-    for text in ("what files does linux have", "which book talks about python", "documents"):
+    for text in (
+        "what files does linux have",
+        "which book talks about python",
+        "what documents can I upload",
+    ):
         assert not asks_for_library(text), text
 
 
@@ -136,3 +149,19 @@ def test_book_passages() -> None:
     assert book_passages(passages, 30, introduction=None, chapters=[]) == [0, 50, 99]
     assert book_passages([(0, 500)], 100, introduction=0, chapters=[]) == [0]
     assert book_passages([], 100, introduction=None, chapters=[]) == []
+
+
+def test_a_page_of_dots_is_read_quickly() -> None:
+    page = ". " * 200_000 + "x"
+    started = time.perf_counter()
+    assert introduction(page, [Section(heading_path=(), start=0, end=len(page))]) is None
+    assert contents_titles([(1, page)]) == {}
+    assert time.perf_counter() - started < 1
+
+
+def test_markdown_chapters_are_the_headings_that_say_so() -> None:
+    paths = [("Handbook",), ("Handbook", "Chapter 1: Pay"), ("Handbook", "Chapter 1: Pay", "Tax")]
+    paths += [("Handbook", "Chapter 2: Leave"), ("Handbook", "2 Annex")]
+    sections = [Section(heading_path=p, start=i, end=i + 1) for i, p in enumerate(paths)]
+    found = [(c.number, c.start, c.end) for c in chapters_of(sections)]
+    assert found == [(1, 1, 3), (2, 3, 4)]
