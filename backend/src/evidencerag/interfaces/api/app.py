@@ -89,10 +89,10 @@ def create_app(
         pool = create_pool(settings.database_url, settings.db_pool_max)
         await pool.open(wait=False)
         app.state.pool = pool
-        http_llm: OpenAICompatClient | None = None
+        http_llms: list[OpenAICompatClient] = []
         try:
             clients = make_llm_clients(settings, pool)
-            http_llm = clients.http
+            http_llms = [c for c in (clients.http, *clients.chat_http) if c is not None]
             chat_llm = clients.raw
             # Replay cache is for evaluation runs only (PRD §6/§7); chat never uses it.
             app.state.cached_llm = clients.cached
@@ -180,7 +180,7 @@ def create_app(
                     await asyncio.wait([warmup], timeout=1.0)
                 await index_builds.shutdown()
         finally:
-            if http_llm is not None:
+            for http_llm in http_llms:
                 await http_llm.aclose()
             await pool.close()
 

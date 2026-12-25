@@ -907,7 +907,7 @@ async def _terminal_transaction(
         llm_call = gen_repo.LlmCall(
             stage="generate",
             provider=deps.llm_provider,
-            model=config.model,
+            model=generate.model,
             prompt_hash=prepared.prompt_hash,
             input_tokens=None if usage is None else usage.prompt_tokens,
             output_tokens=None if usage is None else usage.completion_tokens,
