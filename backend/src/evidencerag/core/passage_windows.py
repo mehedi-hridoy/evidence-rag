@@ -24,8 +24,12 @@ _HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t][^\n]*)?$", re.MULTILINE)  # the
 
 # A line at least this long that does not end a sentence was broken by the page, not the writer.
 _WRAPPED_FROM = 40
-# list items, table rows, headings, quotes and code fences start a line on purpose
-_NEW_ITEM_RE = re.compile(r"\s*(?:[-*+•|#>`~]|\(?\w{1,3}[.)]\s|$)")
+# list items, table rows, headings, quotes and code fences start a line on purpose; the bullets are
+# those PDFs use, U+F0B7 being the one of Word
+_NEW_ITEM_RE = re.compile(
+    r"\s*(?:[-*+|#>`~=\u2010-\u2015\u2022\u2023\u2043\u25a0-\u25ff\u2700-\u27bf\uf000-\uf0ff]"
+    r"|o\s|\(?(?:[^\W\d_]|[ivxIVX]{2,5}|\d{1,3}(?:\.\d{1,3})*)[.)]\s|\d{1,3}(?:\.\d{1,3})+\s|$)"
+)
 _CLOSED_RE = re.compile(r"[.!?।॥:|][\"')”’]*$")
 
 # \w would cut Bangla words at their vowel signs, so split on whitespace and punctuation instead
@@ -89,6 +93,7 @@ def passage_windows(
     heading. List items and table rows are lines, so each counts as a sentence. The whole passage
     and repeats are left out: the caller scores the whole passage, headings included, itself.
     """
+    whole = text.strip()
     text = join_wrapped_lines(text)
     if not 1 <= stride <= size or max_unit_chars < 1:
         raise ValueError("need 1 <= stride <= size and max_unit_chars >= 1")
@@ -107,7 +112,7 @@ def passage_windows(
             out[text[units[i][0] : units[last][1]]] = None
             if last == len(units) - 1:
                 break
-    out.pop(text.strip(), None)
+    out.pop(whole, None)
     return list(out)
 
 

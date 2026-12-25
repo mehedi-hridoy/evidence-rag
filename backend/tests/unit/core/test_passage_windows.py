@@ -135,3 +135,22 @@ def test_lines_broken_by_the_writer_stay(text: str) -> None:
 def test_a_capital_after_a_hyphen_keeps_it() -> None:
     text = "The people who lived there then are known as Anglo-\nSaxons today."
     assert join_wrapped_lines(text).endswith("known as Anglo-Saxons today.")
+
+
+@pytest.mark.parametrize(
+    "mark",
+    ["●", "○", "■", "▪", "◦", "‣", "➢", "✓", "–", "\uf0b7", "o", "•", "a)", "iv.", "1.2", "3.1."],
+)
+def test_pdf_list_items_stay_apart(mark: str) -> None:
+    lines = [f"{mark} Led a team that moved the {x} service to the cloud" for x in ("mail", "web")]
+    assert join_wrapped_lines("\n".join(lines)) == "\n".join(lines)
+
+
+def test_a_line_that_starts_with_the_end_of_a_sentence_is_joined() -> None:
+    text = "Every member of the team has to know and follow\nit. All of the rest is up to you."
+    assert "follow it. All" in join_wrapped_lines(text)
+
+
+def test_a_short_printed_passage_gives_its_joined_form() -> None:
+    page = "Staff may work from home on three days of every\nweek."  # the caller scores it as it is
+    assert passage_windows(page) == ["Staff may work from home on three days of every week."]
