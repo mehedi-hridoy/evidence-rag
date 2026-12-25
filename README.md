@@ -10,7 +10,7 @@
 
 **[Try the live demo](https://evidencerag.vercel.app)** (no sign-up) ·
 [API reference](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/mehedi-hridoy/evidence-rag/main/docs/openapi.json) ·
-[API status](https://evidencerag-api.onrender.com/api/v1/health)
+[API status](https://evidencerag-api.onrender.com/api/v1/alive)
 
 ![A chat answer with its citation open: the source panel shows the cited passage and highlights the closest match](docs/images/chat-citation.png)
 
@@ -266,7 +266,7 @@ decides what goes to production. Decision records say who accepted them.
 Render, PostgreSQL on Neon, and Google's Gemini for the answers.
 
 - Each visitor gets a private space without signing up. Daily limits apply, and files and chats are deleted after about a week.
-- Questions and files are sent to Google, so do not upload anything private.
+- Questions and files are sent to Google, which may use them to train its AI. Do not upload anything private.
 - On a small free server the first answer can take about ten seconds, later ones a few seconds.
 
 How it is kept private and within the free limits: [ADR-0069](docs/adr/0069-private-spaces-limits-and-login-for-the-public-demo.md).

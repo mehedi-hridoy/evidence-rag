@@ -38,6 +38,7 @@ vi.mock("@/components/chat-panel", () => ({
   },
 }));
 
+import { getConversation } from "@/lib/api";
 import { ChatRoute } from "./chat-route";
 
 afterEach(() => {
@@ -49,6 +50,22 @@ afterEach(() => {
 });
 
 describe("ChatRoute", () => {
+  it("a chat that is gone or another person's offers a new chat, not Retry", async () => {
+    nav.pathname = "/chat/conv-1";
+    nav.search = "";
+    vi.mocked(getConversation).mockRejectedValueOnce(
+      Object.assign(new Error("Conversation conv-1 not found"), { status: 404 }),
+    );
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChatRoute />
+      </QueryClientProvider>,
+    );
+    expect((await screen.findByRole("alert")).textContent).toContain("This chat is not here");
+    expect(screen.getByRole("link", { name: "New chat" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
   it("keeps the thread mounted when a chat made here starts another one", async () => {
     const qc = new QueryClient();
     const tree = () => (
