@@ -1,3 +1,5 @@
+import { visitorHeaders } from "./visitor";
+
 /** Launch access key (ADR-0037): build-time env, else the one the user entered (localStorage). */
 const STORAGE_KEY = "evidencerag.accessKey";
 export const UNAUTHORIZED_EVENT = "evidencerag:unauthorized";
@@ -17,21 +19,23 @@ export function setAccessKey(key: string): void {
   window.localStorage.setItem(STORAGE_KEY, key.trim());
 }
 
-/** Merge the Bearer header into `init`; a no-op when no key is configured. */
-export function withAuth(init?: RequestInit): RequestInit | undefined {
+/** The headers that say who is calling. Every request to the API takes them from here. */
+export function authHeaders(): Record<string, string> {
   const key = getAccessKey();
-  if (!key) return init;
-  return {
-    ...init,
-    headers: {
-      ...(init?.headers as Record<string, string>),
-      Authorization: `Bearer ${key}`,
-    },
-  };
+  return { ...(key ? { Authorization: `Bearer ${key}` } : {}), ...visitorHeaders() };
+}
+
+/** Merge those headers into `init`; a no-op when there are none. */
+export function withAuth(init?: RequestInit): RequestInit | undefined {
+  const headers = authHeaders();
+  if (Object.keys(headers).length === 0) return init;
+  return { ...init, headers: { ...(init?.headers as Record<string, string>), ...headers } };
 }
 
 /** Tell the UI a request was rejected so it can ask for the key. */
-export function notifyUnauthorized(): void {
+export function notifyUnauthorized(code?: string): void {
+  // A missing visitor secret is not solved by an access key.
+  if (code === "visitor_required") return;
   if (typeof window !== "undefined")
     window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
 }

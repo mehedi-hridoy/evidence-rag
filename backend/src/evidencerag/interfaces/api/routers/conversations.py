@@ -104,6 +104,7 @@ async def create_conversation(body: CreateConversationRequest, request: Request)
     state = request.app.state
     conversation = await service.create_conversation(
         state.pool,
+        visitor=request.state.visitor,
         collection_id=body.collection_id,
         pipeline_config_id=body.pipeline_config_id,
         setup=state.chat_setup,
@@ -127,7 +128,12 @@ async def list_conversations(
     except InvalidCursor as exc:
         raise ValidationFailed("Invalid request: query.cursor (invalid_cursor)") from exc
     page = await service.list_conversations(
-        request.app.state.pool, after=after, limit=limit, collection_id=collection_id, q=q
+        request.app.state.pool,
+        visitor=request.state.visitor,
+        after=after,
+        limit=limit,
+        collection_id=collection_id,
+        q=q,
     )
     return ConversationListOut(
         items=[conversation_out(c) for c in page.items],

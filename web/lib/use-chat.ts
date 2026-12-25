@@ -171,9 +171,12 @@ export function useConversation({
 
   const busy = sending || messages.some((m) => m.role === "assistant" && m.status === "streaming");
 
-  /** Resolves true when the message was accepted (so the caller can clear its input). */
+  /**
+   * Resolves true when the message was accepted (so the caller can clear its input). `fresh` leaves
+   * the open conversation and starts a new one in `inCollection`.
+   */
   const send = useCallback(
-    async (text: string, inCollection: string = collectionId): Promise<boolean> => {
+    async (text: string, inCollection: string = collectionId, fresh = false): Promise<boolean> => {
       const content = text.trim();
       if (!content || busy || inFlight.current) return false;
       inFlight.current = true;
@@ -184,8 +187,14 @@ export function useConversation({
         pendingKey.current = { content, key: crypto.randomUUID() };
       }
       try {
-        if (!convId.current) {
+        if (!convId.current || fresh) {
           const c = await createConversation(inCollection);
+          if (convId.current) {
+            abort.current?.abort();
+            streamingGen.current = null;
+            setMessages([]);
+            setOlderBefore(null);
+          }
           convId.current = c.id;
           onCreatedRef.current?.(c.id, inCollection);
           void qc.invalidateQueries({ queryKey: ["conversations"] });

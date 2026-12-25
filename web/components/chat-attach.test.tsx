@@ -304,3 +304,38 @@ describe("drag and drop", () => {
     expect(fireEvent.drop(section, { dataTransfer })).toBe(true);
   });
 });
+
+describe("adding a file while on a sample", () => {
+  const sample: Collection = { ...handbook, id: "s1", name: "Sample book", sample: true };
+
+  it("makes a collection of the reader's own from a new chat, even if the sample was chosen", async () => {
+    setup({
+      collectionId: "s1",
+      newChat: { collections: [sample], selectedId: "s1", chosen: true, onSelect },
+    });
+    attach(file("mine.md"));
+    expect(target()).toBe("Files will go into a new collection, mine");
+    type("What is it?");
+    send();
+    await waitFor(() => expect(chat.send).toHaveBeenCalledWith("What is it?", "n1"));
+    expect(api.uploadDocuments).toHaveBeenCalledWith("n1", expect.anything());
+  });
+
+  it("starts a new chat from a chat about a sample", async () => {
+    setup({ collectionId: "s1", conversationId: "old", sample: true, newChat: undefined });
+    attach(file("mine.md"));
+    type("What is it?");
+    send();
+    await waitFor(() => expect(chat.send).toHaveBeenCalledWith("What is it?", "n1", true));
+    expect(api.uploadDocuments).toHaveBeenCalledWith("n1", expect.anything());
+  });
+
+  it("opens a new chat on the collection when there is no question", async () => {
+    const onOwnCollection = vi.fn();
+    setup({ collectionId: "s1", conversationId: "old", sample: true, newChat: undefined, onOwnCollection });
+    attach(file("mine.md"));
+    send();
+    await waitFor(() => expect(onOwnCollection).toHaveBeenCalledWith("n1"));
+    expect(chat.send).not.toHaveBeenCalled();
+  });
+});

@@ -1,5 +1,5 @@
 /** Thin typed client for the FastAPI backend (ADR-017: the browser calls it directly). */
-import { getAccessKey, notifyUnauthorized, withAuth } from "./access-key";
+import { authHeaders, notifyUnauthorized, withAuth } from "./access-key";
 import type { components } from "./api-schema";
 import { SseHttpError, streamSse, type SseEvent } from "./sse";
 
@@ -50,9 +50,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(0, "network_error", "Cannot reach the API server", true);
   }
-  if (res.status === 401) notifyUnauthorized();
   if (!res.ok) {
     const error = await toError(res);
+    if (res.status === 401) notifyUnauthorized(error.code);
     error.retryAfter = Number(res.headers.get("Retry-After")) || undefined;
     throw error;
   }
@@ -68,9 +68,10 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 // ---- collections and documents (implemented in the backend) ----
 
-export type Collection = Schema["CollectionSummaryOut"];
+/** `sample`: shared by all visitors of the public demo and read only. */
+export type Collection = Omit<Schema["CollectionSummaryOut"], "sample"> & { sample?: boolean };
 export type DocumentSummary = Schema["DocumentOut"];
-export type CollectionList = Schema["CollectionListOut"];
+export type CollectionList = Omit<Schema["CollectionListOut"], "items"> & { items: Collection[] };
 export interface UploadedDocument {
   id: string;
   filename: string;
@@ -245,9 +246,8 @@ export async function streamGeneration(
   fetchImpl?: typeof fetch,
 ): Promise<void> {
   try {
-    const key = getAccessKey();
     await streamSse(`${V1}/generations/${generationId}/events`, {
-      headers: key ? { Authorization: `Bearer ${key}` } : undefined,
+      headers: authHeaders(),
       onEvent,
       signal,
       lastEventId,
@@ -255,8 +255,9 @@ export async function streamGeneration(
     });
   } catch (err) {
     if (err instanceof SseHttpError) {
-      if (err.status === 401) notifyUnauthorized();
-      throw envelopeError(err.status, err.body);
+      const error = envelopeError(err.status, err.body);
+      if (err.status === 401) notifyUnauthorized(error.code);
+      throw error;
     }
     throw new ApiError(0, "network_error", "Lost connection to the API server", true);
   }

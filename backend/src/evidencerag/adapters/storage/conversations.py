@@ -52,12 +52,17 @@ def _to_conversation(row: TupleRow) -> Conversation:
 
 
 async def insert(
-    conn: Conn, *, collection_id: UUID, pipeline_config_id: UUID, title: str | None
+    conn: Conn,
+    *,
+    owner: str | None,
+    collection_id: UUID,
+    pipeline_config_id: UUID,
+    title: str | None,
 ) -> Conversation:
     cur = await conn.execute(
-        "INSERT INTO conversations (collection_id, pipeline_config_id, title)"
-        " VALUES (%s, %s, %s) RETURNING " + _COLS,
-        (collection_id, pipeline_config_id, title),
+        "INSERT INTO conversations (collection_id, pipeline_config_id, title, owner)"
+        " VALUES (%s, %s, %s, %s) RETURNING " + _COLS,
+        (collection_id, pipeline_config_id, title, owner),
     )
     row = await cur.fetchone()
     if row is None:
@@ -77,6 +82,7 @@ async def get(conn: Conn, conversation_id: UUID) -> Conversation | None:
 async def list_page(
     conn: Conn,
     *,
+    owner: str | None,
     after: tuple[datetime, UUID] | None,
     limit: int,
     collection_id: UUID | None = None,
@@ -86,6 +92,7 @@ async def list_page(
 
     ``patterns`` (from ``like_patterns``) keeps the chats where all of them occur in the title,
     or all in one message (user text, or the shown answer).
+    ``owner``: only that owner's chats. None (demo off): all.
     """
     ts, last_id = after if after is not None else (None, None)
     query = (
@@ -97,6 +104,9 @@ async def list_page(
         " AND (%s::uuid IS NULL OR collection_id = %s)"
     )
     params: list[object] = [ts, ts, last_id, collection_id, collection_id]
+    if owner is not None:
+        query += " AND owner = %s"
+        params.append(owner)
     if patterns is not None:
         query += _SEARCH
         params += [_ZERO_WIDTH, patterns, _ZERO_WIDTH, patterns]

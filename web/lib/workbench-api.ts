@@ -15,7 +15,6 @@ async function requestWithStatus<T>(path: string, init?: RequestInit): Promise<{
   } catch {
     throw new ApiError(0, "network_error", "Cannot reach the API server", true);
   }
-  if (res.status === 401) notifyUnauthorized();
   if (!res.ok) {
     let body: unknown = null;
     try {
@@ -23,7 +22,9 @@ async function requestWithStatus<T>(path: string, init?: RequestInit): Promise<{
     } catch {
       /* non-JSON error body */
     }
-    throw envelopeError(res.status, body);
+    const error = envelopeError(res.status, body);
+    if (res.status === 401) notifyUnauthorized(error.code);
+    throw error;
   }
   return { data: (await res.json()) as T, status: res.status };
 }

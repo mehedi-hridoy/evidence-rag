@@ -52,6 +52,7 @@ from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import ContextChunk
 from evidencerag.domain.trace import GenerateStage, VerifyStage
 from evidencerag.domain.verification import LlmCallRecord, Verdict
+from evidencerag.domain.visitor import Visitor
 from evidencerag.services.config import ChatSetup, load_chat_config
 from evidencerag.services.document_requests import read_request
 from evidencerag.services.engine import (
@@ -113,6 +114,7 @@ def _check_text(name: str, value: str) -> None:
 async def create_conversation(
     pool: Pool,
     *,
+    visitor: Visitor | None,
     collection_id: UUID,
     pipeline_config_id: UUID | None,
     setup: ChatSetup,
@@ -127,7 +129,11 @@ async def create_conversation(
         config_id = pipeline_config_id or default_config_id
         await load_chat_config(conn, config_id)  # 404 / 422 when unusable
         return await repo.insert(
-            conn, collection_id=collection_id, pipeline_config_id=config_id, title=title
+            conn,
+            owner=None if visitor is None else visitor.owner,
+            collection_id=collection_id,
+            pipeline_config_id=config_id,
+            title=title,
         )
 
 
@@ -140,6 +146,7 @@ class ConversationPage:
 async def list_conversations(
     pool: Pool,
     *,
+    visitor: Visitor | None,
     after: tuple[datetime, UUID] | None,
     limit: int,
     collection_id: UUID | None = None,
@@ -149,7 +156,12 @@ async def list_conversations(
     patterns = None if q is None else repo.like_patterns(q.split())
     async with pool.connection() as conn:
         rows = await repo.list_page(
-            conn, after=after, limit=limit + 1, collection_id=collection_id, patterns=patterns
+            conn,
+            owner=None if visitor is None else visitor.owner,
+            after=after,
+            limit=limit + 1,
+            collection_id=collection_id,
+            patterns=patterns,
         )
     if len(rows) > limit:
         items = rows[:limit]

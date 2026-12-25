@@ -62,6 +62,10 @@ export interface ChatPanelProps {
   newChat?: NewChatTarget;
   /** Name of an existing chat's collection. */
   collectionName?: string;
+  /** An existing chat is about a sample: added files cannot go there. */
+  sample?: boolean;
+  /** Files added from such a chat, with no question, are ready in this collection. */
+  onOwnCollection?: (id: string) => void;
   /** Why the composer cannot be used, if it cannot. */
   notice?: React.ReactNode;
 }
@@ -77,6 +81,8 @@ export function ChatPanel({
   onReload,
   newChat,
   collectionName: chatCollection,
+  sample = false,
+  onOwnCollection,
   notice,
 }: ChatPanelProps) {
   const chat = useConversation({
@@ -112,10 +118,12 @@ export function ChatPanel({
   };
 
   // Where attached files will go. Null: a new collection named after the first one.
-  const target = !newChat
-    ? collectionId
+  const picked = !newChat
+    ? (attach.createdId ?? (sample ? null : collectionId))
     : (attach.createdId ??
       (choice !== undefined ? choice : newChat.chosen ? newChat.selectedId : null));
+  // Nothing can be added to a sample, so those files start a collection of the reader's own.
+  const target = newChat?.collections.some((c) => c.id === picked && c.sample) ? null : picked;
   const newName = attached
     ? collectionName(
         attach.files[0].name,
@@ -182,17 +190,20 @@ export function ChatPanel({
     attach.setStep((s) => s ?? (target ? "uploading" : "creating"));
     const id = await running;
     if (!id) return;
+    // A chat stays about one collection: from a sample chat the files start a new chat.
+    const moving = !newChat && sample;
     if (!sent.trim()) {
       // No question: the files are ready, the reader writes one now. Never invented.
       attach.clear();
       setChoice(undefined);
       newChat?.onSelect(id);
+      if (moving) onOwnCollection?.(id);
       setFocusAsk((n) => n + 1);
       return;
     }
     attach.setStep("asking");
     toBottom();
-    const ok = await chat.send(sent, id);
+    const ok = await (moving ? chat.send(sent, id, true) : chat.send(sent, id));
     attach.setStep(null);
     if (!ok) return;
     attach.clear();
@@ -409,7 +420,8 @@ export function ChatPanel({
           footer={
             newChat && (newChat.collections.length > 0 || attached) ? (
               <CollectionPicker
-                collections={newChat.collections}
+                // Files cannot go into a sample, so samples are not offered for them.
+                collections={attached ? newChat.collections.filter((c) => !c.sample) : newChat.collections}
                 selectedId={attached ? target : newChat.selectedId}
                 newName={newName}
                 onSelect={(id) => {

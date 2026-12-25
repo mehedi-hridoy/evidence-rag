@@ -218,3 +218,30 @@ describe("useConversation", () => {
     expect(m.sendMessage.mock.calls[0][2]).toBe(m.sendMessage.mock.calls[1][2]);
   });
 });
+
+describe("a fresh conversation", () => {
+  it("leaves the open chat and starts one on the other collection", async () => {
+    m.listMessages.mockResolvedValue({ items: [user, assistant("completed", "Hi.")], next_before_seq: null });
+    m.createConversation.mockResolvedValue({ id: "new" } as Awaited<ReturnType<typeof api.createConversation>>);
+    m.sendMessage.mockResolvedValue({
+      user_message: { ...user, id: "u2" },
+      assistant_message_id: "a2",
+      generation_id: "g2",
+      events_url: "",
+    });
+    m.streamGeneration.mockResolvedValue();
+    const onCreated = vi.fn();
+    const { result } = renderHook(
+      () => useConversation({ collectionId: "sample", initialConversationId: "old", onCreated }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+    await act(async () => {
+      await result.current.send("q2", "mine", true);
+    });
+    expect(m.createConversation).toHaveBeenCalledWith("mine");
+    expect(m.sendMessage.mock.calls[0][0]).toBe("new");
+    expect(onCreated).toHaveBeenCalledWith("new", "mine");
+    expect(result.current.messages.map((x) => x.id)).not.toContain("a1");
+  });
+});

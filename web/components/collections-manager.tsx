@@ -23,6 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { IndexBuildControl } from "@/components/index-build-control";
+import { SampleTag } from "@/components/sample-tag";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const isNotFound = (e: unknown) => e instanceof ApiError && e.notFound;
@@ -235,31 +236,34 @@ export function CollectionsManager({
                 >
                   <span className="truncate">{c.name}</span>
                   <span className="text-xs text-muted">({c.document_count})</span>
+                  {c.sample && <SampleTag />}
                 </button>
               )}
-              <span className={reveal}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Rename ${c.name}`}
-                  title="Rename"
-                  onClick={() => {
-                    rename.reset();
-                    setRenamingId(c.id);
-                  }}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${c.name}`}
-                  title="Delete"
-                  onClick={() => setPending({ kind: "collection", id: c.id, name: c.name })}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </span>
+              {!c.sample && (
+                <span className={reveal}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Rename ${c.name}`}
+                    title="Rename"
+                    onClick={() => {
+                      rename.reset();
+                      setRenamingId(c.id);
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${c.name}`}
+                    title="Delete"
+                    onClick={() => setPending({ kind: "collection", id: c.id, name: c.name })}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -286,11 +290,13 @@ export function CollectionsManager({
                   e.target.value = "";
                 }}
               />
-              <Button size="sm" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
-                <Upload className="h-3.5 w-3.5" />
-                {upload.isPending ? "Uploading..." : "Upload documents"}
-              </Button>
-              {current && (
+              {!current?.sample && (
+                <Button size="sm" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+                  <Upload className="h-3.5 w-3.5" />
+                  {upload.isPending ? "Uploading..." : "Upload documents"}
+                </Button>
+              )}
+              {current && !current.sample && (
                 <IndexBuildControl
                   key={current.id}
                   collectionId={current.id}
@@ -310,7 +316,12 @@ export function CollectionsManager({
                 )
               )}
             </div>
-            {current && current.active_build_id === null && (
+            {current?.sample && (
+              <p className="text-sm text-muted">
+                This is a sample that everyone can read. To add your own files, create a collection.
+              </p>
+            )}
+            {current && !current.sample && current.active_build_id === null && (
               <p className="text-sm text-muted">
                 Ask is available once an index build is ready. Upload documents, then build the index.
               </p>
@@ -349,19 +360,21 @@ export function CollectionsManager({
                   <span className="min-w-0 flex-1 truncate" title={d.filename}>
                     {d.filename}
                   </span>
-                  <span className={reveal}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete ${d.filename}`}
-                      title="Delete"
-                      onClick={() =>
-                        setPending({ kind: "document", cid: selectedId, id: d.id, name: d.filename })
-                      }
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </span>
+                  {!current?.sample && (
+                    <span className={reveal}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete ${d.filename}`}
+                        title="Delete"
+                        onClick={() =>
+                          setPending({ kind: "document", cid: selectedId, id: d.id, name: d.filename })
+                        }
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

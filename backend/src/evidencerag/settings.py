@@ -121,6 +121,10 @@ class Settings(BaseSettings):
 
     db_pool_max: int = 10
 
+    # Public demo (ADR-0069): private spaces for strangers. Startup refuses it with docs
+    # exposed, rate limits off or no trusted proxy.
+    demo: bool = False
+
     # /docs, /redoc, /openapi.json. Prod sets EVIDENCERAG_EXPOSE_DOCS=false.
     expose_docs: bool = True
 

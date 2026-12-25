@@ -105,6 +105,30 @@ If the update changes the `db` image, follow "Upgrading the Postgres image" belo
 
 Logs: `dcp logs -f --tail=100 api` (also `web`, `caddy`, `db`).
 
+## Public demo: private spaces (ADR-0069)
+
+`EVIDENCERAG_DEMO=true` gives every browser its own space: visitors see only what they added,
+plus the sample collections. Runs, comparisons, evaluation and pipeline configs are closed.
+Data that exists already belongs to the operator and is shown to nobody.
+
+Startup fails unless all of these hold:
+
+- `EVIDENCERAG_EXPOSE_DOCS=false`
+- rate limits are on (`EVIDENCERAG_RATE_LIMIT_ENABLED`, on by default)
+- `EVIDENCERAG_TRUSTED_PROXIES` lists the proxy in front of the API (JSON list of CIDRs)
+
+Turn it on only together with web pages that send the `X-Visitor` header. Visitors have no
+access key, so leave `EVIDENCERAG_ACCESS_KEYS` empty on the demo (the compose prod override
+currently requires a value; set the variables directly on the host that serves the demo).
+
+Samples are chosen on the server, not over HTTP (the id or the name of a collection):
+
+    evidencerag samples mark "My sample"
+    evidencerag samples unmark "My sample"
+
+Visitors can read a sample and chat with it, but not change it. A collection that a visitor
+made cannot be marked. Daily limits, expiry and login are not built yet.
+
 ## Upgrading the Postgres image (18.2 to 18.7, #204)
 Same major version and same Debian release, so an existing `pgdata` volume starts on the new image without a dump and restore, and no reindex is needed. Take a backup first, outside the repo.
 

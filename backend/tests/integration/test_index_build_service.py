@@ -57,7 +57,7 @@ class GatedEmbedder(FakeEmbedder):
 
 async def _seed(pool: Pool, texts: Sequence[str]) -> UUID:
     async with pool.connection() as conn, conn.transaction():
-        coll = await collections_repo.insert(conn, "c")
+        coll = await collections_repo.insert(conn, "c", owner=None)
         for t in texts:
             await documents_repo.insert_or_get(
                 conn,
@@ -369,7 +369,7 @@ def test_stale_building_row_is_failed_and_rebuilt(migrated_db_url: str) -> None:
 def test_empty_collection_doc_with_zero_chunks_and_activate_errors(migrated_db_url: str) -> None:
     async def scenario(pool: Pool) -> None:
         async with pool.connection() as conn:
-            empty = await collections_repo.insert(conn, "empty")
+            empty = await collections_repo.insert(conn, "empty", owner=None)
         _, emb = _embedder(pool)
         with pytest.raises(CollectionEmpty):
             await svc.build_index(

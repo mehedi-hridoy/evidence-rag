@@ -4,6 +4,7 @@ import { Check, ChevronDown } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { Collection } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { SampleTag } from "@/components/sample-tag";
 
 const MAX_LIST = 208;
 /** Search box, padding and gap around the list. */
@@ -84,7 +85,7 @@ export function CollectionPicker({
         type="button"
         aria-haspopup="dialog"
         aria-expanded={open}
-        aria-label={`Collection: ${label ?? "none selected"}`}
+        aria-label={`Collection: ${label ?? "none selected"}${current?.sample ? " (sample)" : ""}`}
         className="flex h-9 max-w-full items-center gap-1 rounded-full border border-line px-3 text-sm text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500"
         onClick={(e) => {
           if (open) return close();
@@ -94,6 +95,7 @@ export function CollectionPicker({
         }}
       >
         <span className="truncate">{label ?? "Choose a collection"}</span>
+        {current?.sample && <SampleTag />}
         <ChevronDown className="h-4 w-4 shrink-0" />
       </button>
       {open && (
@@ -146,6 +148,7 @@ export function CollectionPicker({
                   }}
                 >
                   <span className="min-w-0 flex-1 truncate">{c.name}</span>
+                  {c.sample && <SampleTag />}
                   {c.active_build_id === null && (
                     <span className="shrink-0 text-xs text-muted">no index</span>
                   )}

@@ -1,6 +1,7 @@
 import asyncio
 from pathlib import Path
 from typing import Annotated
+from uuid import UUID
 
 import typer
 
@@ -86,7 +87,9 @@ async def _find_or_create_collection(
         found = await collections_repo.get_by_name(conn, name)
     if found is not None or not create:
         return found
-    return await collections_service.create_collection(pool, name, test_data=test_data)
+    return await collections_service.create_collection(
+        pool, name, visitor=None, test_data=test_data
+    )
 
 
 async def _ingest(
@@ -193,6 +196,42 @@ def build(
         f"build {b.id} {b.status.value} ({state}): {outcome.chunks} chunks, "
         f"{outcome.embedded} embedded, {outcome.cache_hits} cache hits"
     )
+
+
+samples = typer.Typer(no_args_is_help=True, help="Sample collections of the public demo.")
+app.add_typer(samples, name="samples")
+
+CollectionRef = Annotated[str, typer.Argument(help="Collection id or name.")]
+
+
+async def _set_sample(ref: str, settings: Settings, *, sample: bool) -> UUID:
+    pool = create_pool(settings.database_url)
+    await pool.open(wait=True)
+    try:
+        return await collections_service.set_sample(pool, ref, sample=sample)
+    finally:
+        await pool.close()
+
+
+def _run_set_sample(ref: str, *, sample: bool) -> None:
+    try:
+        collection_id = asyncio.run(_set_sample(ref, Settings(), sample=sample))
+    except ServiceError as exc:
+        typer.echo(f"error: {exc.message}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"{'marked' if sample else 'unmarked'} sample: {collection_id}")
+
+
+@samples.command("mark")
+def samples_mark(collection: CollectionRef) -> None:
+    """Show a collection to every visitor of the demo, read only."""
+    _run_set_sample(collection, sample=True)
+
+
+@samples.command("unmark")
+def samples_unmark(collection: CollectionRef) -> None:
+    """Make a sample the operator's own again (hidden from visitors)."""
+    _run_set_sample(collection, sample=False)
 
 
 def _repo_root() -> Path:

@@ -621,6 +621,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Sample */
+            sample: boolean;
             /** Test Data */
             test_data: boolean;
         };
@@ -2425,7 +2427,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        [key: string]: string;
+                        [key: string]: string | boolean;
                     };
                 };
             };

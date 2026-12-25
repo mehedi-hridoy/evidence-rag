@@ -43,6 +43,34 @@ def parse_keys(raw: str) -> list[str]:
     return [k.strip() for k in raw.split(",") if k.strip()]
 
 
+def parse_networks(cidrs: Sequence[str]) -> list[_IPNet]:
+    return [ipaddress.ip_network(c, strict=False) for c in cidrs]
+
+
+def _is_trusted(ip: str, trusted: Sequence[_IPNet]) -> bool:
+    try:
+        addr = ipaddress.ip_address(ip)
+    except ValueError:
+        return False
+    return any(addr in net for net in trusted if net.version == addr.version)
+
+
+def client_network(scope: Scope, trusted: Sequence[_IPNet]) -> str:
+    """The caller's IP (IPv6 by /64), from X-Forwarded-For only behind a trusted proxy."""
+    peer = scope.get("client")
+    ip = str(peer[0]) if peer else "unknown"
+    if trusted and _is_trusted(ip, trusted):
+        for name, value in scope["headers"]:
+            if name == b"x-forwarded-for":
+                hops = [h.strip() for h in value.decode("latin-1").split(",") if h.strip()]
+                for hop in reversed(hops):
+                    if not _is_trusted(hop, trusted):
+                        ip = hop
+                        break
+                break
+    return _group_ipv6(ip)
+
+
 def _digest(value: str) -> bytes:
     return hashlib.sha256(value.encode()).digest()
 
@@ -60,7 +88,7 @@ class AccessControlMiddleware:
     ) -> None:
         self.app = app
         self.key_digests = [_digest(k) for k in access_keys]
-        self.trusted = [ipaddress.ip_network(c, strict=False) for c in trusted_proxies]
+        self.trusted = parse_networks(trusted_proxies)
         self.limiter = TokenBucketLimiter(rates) if rate_limit_enabled else None
         self.clock = clock
 
@@ -79,7 +107,7 @@ class AccessControlMiddleware:
         if self.limiter is not None:
             category = category_for(method, path)
             now = self.clock()
-            client = self._client_id(scope)
+            client = client_network(scope, self.trusted)
             wait = self.limiter.acquire(client, category, now)
             if wait == 0.0 and category == "messages":
                 wait = self.limiter.acquire("*", "messages_global", now)
@@ -117,27 +145,6 @@ class AccessControlMiddleware:
         for digest in self.key_digests:  # no early exit; equal-length digests hide key length
             ok |= hmac.compare_digest(candidate, digest)
         return ok
-
-    def _is_trusted(self, ip: str) -> bool:
-        try:
-            addr = ipaddress.ip_address(ip)
-        except ValueError:
-            return False
-        return any(addr in net for net in self.trusted if net.version == addr.version)
-
-    def _client_id(self, scope: Scope) -> str:
-        peer = scope.get("client")
-        ip = str(peer[0]) if peer else "unknown"
-        if self.trusted and self._is_trusted(ip):
-            for name, value in scope["headers"]:
-                if name == b"x-forwarded-for":
-                    hops = [h.strip() for h in value.decode("latin-1").split(",") if h.strip()]
-                    for hop in reversed(hops):
-                        if not self._is_trusted(hop):
-                            ip = hop
-                            break
-                    break
-        return _group_ipv6(ip)
 
 
 def _group_ipv6(ip: str) -> str:
