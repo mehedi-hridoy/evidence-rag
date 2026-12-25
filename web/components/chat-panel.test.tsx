@@ -97,18 +97,21 @@ describe("ChatPanel", () => {
     expect(el.scrollTop).toBe(1000);
   });
 
-  it("shows that it is searching, counts, and then says it is writing", () => {
+  it("shows that it is searching, counts, and then says how many passages it reads", () => {
     vi.useFakeTimers();
     chat.messages = [answer("")];
     const view = render(panel());
     expect(screen.getByRole("status").textContent).toBe("Searching your documents...");
-    act(() => void vi.advanceTimersByTime(20_000));
+    act(() => void vi.advanceTimersByTime(4_000));
+    expect(screen.queryByTestId("elapsed")).toBeNull();
+    act(() => void vi.advanceTimersByTime(16_000));
     expect(screen.getByTestId("elapsed").textContent).toBe("20s");
     expect(screen.getByText(/can take a minute or more/)).toBeTruthy();
 
     const source = { marker: "c1", chunk_id: null, document_id: null, filename: null, start_char: null, end_char: null };
     chat.messages = [answer("", { sources: { c1: source } })];
     view.rerender(panel());
-    expect(screen.getByRole("status").textContent).toContain("Writing the answer...");
+    expect(screen.getByRole("status").textContent).toContain("Reading 1 passage...");
+    expect(screen.getByTestId("elapsed").getAttribute("aria-hidden")).toBe("true");
   });
 });
