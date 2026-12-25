@@ -1,6 +1,6 @@
 # ADR-0063: Search Again in the Language of the Documents, and Name the Files
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-25, by the tech-lead agent under the user's standing delegation)
 - **Date:** 2026-12-25
 - **Relates to:** ADR-0044 (languages), ADR-0062 (second look)
 - **Supersedes:** only the budget of the second look in ADR-0062

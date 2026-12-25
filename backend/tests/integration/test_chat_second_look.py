@@ -44,10 +44,10 @@ def _collection(db_url: str) -> UUID:
     return seed_index(db_url, docs=docs, chunker=fat_chunker(330, 200))
 
 
-def _ask(db_url: str, llm: Scripted) -> dict[str, Any]:
+def _chat(db_url: str, coll: UUID, llm: Scripted, question: str) -> dict[str, Any]:
     with running(db_url, llm=llm) as srv:
         client = srv.client()
-        r = send(client, new_conversation(client, _collection(db_url)), "Which note has word7?")
+        r = send(client, new_conversation(client, coll), question)
         assert r.status_code == 202, r.text
         gid = r.json()["generation_id"]
         events = read_events(client, gid)
@@ -58,6 +58,10 @@ def _ask(db_url: str, llm: Scripted) -> dict[str, Any]:
         gid,
     )
     return {"events": events, "stages": stages}
+
+
+def _ask(db_url: str, llm: Scripted) -> dict[str, Any]:
+    return _chat(db_url, _collection(db_url), llm, "Which note has word7?")
 
 
 def _shown(got: dict[str, Any]) -> str:
@@ -99,16 +103,6 @@ def test_a_model_that_repeats_itself_is_stopped(migrated_db_url: str) -> None:
     assert done["finish_reason"] == "length"
 
 
-def _chat(db_url: str, coll: UUID, llm: Scripted, question: str) -> dict[str, Any]:
-    with running(db_url, llm=llm) as srv:
-        client = srv.client()
-        r = send(client, new_conversation(client, coll), question)
-        gid = r.json()["generation_id"]
-        events = read_events(client, gid)
-        wait_status(db_url, gid, {"completed"})
-    return {"events": events}
-
-
 def test_a_question_in_another_language_is_translated_to_search_again(
     migrated_db_url: str,
 ) -> None:
@@ -117,6 +111,9 @@ def test_a_question_in_another_language_is_translated_to_search_again(
     assert _shown(got) == "সাত নম্বর নোট। [c1]"
     second = [f.data for f in got["events"] if f.event == "retrieval.completed"][1]
     assert second["query"] == "Which note has word7?"
+    # The trace is of the translated search only: every meaning match is among the merged ones.
+    vector, fused = ({h["chunk"] for h in got["stages"][s]["hits"]} for s in ("vector", "fused"))
+    assert vector <= fused
     previews = [c["preview"][:40] for c in second["candidates"]]
     assert any("word7 " in p for p in previews), previews  # the fake embedder ranks at random
     assert "কোন নোটে সাত আছে?" in llm.prompts[2]  # answered in the person's own words

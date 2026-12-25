@@ -493,8 +493,10 @@ async def _translate(
                 temperature=0.0,
                 max_tokens=120,
             )
-    except (LLMError, TimeoutError):
+    except Exception:  # anything provider-side: a refusal or the original words still work
         logger.warning("question translation failed; searching with the original", exc_info=True)
+        return None
+    if "\x00" in done.text:  # a trace cannot store it
         return None
     translated, fell_back = parse_rewrite(done.text, query)
     return None if fell_back else translated
@@ -515,7 +517,12 @@ async def _look_further(
     """The next passages the model has not seen, by meaning and by shared words together. None when
     there are no others."""
     t0 = time.perf_counter()
-    query = await _translate(deps, config, before.query, before.chunks)
+    # Latin-letter Bangla was tried before the first look: a second wait would not help.
+    query = (
+        None
+        if is_banglish(before.query)
+        else await _translate(deps, config, before.query, before.chunks)
+    )
     translation = query or translation
     translate_ms = _ms(t0)
     words = replace(
@@ -530,6 +537,7 @@ async def _look_further(
             embedder=deps.query_embedder,
             lexical=deps.lexical,
         )
+        vector = before.vector
         rankings = [retrieved.hits, by_words.hits]
         if query is not None:
             translated = await retrieve(
@@ -542,6 +550,7 @@ async def _look_further(
             )
             # The first search did not help; the translated one leads.
             rankings = [translated.hits, by_words.hits]
+            vector = translated.vector
         hits = rrf(rankings, limit=2 * config.retrieval.k)
         ranked = await chunks_repo.load_context(conn, hits)
     seen = {c.chunk_id for c in before.chunks}
@@ -574,6 +583,7 @@ async def _look_further(
     )
     return replace(
         before,
+        vector=vector,
         bm25=by_words.bm25,
         fused=fused,
         rerank=None,

@@ -118,9 +118,22 @@ def test_document_dominant_language_rule() -> None:
 
 
 def test_is_banglish() -> None:
-    for text in ("kevin ke koto mash er jail dise", "ei boi ta ki niye", "boi er lekhok ke"):
+    for text in (
+        "kevin ke koto mash er jail dise",
+        "ei boi ta ki niye",
+        "boi er lekhok ke",
+        "ami bangla te jante chai kevin koto din jail e chilo",
+    ):
         assert is_banglish(text), text
-    for text in ("what is the key to a door", "who is Ken", "ke", "", "কেভিন কে"):
+    for text in (
+        "what is the key to a door",
+        "who is Ken",
+        "What is the ER ETA?",
+        "who is Den Kar",
+        "ke",
+        "",
+        "কেভিন কে",
+    ):
         assert not is_banglish(text), text
 
 
