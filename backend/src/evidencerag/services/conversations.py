@@ -615,6 +615,7 @@ async def run_generation(
                     seed=seed,
                     overview_of=about,
                     chat_rules=True,
+                    several_files=len(documents) > 1,
                 )
                 try:
                     async for ev in events:

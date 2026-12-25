@@ -114,6 +114,7 @@ def fit_history(
     sample: bool = False,
     chapter: str | None = None,
     name_files: bool = False,
+    translation: str | None = None,
 ) -> list[Turn]:
     """Drop the oldest history turns until the whole prompt fits ``num_ctx - reserve``.
 
@@ -130,6 +131,7 @@ def fit_history(
             sample=sample,
             chapter=chapter,
             name_files=name_files,
+            translation=translation,
         )
         if prompt_tokens(messages) <= limit:
             return kept
@@ -167,18 +169,20 @@ def render_prompt(
     sample: bool = False,
     chapter: str | None = None,
     name_files: bool = False,
+    translation: str | None = None,
 ) -> tuple[Message, ...]:
     """System prompt, history turns, then one user message holding the blocks and the question.
 
-    Each block starts a line with its label: ``[c1] text``. ``name_files``: when the blocks come
-    from several files, each also says which: ``[c1] (from "Gray Hat Python") text``.
+    Each block starts a line with its label: ``[c1] text``. ``name_files``: each also says
+    which file it is from: ``[c1] (from "Gray Hat Python") text``. ``translation``: the question in
+    the language of the blocks, shown next to the original.
     """
-    several = name_files and len({c.document_id for c in chunks}) > 1
     blocks = "\n\n".join(
-        f"[{c.marker}] " + (f'(from "{file_title(c.filename)}") ' if several else "") + c.text
+        f"[{c.marker}] " + (f'(from "{file_title(c.filename)}") ' if name_files else "") + c.text
         for c in chunks
     )
-    final = f"Context:\n\n{blocks}\n\nQuestion: {question}"
+    asked = question if translation is None else f"{question}\n(It means: {translation})"
+    final = f"Context:\n\n{blocks}\n\nQuestion: {asked}"
     system = (
         overview_prompt(sample=sample, chapter=chapter) if overview else system_prompt(question)
     )

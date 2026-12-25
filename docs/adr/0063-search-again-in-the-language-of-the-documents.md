@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-25
 - **Relates to:** ADR-0044 (languages), ADR-0062 (second look)
+- **Supersedes:** only the budget of the second look in ADR-0062
 
 ## Context
 
@@ -20,11 +21,12 @@ Tried with English books:
 
 ## Decision
 
-1. Chat only. On the second look, if the question is in another language than the passages found (English or Bangla), the model translates it. Then meaning search and word search run with the translation. The answer is still written for the original question, in its language.
-2. A question counts as Latin-letter Bangla if at least two words, and a third of all words, are on a short list. It is answered in Bangla script. No golden question matches the list, so evaluation prompts do not change.
+1. Chat only. On the second look, if the question is in another language than the passages found (English or Bangla), the model translates it. Then meaning search and word search run with the translation. The model is shown the question and its translation, and answers in the language of the question.
+2. A question counts as Latin-letter Bangla if at least two words, and a third of all words, are on a short list. It is translated before the first look, because search finds little for it, and it is answered in Bangla script. No golden question matches the list, so evaluation prompts do not change.
 3. If translating fails or takes over 40 s, the second look searches with the original words.
-4. When the passages come from several files, each block names its file. Chat only.
-5. The trace shows the translation as the rewritten question.
+4. When a chat has several files, each block names its file. Chat only.
+5. The second look (ADR-0062) reads up to 1.5 times the budget, because it is the last chance before a refusal.
+6. The trace shows the translation as the rewritten question.
 
 ## Consequences (trade-offs accepted)
 

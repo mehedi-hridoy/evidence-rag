@@ -31,6 +31,7 @@ class Scripted(RecordingLLM):
         self.prompts: list[str] = []
 
     async def stream(self, messages: Any, model: str, **kwargs: Any) -> Any:
+        self.last_messages = list(messages)
         self.prompts.append(messages[-1].content)
         text = self.texts[len(self.prompts) - 1]
         for at in range(0, len(text), 5):
@@ -142,3 +143,13 @@ def test_a_failing_second_look_keeps_the_refusal(migrated_db_url: str) -> None:
     got = _ask(migrated_db_url, Failing(ABSTAIN_PHRASE))
     assert _shown(got) == ABSTAIN_PHRASE
     assert "fused" not in got["stages"]  # the trace is of the look that answered
+
+
+def test_bangla_in_latin_letters_is_translated_first(migrated_db_url: str) -> None:
+    llm = Scripted("Which note has word7?", "সাত নম্বর নোট। [c1]")
+    got = _chat(migrated_db_url, _collection(migrated_db_url), llm, "word7 kon note e ache bolo")
+    assert _shown(got) == "সাত নম্বর নোট। [c1]"
+    found = [f.data for f in got["events"] if f.event == "retrieval.completed"]
+    assert [f["query"] for f in found] == ["Which note has word7?"]
+    assert "word7 kon note e ache bolo\n(It means: Which note has word7?)" in llm.prompts[1]
+    assert "in Bangla script" in llm.last_messages[0].content

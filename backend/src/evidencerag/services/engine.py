@@ -194,6 +194,9 @@ OVERVIEW_FACTOR = 2
 OVERVIEW_WINDOW_SHARE = 1 / 3
 # Short, but a laptop reads and writes slowly.
 TRANSLATE_TIMEOUT_S = 40.0
+# The last chance before a refusal reads a little more than the first look.
+SECOND_LOOK_FACTOR = 1.5
+TRANSLATE_FROM = 5  # passages that show which language the documents are in
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -247,6 +250,7 @@ async def answer_question(
     seed: int = LLM_SEED,
     overview_of: OverviewOf | None = None,
     chat_rules: bool = False,
+    several_files: bool = False,
 ) -> AsyncGenerator[EngineEvent, None]:
     """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions.
 
@@ -254,7 +258,8 @@ async def answer_question(
     ``overview_of``: read across a document or chapter instead of searching. Chat only.
     ``chat_rules``: for chat, never for evaluation. Before refusing, read the next passages once: a
     second ``Prepared`` then replaces the first. End an answer that repeats itself (both ADR-0062).
-    Name the file of each passage when there are several (ADR-0063)."""
+    Translate a question typed in Latin-letter Bangla, and with ``several_files`` name the file of
+    each passage (both ADR-0063)."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
     shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
              for t in history]  # fmt: skip
@@ -276,6 +281,7 @@ async def answer_question(
     else:
         rewrite, rewrite_call = await _rewrite(deps, config, kept, question)
     query = question if rewrite is None else rewrite.rewritten
+    translation: str | None = None
     t0 = time.perf_counter()
     if overview_of is not None:
         retrieved, ranked, partial = await _read_across(deps, config, build, overview_of)
@@ -293,6 +299,23 @@ async def answer_question(
                 ranked = await chunks_repo.load_context(conn, retrieved.hits)
             except LookupError as exc:
                 raise EngineError(str(exc)) from exc
+        if chat_rules and is_banglish(query):
+            # Search finds little for it; the passages found still tell the documents' language.
+            t1 = time.perf_counter()
+            translation = await _translate(deps, config, query, ranked[:TRANSLATE_FROM])
+            if translation is not None:
+                query = translation
+                rewrite = RewriteStage(original=question, rewritten=translation, latency_ms=_ms(t1))
+                async with deps.pool.connection() as conn:
+                    retrieved = await retrieve(
+                        conn,
+                        build=build,
+                        query=query,
+                        config=config.retrieval,
+                        embedder=deps.query_embedder,
+                        lexical=deps.lexical,
+                    )
+                    ranked = await chunks_repo.load_context(conn, retrieved.hits)
     rerank_stage: RerankStage | None = None
     rr = config.retrieval.rerank
     if rr is not None and rr.enabled and not overview:
@@ -315,7 +338,8 @@ async def answer_question(
             overview=overview,
             sample=partial,
             chapter=chapter_title,
-            name_files=chat_rules,
+            name_files=several_files,
+            translation=translation,
         )
     except ContextOverflow as exc:
         raise ContextWindowExceeded(str(exc)) from exc
@@ -330,7 +354,8 @@ async def answer_question(
         overview=overview,
         sample=partial,
         chapter=chapter_title,
-        name_files=chat_rules,
+        name_files=several_files,
+        translation=translation,
     )
     prepared = Prepared(
         vector=retrieved.vector,
@@ -400,7 +425,10 @@ async def answer_question(
         return
 
     # ADR-0062: the refusal was held back, so nothing has been shown yet.
-    wider = await _look_further(deps, config, build, prepared, retrieved, question, kept)
+    wider = await _look_further(
+        deps, config, build, prepared, retrieved, question, kept,
+        several_files=several_files, translation=translation,
+    )  # fmt: skip
     if wider is None:
         yield TextDelta(text=first.text)
         yield first
@@ -448,21 +476,19 @@ def _with_first_call(answered: Answered, first: Answered) -> Answered:
 
 
 async def _translate(
-    deps: EngineDeps, config: ChatConfig, question: str, before: Prepared
+    deps: EngineDeps, config: ChatConfig, query: str, passages: Sequence[ContextChunk]
 ) -> str | None:
-    """The question in the language of the passages found, when that is another language. None when
-    it is the same, or the model fails: the second look then searches with the same words."""
-    asked = "bn" if is_banglish(before.query) else text_language(before.query)
-    found = text_language("\n".join(c.text for c in before.chunks))
-    if found == asked and not is_banglish(before.query):
-        return None
+    """``query`` in the language of the passages found, when that is another language. None when it
+    is the same, or the model fails: the original words are then used."""
+    asked = "banglish" if is_banglish(query) else text_language(query)
+    found = text_language("\n".join(c.text for c in passages))
     target = {"en": "English", "bn": "Bangla"}.get(found)
-    if target is None:
+    if target is None or found == asked:
         return None
     try:
         async with asyncio.timeout(TRANSLATE_TIMEOUT_S):
             done = await deps.llm.complete(
-                list(build_translation_prompt(before.query, target)),
+                list(build_translation_prompt(query, target)),
                 config.model,
                 temperature=0.0,
                 max_tokens=120,
@@ -470,8 +496,8 @@ async def _translate(
     except (LLMError, TimeoutError):
         logger.warning("question translation failed; searching with the original", exc_info=True)
         return None
-    query, fell_back = parse_rewrite(done.text, question)
-    return None if fell_back else query
+    translated, fell_back = parse_rewrite(done.text, query)
+    return None if fell_back else translated
 
 
 async def _look_further(
@@ -482,11 +508,15 @@ async def _look_further(
     retrieved: Retrieved,
     question: str,
     history: list[Turn],
+    *,
+    several_files: bool,
+    translation: str | None,
 ) -> Prepared | None:
     """The next passages the model has not seen, by meaning and by shared words together. None when
     there are no others."""
     t0 = time.perf_counter()
-    query = await _translate(deps, config, question, before)
+    query = await _translate(deps, config, before.query, before.chunks)
+    translation = query or translation
     translate_ms = _ms(t0)
     words = replace(
         config.retrieval, retriever="bm25", bm25_k1=1.2, bm25_b=0.75, bm25_stopwords="none"
@@ -516,9 +546,10 @@ async def _look_further(
         ranked = await chunks_repo.load_context(conn, hits)
     seen = {c.chunk_id for c in before.chunks}
     unseen = [c for c in ranked if c.chunk_id not in seen]
+    budget = int(config.budget_tokens * SECOND_LOOK_FACTOR)
     chosen = tuple(
         replace(c, marker=f"c{n}")
-        for n, c in enumerate(select_within_budget(unseen, config.budget_tokens), start=1)
+        for n, c in enumerate(select_within_budget(unseen, budget), start=1)
     )
     if not chosen:
         return None
@@ -529,11 +560,14 @@ async def _look_further(
             question,
             num_ctx=deps.num_ctx,
             reserve=max(GENERATION_RESERVE_TOKENS, config.max_output_tokens),
-            name_files=True,
+            name_files=several_files,
+            translation=translation,
         )
     except ContextOverflow:
         return None
-    messages = render_prompt(kept, chosen, question, name_files=True)
+    messages = render_prompt(
+        kept, chosen, question, name_files=several_files, translation=translation
+    )
     fused = RankingStage(
         hits=tuple(TraceHit(chunk=h.chunk_id, rank=h.rank, score=h.score) for h in hits),
         ms=_ms(t0),
