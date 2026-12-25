@@ -492,6 +492,12 @@ def test_visitor_network(peer: str, forwarded: str, expected: str) -> None:
     assert client_network(scope, parse_networks(["10.0.0.0/8"])) == expected
 
 
+def test_a_forged_address_on_its_own_line_is_not_believed() -> None:
+    lines = [(b"x-forwarded-for", b"203.0.113.9"), (b"x-forwarded-for", b"198.51.100.1, 10.0.0.7")]
+    scope = {"client": ("10.0.0.1", 1), "headers": lines}
+    assert client_network(scope, parse_networks(["10.0.0.0/8"])) == "198.51.100.1"
+
+
 def test_samples_command(migrated_db_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("EVIDENCERAG_DATABASE_URL", migrated_db_url)
     with demo_client(migrated_db_url) as c:

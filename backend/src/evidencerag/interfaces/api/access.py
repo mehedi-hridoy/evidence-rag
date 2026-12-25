@@ -60,13 +60,12 @@ def client_network(scope: Scope, trusted: Sequence[_IPNet]) -> str:
     peer = scope.get("client")
     ip = str(peer[0]) if peer else "unknown"
     if trusted and _is_trusted(ip, trusted):
-        for name, value in scope["headers"]:
-            if name == b"x-forwarded-for":
-                hops = [h.strip() for h in value.decode("latin-1").split(",") if h.strip()]
-                for hop in reversed(hops):
-                    if not _is_trusted(hop, trusted):
-                        ip = hop
-                        break
+        # All lines, in order: a client may send its own line before the one a proxy adds.
+        lines = [v.decode("latin-1") for n, v in scope["headers"] if n == b"x-forwarded-for"]
+        hops = [h.strip() for h in ",".join(lines).split(",") if h.strip()]
+        for hop in reversed(hops):
+            if not _is_trusted(hop, trusted):
+                ip = hop
                 break
     return _group_ipv6(ip)
 

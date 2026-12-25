@@ -193,6 +193,18 @@ A database provider's history or backups keep deleted rows until their own reten
   `/api/v1/alive` every 10 minutes to keep the host awake; the database still sleeps, apart from
   the hourly sweep.
 
+- `PORT=8000`: the image listens there, and Render otherwise expects 10000.
+- `FORWARDED_ALLOW_IPS=127.0.0.1`, so that only our own code reads the visitor's address. Render is
+  behind Cloudflare, so `EVIDENCERAG_TRUSTED_PROXIES` needs the private ranges (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `127.0.0.0/8`) and
+  [Cloudflare's](https://www.cloudflare.com/ips/).
+- `EVIDENCERAG_CORS_ORIGINS` holds the address of the pages, and the pages are built with
+  `NEXT_PUBLIC_API_BASE` set to the address of the API.
+- A question used one or two model requests in our tests, not the worst case of six, so
+  `EVIDENCERAG_DEMO_LIMIT_QUESTIONS=[30,90,300]` still fits two free Gemini models.
+- Google's sign-in button does not work behind `deploy/Caddyfile`, which sets stricter headers.
+- The sample documents: [samples/README.md](../samples/README.md).
+
 ### Before opening the demo
 
 Check the visitor's address is read correctly. Ask a question from two different internet

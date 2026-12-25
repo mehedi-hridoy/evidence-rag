@@ -34,7 +34,7 @@ export function DeleteMyData({ onDeleted }: { onDeleted: () => void }) {
       {asking && (
         <ConfirmDialog
           title="Delete my data?"
-          description="Your files, collections and chats disappear now and are erased from the server soon after. You cannot undo this."
+          description="Your files, collections and chats disappear now and are erased from the server soon after. You cannot undo this. Your network address stays for up to two days, only to count the daily limits."
           error={erase.isError ? `Could not delete your data: ${erase.error.message}` : undefined}
           busy={erase.isPending}
           onConfirm={() => erase.mutate()}
