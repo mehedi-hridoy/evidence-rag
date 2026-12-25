@@ -5,7 +5,7 @@ export const STARTERS = [SUMMARISE, "What are the key points?"];
 
 const CAN = [
   "Find one fact in a long document and open the place it came from",
-  "Summarise a contract, report, policy or paper",
+  "Summarise a report, a contract or one chapter of a book",
   "Ask in English or Bangla",
 ];
 const CANNOT = [

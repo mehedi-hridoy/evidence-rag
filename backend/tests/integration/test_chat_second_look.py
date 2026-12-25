@@ -16,8 +16,8 @@ from chat_helpers import (
     wait_status,
 )
 
-from evidencerag.core.llm import Delta, Usage
-from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.core.llm import Delta, LLMTimeoutError, Usage
+from evidencerag.domain.answer import ABSTAIN_PHRASE, ABSTAIN_PHRASES
 
 pytestmark = pytest.mark.integration
 
@@ -31,6 +31,7 @@ class Scripted(RecordingLLM):
         self.prompts: list[str] = []
 
     async def stream(self, messages: Any, model: str, **kwargs: Any) -> Any:
+        self.last_messages = list(messages)
         self.prompts.append(messages[-1].content)
         text = self.texts[len(self.prompts) - 1]
         for at in range(0, len(text), 5):
@@ -43,10 +44,10 @@ def _collection(db_url: str) -> UUID:
     return seed_index(db_url, docs=docs, chunker=fat_chunker(330, 200))
 
 
-def _ask(db_url: str, llm: Scripted) -> dict[str, Any]:
+def _chat(db_url: str, coll: UUID, llm: Scripted, question: str) -> dict[str, Any]:
     with running(db_url, llm=llm) as srv:
         client = srv.client()
-        r = send(client, new_conversation(client, _collection(db_url)), "Which note has word7?")
+        r = send(client, new_conversation(client, coll), question)
         assert r.status_code == 202, r.text
         gid = r.json()["generation_id"]
         events = read_events(client, gid)
@@ -57,6 +58,10 @@ def _ask(db_url: str, llm: Scripted) -> dict[str, Any]:
         gid,
     )
     return {"events": events, "stages": stages}
+
+
+def _ask(db_url: str, llm: Scripted) -> dict[str, Any]:
+    return _chat(db_url, _collection(db_url), llm, "Which note has word7?")
 
 
 def _shown(got: dict[str, Any]) -> str:
@@ -96,3 +101,52 @@ def test_a_model_that_repeats_itself_is_stopped(migrated_db_url: str) -> None:
     assert len(_shown(got)) < 200
     done = next(f.data for f in got["events"] if f.event == "message.completed")
     assert done["finish_reason"] == "length"
+
+
+def test_a_question_in_another_language_is_translated_to_search_again(
+    migrated_db_url: str,
+) -> None:
+    llm = Scripted(ABSTAIN_PHRASES["bn"], "Which note has word7?", "সাত নম্বর নোট। [c1]")
+    got = _chat(migrated_db_url, _collection(migrated_db_url), llm, "কোন নোটে সাত আছে?")
+    assert _shown(got) == "সাত নম্বর নোট। [c1]"
+    second = [f.data for f in got["events"] if f.event == "retrieval.completed"][1]
+    assert second["query"] == "Which note has word7?"
+    # The trace is of the translated search only: every meaning match is among the merged ones.
+    vector, fused = ({h["chunk"] for h in got["stages"][s]["hits"]} for s in ("vector", "fused"))
+    assert vector <= fused
+    previews = [c["preview"][:40] for c in second["candidates"]]
+    assert any("word7 " in p for p in previews), previews  # the fake embedder ranks at random
+    assert "কোন নোটে সাত আছে?" in llm.prompts[2]  # answered in the person's own words
+
+
+def test_passages_name_their_file_when_there_are_several(migrated_db_url: str) -> None:
+    llm = Scripted("It is there. [c1]")
+    _chat(migrated_db_url, _collection(migrated_db_url), llm, "Which note has word7?")
+    assert '[c1] (from "' in llm.prompts[0]
+    one = seed_index(migrated_db_url, docs=["Only one file about locks."])
+    llm = Scripted("It is there. [c1]")
+    _chat(migrated_db_url, one, llm, "What is it about, exactly?")
+    assert "(from " not in llm.prompts[0]
+
+
+def test_a_failing_second_look_keeps_the_refusal(migrated_db_url: str) -> None:
+    class Failing(Scripted):
+        async def stream(self, messages: Any, model: str, **kwargs: Any) -> Any:
+            if self.prompts:
+                raise LLMTimeoutError("gone")
+            async for delta in super().stream(messages, model, **kwargs):
+                yield delta
+
+    got = _ask(migrated_db_url, Failing(ABSTAIN_PHRASE))
+    assert _shown(got) == ABSTAIN_PHRASE
+    assert "fused" not in got["stages"]  # the trace is of the look that answered
+
+
+def test_bangla_in_latin_letters_is_translated_first(migrated_db_url: str) -> None:
+    llm = Scripted("Which note has word7?", "সাত নম্বর নোট। [c1]")
+    got = _chat(migrated_db_url, _collection(migrated_db_url), llm, "word7 kon note e ache bolo")
+    assert _shown(got) == "সাত নম্বর নোট। [c1]"
+    found = [f.data for f in got["events"] if f.event == "retrieval.completed"]
+    assert [f["query"] for f in found] == ["Which note has word7?"]
+    assert "word7 kon note e ache bolo\n(It means: Which note has word7?)" in llm.prompts[1]
+    assert "in Bangla script" in llm.last_messages[0].content

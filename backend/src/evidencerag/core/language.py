@@ -1,5 +1,6 @@
 """Script-based language detection (ADR-0040, ANS-2). Pure. Agent-written core (waiver)."""
 
+import re
 from collections.abc import Sequence
 from typing import Literal
 
@@ -71,3 +72,30 @@ def evidence_language(quotes: Sequence[str]) -> Language | None:
     if not quotes:
         return None
     return text_language("\n".join(quotes))
+
+
+# Words that mark Bangla typed in Latin letters.
+_BANGLISH = frozenset(
+    re.findall(
+        r"\w+",
+        """ke ki kobe kothay keno kivabe kibhabe koto kon kar er theke jonno hoy hoyeche hoise
+        hoyechilo chilo silo ache ase korte kore koren korechilo korse dise diyeche diyechilo dao
+        den bolo bolen bolun amar amake tumi apni tar ei eta oi ota mash bochor shohor boi lekha
+        niye kotha shomporke somporke ebong kintu nai nei parbo jabe hobe ami jante chai
+        din koyta kothai""",
+    )
+)
+# Also English words, names or abbreviations ("What is the ER ETA?"): not enough on their own.
+_AMBIGUOUS = frozenset({"er", "eta", "ota", "den", "tar", "kar", "mash", "ache", "din", "chai"})
+
+
+def is_banglish(text: str) -> bool:
+    """Bangla typed in Latin letters: "kevin ke koto mash er jail dise". At least two marked words
+    that make up a third of the text, one of them not also English."""
+    words = re.findall(r"[a-z]+", text.casefold())
+    marked = [w for w in words if w in _BANGLISH]
+    return (
+        len(set(marked)) >= 2
+        and not _AMBIGUOUS.issuperset(marked)
+        and 3 * len(marked) >= len(words)
+    )

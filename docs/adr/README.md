@@ -49,3 +49,4 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0060: Overviews Read Across a Document Instead of Searching](0060-overviews-read-across-a-document.md)
 - [ADR-0061: Chapters and Overviews of Books](0061-chapters-and-book-overviews.md)
 - [ADR-0062: A Second Look Before Refusing](0062-a-second-look-before-refusing.md)
+- [ADR-0063: Search Again in the Language of the Documents](0063-search-again-in-the-language-of-the-documents.md)

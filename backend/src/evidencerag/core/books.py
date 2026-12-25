@@ -264,13 +264,15 @@ def book_passages(
             used += passages[at][1]
             at += 1
     after = head[-1] + 1 if head else 0
-    rest = list(range(after, len(passages)))
+    # A book with an introduction also has back pages: index, publisher, ISBN.
+    end = len(passages) - (len(passages) // 25 if head else 0)
+    rest = list(range(after, max(after, end)))
     # The first passage that starts inside each chapter.
     openings = sorted(
         {
             next(i for i in rest if passages[i][0] >= start)
             for start in chapters
-            if rest and passages[after][0] <= start <= passages[-1][0]
+            if rest and passages[after][0] <= start <= passages[rest[-1]][0]
         }
     )
     if len(openings) >= MIN_CHAPTERS:
