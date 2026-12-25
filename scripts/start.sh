@@ -253,6 +253,8 @@ main() {
   ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4))) ||
     die "bash 4.4 or newer is required."
   command -v docker >/dev/null || die "docker is not installed or not on PATH."
+  # The uv installer puts it here, which is not on every shell's PATH.
+  command -v uv >/dev/null || PATH="$PATH:$HOME/.local/bin"
   command -v uv >/dev/null || die "uv is not installed (https://docs.astral.sh/uv/)."
   require_free_port 8000
   require_free_port 3000
