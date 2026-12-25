@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -51,6 +51,17 @@ class Settings(BaseSettings):
     chat_max_output_tokens: int = Field(default=600, ge=64)
     # Load e5 and prime the LLM in the background after startup.
     warmup_enabled: bool = True
+
+    @model_validator(mode="after")
+    def _chat_tokens_fit_the_context_window(self) -> "Settings":
+        if self.chat_budget_tokens + self.chat_max_output_tokens >= self.llm_num_ctx:
+            raise ValueError(
+                f"EVIDENCERAG_CHAT_BUDGET_TOKENS ({self.chat_budget_tokens}) plus "
+                f"EVIDENCERAG_CHAT_MAX_OUTPUT_TOKENS ({self.chat_max_output_tokens}) must be "
+                f"below EVIDENCERAG_LLM_NUM_CTX ({self.llm_num_ctx})"
+            )
+        return self
+
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.
     embedder: Literal["e5", "fake"] = "e5"
@@ -101,5 +112,5 @@ class Settings(BaseSettings):
     generation_shutdown_grace_s: float = 5.0
     max_question_chars: int = 4000
     max_concurrent_generations: int = Field(default=8, ge=1)  # process-wide; over it: 503 busy
-    # The local-runtime profile (timeouts 180/300 s, 2 generations, 2 messages/min globally) is
+    # The local-runtime profile (timeouts 180/300 s, 2 generations, 6 messages/min globally) is
     # deploy/llm/local.env; the defaults above stay for the fake LLM and tests (ADR-0041 §8).

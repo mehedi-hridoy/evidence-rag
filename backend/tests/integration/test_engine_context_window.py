@@ -120,7 +120,8 @@ def test_evidence_overflow_raises_without_an_llm_call(migrated_db_url: str) -> N
 def test_chat_reports_overflow_as_context_overflow(migrated_db_url: str) -> None:
     coll = seed_index(migrated_db_url)
     llm = RecordingLLM()
-    with running(migrated_db_url, llm=llm, llm_num_ctx=1025) as srv:
+    small = {"chat_budget_tokens": 256, "chat_max_output_tokens": 64}  # must fit num_ctx
+    with running(migrated_db_url, llm=llm, llm_num_ctx=1025, **small) as srv:
         client = srv.client()
         conv = new_conversation(client, coll)
         gid = str(send(client, conv, QUESTION).json()["generation_id"])

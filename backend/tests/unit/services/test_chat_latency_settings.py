@@ -7,6 +7,7 @@ from pydantic import ValidationError
 
 from evidencerag.adapters.embedders.fake import FakeEmbedder
 from evidencerag.core.context import system_prompt
+from evidencerag.core.llm import LLMBadRequestError, LLMProviderError
 from evidencerag.domain.pipeline import DEFAULTS, normalized_config_hash
 from evidencerag.services import config as config_service
 from evidencerag.services.warmup import warm_up
@@ -50,6 +51,45 @@ def test_settings_reach_the_default_config(monkeypatch: pytest.MonkeyPatch) -> N
 def test_lower_bounds(field: str) -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, **{field: 10})  # type: ignore[arg-type]
+
+
+def test_budget_and_output_must_fit_the_context_window() -> None:
+    Settings(_env_file=None, llm_num_ctx=2601)  # 2000 + 600 < 2601
+    with pytest.raises(ValidationError, match="must be below EVIDENCERAG_LLM_NUM_CTX"):
+        Settings(_env_file=None, llm_num_ctx=2600)
+
+
+def test_warm_up_retries_until_the_llm_is_up() -> None:
+    llm, sleep = AsyncMock(), AsyncMock()
+    llm.complete.side_effect = [LLMProviderError("down"), LLMProviderError("down"), None]
+    asyncio.run(warm_up(FakeEmbedder(), llm, "m", sleep=sleep))
+    assert [c.args[0] for c in sleep.await_args_list] == [2.0, 4.0]
+    assert llm.complete.await_count == 3
+
+
+def test_warm_up_gives_up_after_two_minutes() -> None:
+    llm, sleep = AsyncMock(), AsyncMock()
+    llm.complete.side_effect = LLMProviderError("down")
+    asyncio.run(warm_up(FakeEmbedder(), llm, "m", sleep=sleep))
+    assert sum(c.args[0] for c in sleep.await_args_list) == 120
+
+
+def test_warm_up_does_not_retry_a_rejected_request() -> None:
+    llm, sleep = AsyncMock(), AsyncMock()
+    llm.complete.side_effect = LLMBadRequestError("no")
+    asyncio.run(warm_up(FakeEmbedder(), llm, "m", sleep=sleep))
+    sleep.assert_not_awaited()
+
+
+def test_warm_up_loads_local_verifiers_after_the_llm() -> None:
+    order: list[str] = []
+    llm, local, remote = AsyncMock(), AsyncMock(), AsyncMock()
+    local.name, remote.name = "mnli", "llm"
+    llm.complete.side_effect = lambda *a, **k: order.append("llm")
+    local.verify.side_effect = lambda *a: order.append("verifier")
+    asyncio.run(warm_up(FakeEmbedder(), llm, "m", [local, remote]))
+    assert order == ["llm", "verifier"]
+    remote.verify.assert_not_awaited()
 
 
 def test_warm_up_embeds_and_sends_one_token_with_the_chat_system_prompt() -> None:

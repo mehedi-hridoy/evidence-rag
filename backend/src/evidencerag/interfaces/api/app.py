@@ -156,6 +156,14 @@ def create_app(
                         embedder,
                         None if settings.llm_provider == "fake" else chat_llm,
                         settings.llm_model,
+                        [
+                            v
+                            for v in (
+                                app.state.engine_deps.verifier,
+                                app.state.engine_deps.multilingual_verifier,
+                            )
+                            if v is not None
+                        ],
                     )
                 )
             try:
@@ -163,7 +171,8 @@ def create_app(
             finally:
                 if warmup is not None:  # before the HTTP client and pool close
                     warmup.cancel()
-                    await asyncio.wait([warmup])
+                    # Bounded: a model loading in a worker thread cannot be interrupted.
+                    await asyncio.wait([warmup], timeout=settings.generation_shutdown_grace_s)
                 await registry.shutdown(settings.generation_shutdown_grace_s)
                 await index_builds.shutdown()
         finally:
