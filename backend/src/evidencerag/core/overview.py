@@ -1,0 +1,104 @@
+"""Requests about a whole document ("summarise this pdf"), and which passages to read for one
+(ADR-0060). Pure. Agent-written core (waiver).
+
+Search by meaning cannot serve these: "summarise this pdf" is not close to any passage. A message
+counts only if every word of it is listed, so "summarise the refund policy" is still searched.
+"""
+
+import re
+import unicodedata
+from collections.abc import Sequence
+
+_WORDS = (
+    # what to do
+    "summarize summarise summary summaries summarized summarised overview gist tldr tl dr outline"
+    " explain describe tell give show write make create get"
+    # what about
+    " document documents doc docs pdf pdfs file files text report paper resume cv book article"
+    " contents content main key important points point ideas idea takeaways topics topic bullet"
+    # glue
+    " a an the this that these those my our your its it all whole entire full uploaded attached"
+    " here"
+    " in on of for from with to into as is are was does do say says contain contains about inside"
+    " what whats which can could would will you u me us i we want need please pls plz just now"
+    " short brief quick quickly briefly simple detailed long few lines words hi hello hey ok and"
+    # Bangla in Latin letters
+    " ei ta ti tar er e ki ache ase dao den daw koro koren kore bolo bolun amake niye shongkhepe"
+    # Bangla
+    " সারাংশ সারমর্ম সারসংক্ষেপ সামারি সংক্ষেপে এই এ এটি এটা এটির এটার এর টি টা"
+    " ফাইল ফাইলটি ফাইলটা ফাইলটির ফাইলটার ফাইলে ফাইলের নথি নথিটি নথিটির নথির নথিতে নথিটিতে"
+    " ডকুমেন্ট ডকুমেন্টটি ডকুমেন্টটির ডকুমেন্টের ডকুমেন্টে পিডিএফ পিডিএফটি পিডিএফটির পিডিএফের পিডিএফে"
+    " একটি একটা আমাকে মূল প্রধান বিষয় বিষয়গুলো কথা কথাগুলো কী কি নিয়ে আছে লেখা এখানে পুরো সব"
+    " দাও দিন দেন করো করুন করে লেখো লিখুন বলো বলুন চাই"
+)
+_SUMMARY = re.compile(
+    r"\b(?:summar\w*|overview|gist|tldr|tl dr|outline)\b"
+    r"|(?:^| )(?:সারাংশ|সারমর্ম|সারসংক্ষেপ|সামারি|সংক্ষেপে|shongkhepe)(?: |$)"
+)
+_DOCUMENT = r"(?:documents?|docs?|pdfs?|files?|text|report|paper|resume|cv|book|article|contents?)"
+_ABOUT = re.compile(
+    rf"\b(?:explain|describe) .*{_DOCUMENT}\b"
+    rf"|\bwhat(?:s| is| are| does| do)?\b.*\b{_DOCUMENT}\b.*\b(?:about|say|says|contain|contains)\b"
+    rf"|\bwhat(?:s| is| are)? (?:in|inside|on) .*{_DOCUMENT}\b"
+    r"|\bwhat(?:s| is)? (?:this|here|in here|inside|this about)$"
+    r"|\b(?:main|key|important) (?:points?|ideas?|topics?|takeaways)\b"
+    r"|\bki (?:ache|ase|niye)\b"
+    r"|মূল (?:বিষয়|বিষয়গুলো|কথা|কথাগুলো)|প্রধান (?:বিষয়|বিষয়গুলো)"
+    r"|(?:ফাইলে|ফাইলটি|নথিতে|নথিটিতে|নথিটি|ডকুমেন্টে|পিডিএফে|এখানে|এটি|এটা) (?:কী|কি) (?:আছে|নিয়ে|লেখা)"
+)
+# "summerize", "summery", "sumarise", "summarrize".
+_MISSPELT = re.compile(r"^sum+[aeiou]?r+([iye]\w*)$")
+_ALL = re.compile(r"\b(?:documents|docs|pdfs|files|all)\b|(?:^| )সব(?: |$)")
+
+
+def _normalise(text: str) -> str:
+    text = unicodedata.normalize("NFC", text).casefold().replace("'", "").replace("\u2019", "")
+    kept = "".join(ch if unicodedata.category(ch)[0] in "LNM" else " " for ch in text)
+    return " ".join(kept.split())
+
+
+_LISTED = frozenset(_normalise(word) for word in _WORDS.split())
+_SUMMARY_N = re.compile(unicodedata.normalize("NFC", _SUMMARY.pattern))
+_ABOUT_N = re.compile(unicodedata.normalize("NFC", _ABOUT.pattern))
+
+
+def match_overview(text: str, filenames: Sequence[str]) -> tuple[int, ...] | None:
+    """Which of ``filenames`` (newest first) a request for an overview is about, as indexes.
+
+    None: not such a request. A file named in the message wins; "these files" means all of them;
+    otherwise the newest one.
+    """
+    message = _normalise(text)
+    named: list[int] = []
+    for i, filename in enumerate(filenames):
+        full = _normalise(filename)
+        stem = _normalise(filename.rsplit(".", 1)[0])
+        for name in (full, stem):
+            # A name made of listed words ("report.pdf") adds nothing to "summarise the report".
+            if len(name) > 2 and f" {name} " in f" {message} ":
+                named.append(i)
+                message = " ".join(f" {message} ".replace(f" {name} ", " document ").split())
+                break
+    words = ["summarise" if _MISSPELT.match(w) else w for w in message.split()]
+    if not words or not all(w in _LISTED for w in words):
+        return None
+    message = " ".join(words)
+    if not (_SUMMARY_N.search(message) or _ABOUT_N.search(message)):
+        return None
+    if not filenames:
+        return ()
+    if named:
+        return tuple(named)
+    return tuple(range(len(filenames))) if _ALL.search(message) else (0,)
+
+
+def spread(token_counts: Sequence[int], budget: int) -> list[int]:
+    """Indexes of as many passages as fit ``budget``, evenly spaced from the first to the last.
+
+    All of them when they fit. At least one, so a single passage over the budget is still read."""
+    n = len(token_counts)
+    for size in range(n, 1, -1):
+        picked = [round(i * (n - 1) / (size - 1)) for i in range(size)]
+        if sum(token_counts[i] for i in picked) <= budget:
+            return picked
+    return [0] if n else []

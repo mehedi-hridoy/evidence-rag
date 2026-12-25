@@ -43,6 +43,8 @@ export interface Pipeline {
   query: string | null;
   rewritten: string | null;
   candidates: Candidate[];
+  /** The question was about a whole document, so passages were read in order, not searched. */
+  overview: boolean;
   text: string;
   sentences: Checked[];
   checkError: string | null;
@@ -64,6 +66,7 @@ export const asked = (question: string, followUp: boolean): Pipeline => ({
   query: null,
   rewritten: null,
   candidates: NO_CANDIDATES,
+  overview: false,
   text: "",
   sentences: [],
   checkError: null,
@@ -77,69 +80,9 @@ const str = (v: unknown) => (typeof v === "string" ? v : null);
 const num = (v: unknown) => (typeof v === "number" ? v : null);
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-function toCandidate(v: unknown): Candidate {
-  const c = obj(v);
-  return {
-    rank: num(c.rank) ?? 0,
-    chunkId: str(c.chunk_id) ?? "",
-    filename: str(c.filename) ?? "",
-    heading: list(c.heading_path).map(String),
-    score: num(c.score) ?? 0,
-    tokens: num(c.token_count) ?? 0,
-    preview: str(c.preview) ?? "",
-    marker: str(c.marker),
-  };
-}
-
 function toChecked(v: unknown): Checked {
   const s = obj(v);
   return { start: num(s.start) ?? 0, end: num(s.end) ?? 0, verdict: str(s.verdict) };
-}
-
-/** One live event. Unknown events change nothing. */
-export function onEvent(p: Pipeline, type: string, payload: Json): Pipeline {
-  switch (type) {
-    case "retrieval.completed": {
-      const rewrite = obj(payload.rewrite);
-      const query = str(payload.query);
-      return {
-        ...p,
-        stage: "read",
-        buildId: str(payload.build_id),
-        query,
-        rewritten: query !== null && query !== p.question ? query : null,
-        candidates: list(payload.candidates).map(toCandidate),
-        times: {
-          ...p.times,
-          rewrite: rewrite.skipped === true ? null : num(rewrite.ms),
-          search: num(payload.ms),
-        },
-      };
-    }
-    case "message.delta":
-      return { ...p, stage: "write", text: p.text + (str(payload.text) ?? "") };
-    case "message.completed":
-      return { ...p, finishReason: str(payload.finish_reason) };
-    case "verification.completed":
-      return {
-        ...p,
-        stage: "done",
-        outcome: "completed",
-        sentences: list(payload.sentences).map(toChecked),
-        checkError: str(payload.error),
-      };
-    case "generation.cancelled":
-      return { ...p, stage: "done", outcome: "cancelled" };
-    case "generation.failed":
-      return {
-        ...p,
-        stage: "done",
-        outcome: "failed",
-        error: str(payload.message) ?? "The answer failed.",
-      };
-    default:
-      return p;
-  }
 }
 
 const hitsOf = (stage: unknown): TraceHit[] | null => {
@@ -160,6 +103,8 @@ export function fromTrace(t: TraceView, generation: ApiGeneration | null): Pipel
   const s = t.stages;
   const hits = hitsOf(s.reranked) ?? hitsOf(s.fused) ?? hitsOf(s.vector) ?? hitsOf(s.bm25) ?? [];
   const chosen = list(obj(s.context).chunks).map(String);
+  // An overview reads across a document: passages were given to the model, but nothing was ranked.
+  const overview = hits.length === 0 && chosen.length > 0;
   const generate = obj(s.generate);
   const verify = obj(s.verify);
   const rewrite = obj(s.rewrite);
@@ -174,10 +119,11 @@ export function fromTrace(t: TraceView, generation: ApiGeneration | null): Pipel
     stage: "done",
     outcome: status === "cancelled" || status === "failed" ? status : "completed",
     error: status === "failed" ? "This answer failed before it was finished." : null,
-    buildId: t.build_id,
+    overview,
+    buildId: overview ? null : t.build_id,
     query: t.rewritten_query ?? t.query,
     rewritten: t.rewritten_query !== null && t.rewritten_query !== t.query ? t.rewritten_query : null,
-    candidates: hits.map((h, i) => {
+    candidates: (overview ? chosen.map((chunk) => ({ chunk, score: 0 })) : hits).map((h, i) => {
       const c = t.chunks[h.chunk];
       const at = chosen.indexOf(h.chunk);
       return {
@@ -237,7 +183,7 @@ export function replayLength(full: Pipeline): number {
 /** The state `elapsed` ms into the replay: the same states a live answer goes through. */
 export function replayAt(full: Pipeline, elapsed: number): Pipeline {
   if (elapsed >= replayLength(full)) return full;
-  const start: Pipeline = { ...asked(full.question, full.rewritten !== null), buildId: full.buildId, query: full.query };
+  const start: Pipeline = { ...asked(full.question, full.rewritten !== null), overview: full.overview, buildId: full.buildId, query: full.query };
   let t = elapsed;
   if (full.rewritten) {
     if (t < REWRITE_MS) return start;

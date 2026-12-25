@@ -57,6 +57,16 @@ def test_ingest_then_build(tmp_path: Path, migrated_db_url: str) -> None:
     assert _scalar(migrated_db_url, "SELECT active_build_id IS NOT NULL FROM collections") is True
 
 
+def test_ingest_marks_a_new_test_set(tmp_path: Path, migrated_db_url: str) -> None:
+    folder = str(_folder(tmp_path))
+    marked = runner.invoke(cli.app, ["ingest", folder, "--collection", "gold", "--test-set"])
+    plain = runner.invoke(cli.app, ["ingest", folder, "--collection", "mine"])
+    assert (marked.exit_code, plain.exit_code) == (0, 0), marked.output + plain.output
+    flag = "SELECT test_data FROM collections WHERE name = "
+    assert _scalar(migrated_db_url, flag + "'gold'") is True
+    assert _scalar(migrated_db_url, flag + "'mine'") is False
+
+
 def test_ingest_skips_hidden_dirs(tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     (tmp_path / ".git" / "x.md").write_text("hidden")

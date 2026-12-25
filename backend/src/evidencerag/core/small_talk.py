@@ -60,6 +60,7 @@ _LEAD_INS = (
 _INDIRECT = (
     "your name|ur name|what your name is|what is your name|who you are|who are you|who are u"
     "|who r u|what you can do|what can you do|what can u do|what you do"
+    "|about yourself|about you|about urself|something about yourself|how to use this|how to use you"
 )
 
 # (kind, reply language, phrases). Kind None: an extra word, allowed only after a phrase.
@@ -125,6 +126,8 @@ _PHRASES: tuple[tuple[Kind | None, ReplyLanguage, list[str]], ...] = (
                 "who are you|who are u|who r u|who r you|what are you|what are u|what r u"
                 "|what is your name|whats your name|your name|what is ur name|whats ur name|ur name"
                 "|what can you do|what can u do|what do you do|what do u do|help"
+                "|introduce yourself|about yourself|about you|how to use this|how do i use this"
+                "|how does this work|how do you work|what is this app"
             ),
             *_forms(_LEAD_INS, _INDIRECT),
         ],
@@ -193,10 +196,12 @@ _REPLIES: dict[Kind, dict[ReplyLanguage, str]] = {
         "bn": "আপনাকেও ধন্যবাদ! আমি আপনার নথি থেকে উৎসসহ প্রশ্নের উত্তর দিই। আর কী জানতে চান?",
     },
     "identity": {
-        "en": "I am EvidenceRAG. I answer questions from your documents, show the source of each"
-        " answer, and tell you when the documents do not contain it. What would you like to know?",
-        "bn": "আমি EvidenceRAG। আমি আপনার নথি থেকে প্রশ্নের উত্তর দিই, প্রতিটি উত্তরের উৎস দেখাই,"
-        " আর নথিতে উত্তর না থাকলে তা জানিয়ে দিই। আপনি কী জানতে চান?",
+        "en": "I am EvidenceRAG. Add a PDF, Markdown or text file and ask about it. I answer only"
+        " from your documents, show where each answer was found, and tell you when it is not there."
+        " Try \u201cSummarise this document\u201d, or ask for one fact in it.",
+        "bn": "আমি EvidenceRAG। একটি PDF, Markdown বা টেক্সট ফাইল যোগ করে প্রশ্ন করুন। আমি শুধু আপনার"
+        " নথি থেকে উত্তর দিই, প্রতিটি উত্তরের উৎস দেখাই, আর উত্তর না থাকলে তা জানিয়ে দিই।"
+        " শুরু করতে লিখুন: \u201cএই নথির সারাংশ দাও\u201d।",
     },
 }
 

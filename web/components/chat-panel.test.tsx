@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render as rtlRender, screen } from "@testing-l
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/lib/chat-model";
 
-const chat = vi.hoisted(() => ({ messages: [] as ChatMessage[] }));
+const chat = vi.hoisted(() => ({ messages: [] as ChatMessage[], send: vi.fn(async () => true) }));
 vi.mock("@/lib/use-chat", () => ({
   useConversation: () => ({
     messages: chat.messages,
@@ -14,7 +14,7 @@ vi.mock("@/lib/use-chat", () => ({
     error: null,
     errorKind: null,
     hasOlder: false,
-    send: vi.fn(async () => true),
+    send: chat.send,
     regenerate: vi.fn(),
     stop: vi.fn(),
     loadOlder: vi.fn(),
@@ -72,6 +72,15 @@ describe("ChatPanel", () => {
   it("greets on an empty chat", () => {
     render(panel());
     expect(screen.getByRole("heading", { name: "What would you like to know?" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What it cannot do" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Summarise this document" }));
+    expect(chat.send).toHaveBeenCalledWith("Summarise this document");
+  });
+
+  it("asks for a document first when there is none", () => {
+    render(<ChatPanel {...panel().props} indexed={false} />);
+    expect(screen.getByLabelText("Add a document")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Summarise this document" })).toBeNull();
   });
 
   it("follows the answer only while the reader is at the bottom", () => {

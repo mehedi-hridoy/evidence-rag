@@ -621,6 +621,8 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Test Data */
+            test_data: boolean;
         };
         /** CompareSplitsOut */
         CompareSplitsOut: {

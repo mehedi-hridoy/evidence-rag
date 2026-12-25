@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/lib/api", () => ({
   getConversation: vi.fn(() => new Promise(() => {})),
   listCollections: vi.fn(async () => ({
-    items: [{ id: "c1", name: "C", created_at: "", document_count: 1, active_build_id: "b" }],
+    items: [{ id: "c1", name: "C", created_at: "", document_count: 1, active_build_id: "b", test_data: false }],
     next_cursor: null,
   })),
 }));

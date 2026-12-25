@@ -390,7 +390,7 @@ One Next.js app with two areas: the chat app at `/`, the workbench at `/workbenc
 | --- | --- |
 | /collections | List, create, upload with ingestion progress |
 | /chat/[conversationId] | Sidebar (collections, conversations), message thread, composer, source pane |
-| /workbench | Live view: watch a question go through every step, or replay the last one (ADR-0057) |
+| /workbench | How it works: an animated diagram of the system, no data needed (ADR-0058) |
 | /workbench/results | Results dashboard: search quality per setup, answer quality, time per step, all runs (ADR-0057) |
 | /workbench/runs/[id] | Run summary, metrics by question type, per-question table |
 | /workbench/compare?a=&b= | Paired comparison: interval, wins and losses, regressed questions |

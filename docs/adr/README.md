@@ -44,4 +44,6 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0055: Claims Are Also Checked Against Single Sentences; Windows Skip Headings](0055-claim-windows-skip-headings.md)
 - [ADR-0056: A Collection Can Be Removed With Its Contents](0056-collections-can-be-removed-with-contents.md)
 - [ADR-0057: A Live Pipeline View and One Results Dashboard](0057-live-pipeline-view-and-results-dashboard.md)
+- [ADR-0058: "How It Works" Is an Architecture Diagram, and Test Collections Are Hidden](0058-architecture-diagram-and-hidden-test-collections.md)
 - [ADR-0059: One Lock Order for Chat Writes](0059-one-lock-order-for-chat-writes.md)
+- [ADR-0060: Overviews Read Across a Document Instead of Searching](0060-overviews-read-across-a-document.md)

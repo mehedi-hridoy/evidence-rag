@@ -57,6 +57,7 @@ class CollectionOut(BaseModel):
 class CollectionSummaryOut(CollectionOut):
     document_count: int
     active_build_id: UUID | None
+    test_data: bool  # documents of a test set; not offered in the app (ADR-0058)
 
 
 class CollectionListOut(BaseModel):

@@ -37,7 +37,7 @@ vi.mock("@/lib/use-chat", () => ({
 import { ApiError } from "@/lib/api";
 import { ChatPanel, type ChatPanelProps } from "./chat-panel";
 
-const handbook: Collection = { id: "c1", name: "Handbook", created_at: "", document_count: 1, active_build_id: "b" };
+const handbook: Collection = { id: "c1", name: "Handbook", created_at: "", document_count: 1, active_build_id: "b", test_data: false };
 const onSelect = vi.fn();
 
 beforeEach(() => {

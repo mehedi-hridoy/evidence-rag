@@ -63,6 +63,7 @@ async def list_collections(
                 created_at=c.created_at,
                 document_count=c.document_count,
                 active_build_id=c.active_build_id,
+                test_data=c.test_data,
             )
             for c in page.items
         ],

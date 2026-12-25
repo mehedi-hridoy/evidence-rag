@@ -17,9 +17,10 @@ def _to_collection(row: TupleRow) -> Collection:
     return Collection(id=CollectionId(row[0]), name=row[1], created_at=row[2])
 
 
-async def insert(conn: Conn, name: str) -> Collection:
+async def insert(conn: Conn, name: str, *, test_data: bool = False) -> Collection:
     cur = await conn.execute(
-        "INSERT INTO collections (name) VALUES (%s) RETURNING id, name, created_at", (name,)
+        "INSERT INTO collections (name, test_data) VALUES (%s, %s) RETURNING id, name, created_at",
+        (name, test_data),
     )
     row = await cur.fetchone()
     if row is None:
@@ -71,11 +72,12 @@ class CollectionSummary:
     created_at: datetime
     document_count: int
     active_build_id: UUID | None
+    test_data: bool
 
 
 _SUMMARY_SQL = (
     "SELECT c.id, c.name, c.created_at, c.active_build_id,"
-    " (SELECT count(*) FROM documents d WHERE d.collection_id = c.id)"
+    " (SELECT count(*) FROM documents d WHERE d.collection_id = c.id), c.test_data"
     " FROM collections c WHERE c.deleted_at IS NULL"
 )
 
@@ -87,6 +89,7 @@ def _to_summary(row: TupleRow) -> CollectionSummary:
         created_at=row[2],
         active_build_id=row[3],
         document_count=row[4],
+        test_data=row[5],
     )
 
 

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getConversation, listCollections, type Collection } from "@/lib/api";
+import { ownCollections } from "@/lib/collections";
 import type { Source } from "@/lib/chat-model";
 import { NEW_CHAT, chatHref, initialSession, onCreated, onParamChange } from "@/lib/routes";
 import { COLLECTION_KEY, readStored, writeStored } from "@/lib/use-stored";
@@ -95,13 +96,14 @@ export function ChatRoute() {
   });
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
   const items = collections.data?.items ?? [];
+  const own = ownCollections(items); // a new chat; an old one may still be about a test set
   // A link or Back can name a collection that was deleted since. Judged only on a fresh, whole list.
   const whole = collections.isSuccess && !collections.isFetching && !collections.data.next_cursor;
-  const linked = whole && !items.some((c) => c.id === qCollection) ? null : qCollection;
+  const linked = whole && !own.some((c) => c.id === qCollection) ? null : qCollection;
   const newId =
     (picked?.mount === mount ? picked.id : null) ??
     linked ??
-    defaultCollection(items, lastUsed.id);
+    defaultCollection(own, lastUsed.id);
   const collectionId = isNew
     ? newId
     : (justCreated ? createdCollection : (conv.data?.collection_id ?? null));
@@ -138,7 +140,7 @@ export function ChatRoute() {
         </button>
       </span>
     );
-  } else if (collections.isSuccess && isNew && items.length === 0) {
+  } else if (collections.isSuccess && isNew && own.length === 0) {
     notice = <>No collections yet. Attach files here, or add them on the {documentsLink} page.</>;
   } else if (collections.isSuccess && collection && !indexed) {
     notice = <>This collection has no index yet. Attach a file, or build it on the {documentsLink} page.</>;
@@ -175,7 +177,7 @@ export function ChatRoute() {
         newChat={
           isNew
             ? {
-                collections: items,
+                collections: own,
                 selectedId: collectionId,
                 chosen: picked?.mount === mount || linked !== null,
                 onSelect: (id) => {

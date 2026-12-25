@@ -32,6 +32,17 @@ def system_prompt(question: str) -> str:
     )
 
 
+def overview_prompt() -> str:
+    """System prompt for an overview of a whole document (ADR-0060)."""
+    return (
+        f"{_PROMPT_HEAD}"
+        "The blocks are passages of one or more documents, in reading order. Give an overview of "
+        "them: first one sentence that says what the document is, then three to six short bullet "
+        "points with its most important facts, one sentence each. "
+        "The overview describes the document, so it can always be written from the blocks."
+    )
+
+
 # Qwen3.5-4B tokens per character (#189, docs/experiments/2026-12-23-generator-tokens-per-char.md):
 # en 0.2457 (FastAPI docs) / 0.2266 (corpus B), bn 0.4904 over whole Bangla text. Only 83% of that
 # text is Bengali-block characters, so with the rest at 0.25 the Bengali rate that fits the corpus
@@ -73,6 +84,7 @@ def fit_history(
     *,
     num_ctx: int,
     reserve: int = GENERATION_RESERVE_TOKENS,
+    overview: bool = False,
 ) -> list[Turn]:
     """Drop the oldest history turns until the whole prompt fits ``num_ctx - reserve``.
 
@@ -81,7 +93,7 @@ def fit_history(
     limit = num_ctx - reserve
     kept = list(history)
     while True:
-        if prompt_tokens(render_prompt(kept, chunks, question)) <= limit:
+        if prompt_tokens(render_prompt(kept, chunks, question, overview=overview)) <= limit:
             return kept
         if not kept:
             raise ContextOverflow(f"evidence and question exceed the context window ({limit})")
@@ -109,7 +121,11 @@ def window_history(
 
 
 def render_prompt(
-    history: Sequence[Turn], chunks: Sequence[ContextChunk], question: str
+    history: Sequence[Turn],
+    chunks: Sequence[ContextChunk],
+    question: str,
+    *,
+    overview: bool = False,
 ) -> tuple[Message, ...]:
     """System prompt, history turns, then one user message holding the blocks and the question.
 
@@ -117,7 +133,8 @@ def render_prompt(
     """
     blocks = "\n\n".join(f"[{c.marker}] {c.text}" for c in chunks)
     final = f"Context:\n\n{blocks}\n\nQuestion: {question}"
-    messages = [Message(role="system", content=system_prompt(question))]
+    system = overview_prompt() if overview else system_prompt(question)
+    messages = [Message(role="system", content=system)]
     messages.extend(Message(role=t.role, content=t.text) for t in history)
     messages.append(Message(role="user", content=final))
     return tuple(messages)

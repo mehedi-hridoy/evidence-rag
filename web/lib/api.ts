@@ -96,12 +96,12 @@ export async function listAllCollections(): Promise<Collection[]> {
 export const listDocuments = (collectionId: string) =>
   request<{ items: DocumentSummary[] }>(`/collections/${collectionId}/documents`);
 export const createCollection = (name: string) =>
-  request<Omit<Collection, "document_count" | "active_build_id">>(
+  request<Omit<Collection, "document_count" | "active_build_id" | "test_data">>(
     "/collections",
     json("POST", { name }),
   );
 export const renameCollection = (id: string, name: string) =>
-  request<Omit<Collection, "document_count" | "active_build_id">>(
+  request<Omit<Collection, "document_count" | "active_build_id" | "test_data">>(
     `/collections/${id}`,
     json("PATCH", { name }),
   );
