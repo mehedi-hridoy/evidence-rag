@@ -6,12 +6,40 @@ Query terms are summed in first-occurrence order so the float result is reproduc
 """
 
 import math
+import re
 from collections.abc import Sequence
 
+from evidencerag.core.language import has_bengali
 from evidencerag.core.lexical.tokenize import tokenize
 from evidencerag.domain.ids import ChunkId
 from evidencerag.domain.pipeline import Stopwords
 from evidencerag.domain.retrieval import Hit
+
+# Words that say nothing about a question's subject.
+_QUESTION_WORDS = frozenset(
+    re.findall(
+        r"\S+",
+        """what when where which whose who whom how why does did has had have can could would should
+        will shall may might must are was were been being you your yours our his her its their they
+        them she him this that these those the and but for from with into about any all some many
+        much more most not tell say give get got want need know explain please there here then than
+        also just
+        কী কি কে কার কাকে কোথায় কখন কবে কেন কীভাবে কিভাবে কেমন কত কতটা কোন কোনটি আমি আমার আমাকে
+        তুমি তোমার আপনি আপনার এই সেই ওই এটি এটা এর তার তাদের হয় হয়েছে হয়েছিল ছিল ছিলেন আছে করে
+        করা করতে করব করবো বলো বলুন বল দাও দিন সম্পর্কে থেকে জন্য একটি এবং ও না নেই যায় পাওয়া""",
+    )
+)
+_ARITHMETIC = re.compile(r"\d\s*(?:[-+*/×÷^=]|%|percent\b|x\s*\d)")
+
+
+def _stem(word: str) -> str:
+    """Bangla words without their usual endings: "সুন্দরবনের" to "সুন্দরবন"."""
+    if not has_bengali(word):
+        return word
+    for ending in ("গুলোর", "গুলো", "দের", "টির", "টি", "ের", "ের", "কে", "তে", "য়", "র", "ে"):
+        if word.endswith(ending) and len(word) - len(ending) >= 3:
+            return word[: -len(ending)]
+    return word
 
 
 class Bm25Index:
@@ -47,6 +75,28 @@ class Bm25Index:
             for term, tf in counts.items():
                 postings.setdefault(term, []).append((i, tf))
         return cls(tuple(c for c, _ in docs), tuple(lengths), postings, stopwords)
+
+    def lacks_a_word_of(self, text: str) -> bool:
+        """True when a content word of ``text`` is hardly in the passages: in fewer than 1 to 3,
+        growing with their number. Without content words only plain arithmetic is True."""
+        skipped = {t for w in _QUESTION_WORDS for t in tokenize(w)}
+        words = {
+            t
+            for t in tokenize(text, stopwords="english")
+            if t not in skipped
+            and not any(c.isdigit() for c in t)
+            and len(t) >= (2 if has_bengali(t) else 3)
+        }
+        if not words:
+            return _ARITHMETIC.search(text) is not None
+        enough = min(3, 1 + self.n_docs // 500)
+        return any(self._passages_with(w) < enough for w in words)
+
+    def _passages_with(self, word: str) -> int:
+        stem = _stem(word)
+        if not has_bengali(word):
+            return len(self._postings.get(word, ()))
+        return sum(len(p) for term, p in self._postings.items() if term.startswith(stem))
 
     def search(self, query: str, *, k: int, k1: float = 1.2, b: float = 0.75) -> list[Hit]:
         """Top ``k`` chunks with score > 0: score desc, ties by input position; ranks from 1."""

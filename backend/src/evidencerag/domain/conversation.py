@@ -37,6 +37,7 @@ class Turn:
     role: Literal["user", "assistant"]
     text: str
     id: UUID | None = None  # the message id; recorded in the trace when the turn is dropped
+    general: bool = False  # of a general answer (ADR-0065): never shown beside passages
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

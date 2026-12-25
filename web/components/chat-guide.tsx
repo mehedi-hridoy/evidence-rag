@@ -7,10 +7,11 @@ const CAN = [
   "Find one fact in a long document and open the place it came from",
   "Summarise a report, a contract or one chapter of a book",
   "Ask in English or Bangla",
+  "Ask general questions too (those answers have no source)",
 ];
 const CANNOT = [
   "Read scanned pages, photos, Word or Excel files",
-  "Answer from anything outside your documents",
+  "Look things up on the internet, like news or prices",
   "Count or add things up across a whole document",
 ];
 

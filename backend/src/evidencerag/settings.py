@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     # A change creates a new config row: existing conversations keep the one they started with.
     chat_budget_tokens: int = Field(default=2000, ge=256)
     chat_max_output_tokens: int = Field(default=600, ge=64)
+    # Answer messages that are not about the files from the model's own knowledge (ADR-0065): below
+    # this best similarity the model is asked first. Unset: all are searched. For e5: 0.86.
+    general_below: float | None = Field(default=None, ge=0.0, le=1.0)
     # Load e5 and prime the LLM in the background after startup.
     warmup_enabled: bool = True
 

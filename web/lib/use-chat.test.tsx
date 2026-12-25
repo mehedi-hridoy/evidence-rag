@@ -118,6 +118,28 @@ describe("useConversation", () => {
     expect(seen).toBe("bn");
   });
 
+  it("forgets that the old answer was a general one when regenerating", async () => {
+    const done = assistant("completed", "Paris.");
+    done.generation!.finish_reason = "general";
+    m.listMessages.mockResolvedValue({ items: [user, done], next_before_seq: null });
+    m.regenerateMessage.mockResolvedValue({ generation_id: "g2" } as never);
+    m.streamGeneration.mockImplementation(async (_g, onEvent) => {
+      onEvent(ev("retrieval.completed", { chunks: [], general: false }));
+      onEvent(ev("message.delta", { text: "It ends in May." }));
+      await new Promise(() => {});
+    });
+    const { result } = renderHook(
+      () => useConversation({ collectionId: "c", initialConversationId: "conv" }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.messages[1]?.finishReason).toBe("general"));
+    await act(async () => {
+      await result.current.regenerate("a1");
+    });
+    await waitFor(() => expect(result.current.messages[1]?.text).toBe("It ends in May."));
+    expect(result.current.messages[1]?.finishReason).toBeNull();
+  });
+
   it("reconciles over REST when the stream answers 409", async () => {
     m.listMessages
       .mockResolvedValueOnce({ items: [user, assistant("streaming")], next_before_seq: null })

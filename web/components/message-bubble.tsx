@@ -217,6 +217,16 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         </div>
       )}
+      {view.finishReason === "general" && (
+        <div className="mt-2 text-sm text-muted">
+          <p>General answer, not from your documents. It can be wrong or out of date.</p>
+          {onRegenerate && view.status !== "streaming" && (
+            <button type="button" className={cn(chip, "mt-2")} disabled={regenerateDisabled} onClick={() => onRegenerate(m.id)}>
+              Search my documents instead
+            </button>
+          )}
+        </div>
+      )}
       {view.finishReason === "overview_partial" && (
         <p className="mt-2 text-sm text-muted">
           This overview read passages spread from start to end, not every page.
