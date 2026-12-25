@@ -74,6 +74,15 @@ def test_a_file_name_after_about_is_the_subject_of_a_question() -> None:
     assert match_overview("what is the handbook about", files) == (1,)
 
 
+def test_a_book_is_named_by_the_start_of_its_title() -> None:
+    files = ["Social Engineering_ The Art.pdf", "Gray Hat Python - Python Programming (2009).pdf"]
+    assert match_overview("summarise Gray Hat Python", files) == (1,)
+    assert match_overview("give me a summary of social engineering", files) == (0,)
+    assert match_overview("explain social engineering", files) is None  # the subject
+    assert match_overview("tell me about this book", files) == (0,)
+    assert match_overview("what is the story of this book", files) == (0,)
+
+
 def test_spread() -> None:
     assert spread([100] * 4, 1000) == [0, 1, 2, 3]
     assert spread([100] * 9, 300) == [0, 4, 8]

@@ -3,6 +3,7 @@
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import NamedTuple
 from uuid import UUID
 
 from psycopg import AsyncConnection
@@ -130,16 +131,23 @@ async def documents_of_build(conn: Conn, build_id: UUID) -> list[tuple[DocumentI
     return [(DocumentId(r[0]), r[1]) for r in await cur.fetchall()]
 
 
+class PassageRow(NamedTuple):
+    id: ChunkId
+    token_count: int
+    start: int
+
+
 async def in_reading_order(
     conn: Conn, build_id: UUID, document_ids: Sequence[UUID]
-) -> list[tuple[ChunkId, int]]:
-    """``(id, token_count)`` of the documents' passages, document by document."""
+) -> list[PassageRow]:
+    """The documents' passages, document by document."""
     cur = await conn.execute(
-        "SELECT id, token_count FROM chunks WHERE build_id = %s AND document_id = ANY(%s)"
+        "SELECT id, token_count, start_char FROM chunks"
+        " WHERE build_id = %s AND document_id = ANY(%s)"
         " ORDER BY document_id, ord",
         (build_id, list(document_ids)),
     )
-    return [(ChunkId(r[0]), r[1]) for r in await cur.fetchall()]
+    return [PassageRow(ChunkId(r[0]), r[1], r[2]) for r in await cur.fetchall()]
 
 
 async def load_context(conn: Conn, hits: Sequence[Hit]) -> list[ContextChunk]:

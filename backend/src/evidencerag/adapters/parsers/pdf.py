@@ -1,8 +1,9 @@
 """Text-PDF parser (ING-2) built on pdfplumber (ADR-0019).
 
 ``text`` is the non-empty pages' text joined with a blank line; each such page is one
-section with heading path ``("Page N",)`` (N is the 1-based page number). Scanned
-(image-only) PDFs have no text layer and are rejected.
+section with heading path ``("Page N",)`` (N is the 1-based page number), or ``("Chapter 1:
+Title", "Page N")`` when the PDF's bookmarks or printed contents give its chapters (ADR-0061).
+Scanned (image-only) PDFs have no text layer and are rejected.
 
 pdfminer reorders Bengali vowel signs and drops letters, so each page with Bengali characters has
 its text re-extracted with Poppler's ``pdftotext -raw``, run as a separate program (ADR-0054). If
@@ -19,14 +20,20 @@ import subprocess
 import sys
 import tempfile
 import time
+from bisect import bisect_right
+from collections.abc import Sequence
+from itertools import islice
 
 import pdfplumber
-from pdfminer.pdfdocument import PDFEncryptionError, PDFPasswordIncorrect
+from pdfminer.pdfdocument import PDFDocument, PDFEncryptionError, PDFPasswordIncorrect
+from pdfminer.pdftypes import resolve1
+from pdfminer.psparser import PSLiteral
 
 from evidencerag.adapters.parsers.common import check_fonts, check_text, nfc
+from evidencerag.core.books import contents_titles, outline_titles
 from evidencerag.domain.document import ParsedDocument, ParseRejected, Section
 
-PARSER_VERSION: str = "pdf-0.2.0"
+PARSER_VERSION: str = "pdf-0.3.0"
 _SEP = "\n\n"
 _BENGALI = re.compile("[\u0980-\u09ff]")
 
@@ -133,7 +140,41 @@ def _with_bangla_pages(
     return merged
 
 
-def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024) -> ParsedDocument:
+MAX_BOOKMARKS = 5000
+_BLANK = re.compile(r"[\s\x00-\x1f\x7f\ufeff]+")
+
+
+def _bookmarks(document: PDFDocument, page_ids: Sequence[object]) -> list[tuple[int, str, int]]:
+    """``(level, title, page number)`` of the PDF's bookmarks. Many PDFs have none, or broken ones:
+    they only name chapters, so any failure means "no bookmarks", never a rejected file."""
+    numbers: dict[object, int] = {pid: n for n, pid in enumerate(page_ids, start=1)}
+    found: list[tuple[int, str, int]] = []
+    try:
+        for level, title, dest, action, _ in islice(document.get_outlines(), MAX_BOOKMARKS):
+            if dest is None and action is not None:
+                dest = (resolve1(action) or {}).get("D")
+            try:
+                dest = resolve1(dest)
+                if isinstance(dest, bytes):
+                    dest = resolve1(document.get_dest(dest))
+                elif isinstance(dest, PSLiteral):
+                    dest = resolve1(document.get_dest(dest.name))
+                if isinstance(dest, dict):
+                    dest = resolve1(dest.get("D"))
+                page = numbers.get(getattr(dest[0], "objid", None))
+            except Exception:  # noqa: S112 - one bad bookmark
+                continue
+            name = _BLANK.sub(" ", nfc(str(title))).strip()[:200]
+            if page is not None and name:
+                found.append((level, name, page))
+    except Exception:
+        return []
+    return found
+
+
+def parse(
+    data: bytes, *, max_pages: int = 1200, max_chars: int = 4 * 1024 * 1024
+) -> ParsedDocument:
     """Extract page text. Every failure is a ``ParseRejected`` with a safe message."""
     if not data.startswith(b"%PDF-"):
         raise ParseRejected("file content is not a PDF")
@@ -145,6 +186,7 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
                     f"PDF has {count} pages and the limit is {max_pages} pages; "
                     "split it and upload the parts"
                 )
+            bookmarks = _bookmarks(pdf.doc, [p.page_obj.pageid for p in pdf.pages])
             pages: list[tuple[int, str]] = []
             total = 0
             for number, page in enumerate(pdf.pages, start=1):
@@ -173,6 +215,8 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
         pages = _with_bangla_pages(data, pages, count, max_chars)
 
     check_text("\n".join(t for _, t in pages))  # whole document, not per page
+    titles = outline_titles(bookmarks) or contents_titles(pages)
+    starts = sorted(titles)
     parts: list[str] = []
     sections: list[Section] = []
     pos = 0
@@ -181,7 +225,9 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
         chunk = page_text + (_SEP if i < len(pages) - 1 else "")
         parts.append(chunk)
         pos += len(chunk)
-        sections.append(Section(heading_path=(f"Page {number}",), start=start, end=pos))
+        at = bisect_right(starts, number)
+        chapter = (titles[starts[at - 1]],) if at else ()
+        sections.append(Section(heading_path=(*chapter, f"Page {number}"), start=start, end=pos))
     return ParsedDocument(
         text="".join(parts), sections=tuple(sections), parser_version=PARSER_VERSION
     )

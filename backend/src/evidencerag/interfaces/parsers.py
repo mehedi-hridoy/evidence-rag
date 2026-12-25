@@ -21,7 +21,7 @@ def _markdown(data: bytes) -> ParsedDocument:
 
 
 def _capped(parser: Parser, max_chars: int, data: bytes) -> ParsedDocument:
-    """Text files get the same text ceiling as PDFs; the file limit alone would allow 20 MB.
+    """Text files get the same text ceiling as PDFs; the file limit alone would allow 50 MB.
 
     A module function, used through ``partial``, so that it can be sent to the parse worker.
     """

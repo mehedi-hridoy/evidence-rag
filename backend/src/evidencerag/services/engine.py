@@ -12,7 +12,9 @@ from collections.abc import AsyncGenerator, Sequence
 from dataclasses import dataclass, field
 
 from evidencerag.adapters.storage import chunks as chunks_repo
+from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool
+from evidencerag.core.books import Chapter, book_passages, chapters_of, introduction
 from evidencerag.core.claims import strip_markers
 from evidencerag.core.context import (
     GENERATION_RESERVE_TOKENS,
@@ -179,16 +181,40 @@ OVERVIEW_FACTOR = 2
 OVERVIEW_WINDOW_SHARE = 1 / 3
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class OverviewOf:
+    """What an overview is about: whole documents, or one chapter of one document."""
+
+    documents: tuple[DocumentId, ...]
+    chapter: Chapter | None = None
+
+
 async def _read_across(
-    deps: EngineDeps, config: ChatConfig, build: IndexBuild, documents: Sequence[DocumentId]
+    deps: EngineDeps, config: ChatConfig, build: IndexBuild, about: OverviewOf
 ) -> tuple[Retrieved, list[ContextChunk], bool]:
-    """Passages spread evenly over ``documents``; the flag says whether any were left out."""
+    """Passages from start to end of what the overview is about; the flag says whether any were
+    left out."""
     room = deps.num_ctx - max(GENERATION_RESERVE_TOKENS, config.max_output_tokens * OVERVIEW_FACTOR)
     budget = min(config.budget_tokens * OVERVIEW_FACTOR, int(room * OVERVIEW_WINDOW_SHARE))
     async with deps.pool.connection() as conn:
-        passages = await chunks_repo.in_reading_order(conn, build.id, documents)
-        picked = spread([t for _, t in passages], budget)
-        hits = [Hit(chunk_id=passages[at][0], rank=i + 1, score=0.0) for i, at in enumerate(picked)]
+        passages = await chunks_repo.in_reading_order(conn, build.id, about.documents)
+        if about.chapter is not None:
+            passages = [p for p in passages if about.chapter.start <= p.start < about.chapter.end]
+        fits = sum(p.token_count for p in passages) <= budget
+        stored = None
+        if not fits and about.chapter is None and len(about.documents) == 1:
+            stored = await documents_repo.get_text_and_sections(conn, about.documents[0])
+        if stored is None:
+            picked = spread([p.token_count for p in passages], budget)
+        else:
+            text, sections = stored
+            picked = book_passages(
+                [(p.start, p.token_count) for p in passages],
+                budget,
+                introduction=introduction(text, sections),
+                chapters=[c.start for c in chapters_of(sections)],
+            )
+        hits = [Hit(chunk_id=passages[at].id, rank=i + 1, score=0.0) for i, at in enumerate(picked)]
         ranked = await chunks_repo.load_context(conn, hits)
     nothing_ranked = Retrieved(hits=hits, vector=None, bm25=None, fused=None)
     return nothing_ranked, ranked, len(picked) < len(passages)
@@ -203,12 +229,12 @@ async def answer_question(
     question: str,
     history: Sequence[Turn],
     seed: int = LLM_SEED,
-    overview_of: Sequence[DocumentId] | None = None,
+    overview_of: OverviewOf | None = None,
 ) -> AsyncGenerator[EngineEvent, None]:
     """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions.
 
     ``seed`` is sent to the LLM and recorded in the trace; regenerates pass a distinct one.
-    ``overview_of``: read across these documents instead of searching (ADR-0060). Chat only."""
+    ``overview_of``: read across a document or chapter instead of searching. Chat only."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
     shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
              for t in history]  # fmt: skip
@@ -220,6 +246,8 @@ async def answer_question(
     )
     dropped_ids = tuple(str(t.id) for t in shown[: len(shown) - len(kept)] if t.id is not None)
     overview = overview_of is not None
+    chapter = None if overview_of is None else overview_of.chapter
+    chapter_title = None if chapter is None else chapter.title
     partial = False
     max_output = config.max_output_tokens * (OVERVIEW_FACTOR if overview else 1)
     if overview:  # about the document, not about the conversation
@@ -265,6 +293,8 @@ async def answer_question(
             num_ctx=deps.num_ctx,
             reserve=max(GENERATION_RESERVE_TOKENS, max_output),
             overview=overview,
+            sample=partial,
+            chapter=chapter_title,
         )
     except ContextOverflow as exc:
         raise ContextWindowExceeded(str(exc)) from exc
@@ -272,7 +302,9 @@ async def answer_question(
         kept = fitted
         dropped = len(shown) - len(kept)
         dropped_ids = tuple(str(t.id) for t in shown[:dropped] if t.id is not None)
-    messages = render_prompt(kept, selected, question, overview=overview)
+    messages = render_prompt(
+        kept, selected, question, overview=overview, sample=partial, chapter=chapter_title
+    )
     prepared = Prepared(
         vector=retrieved.vector,
         bm25=retrieved.bm25,
