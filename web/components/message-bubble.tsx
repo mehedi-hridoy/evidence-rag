@@ -73,22 +73,25 @@ const action =
 
 /**
  * Shown until the first token. A local model can take a minute, so it moves and counts instead of
- * looking frozen; the counter is hidden from screen readers so it is not announced every second.
+ * looking frozen. `passages` comes from `retrieval.completed`; the counter is hidden from screen
+ * readers so it is not announced every second.
  */
-function Waiting({ retrieved }: { retrieved: boolean }) {
+function Waiting({ passages }: { passages: number }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setSeconds((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, []);
   return (
-    <div className="text-muted">
-      <p role="status" className="flex items-center gap-2">
-        <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-current" />
-        <span className="animate-pulse">
-          {retrieved ? "Writing the answer..." : "Searching your documents..."}
+    <div role="status" className="text-muted">
+      <p className="flex items-center gap-2">
+        <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-current motion-reduce:animate-none" />
+        <span className="animate-pulse motion-reduce:animate-none">
+          {passages > 0
+            ? `Reading ${passages} ${passages === 1 ? "passage" : "passages"}...`
+            : "Searching your documents..."}
         </span>
-        {seconds >= 3 && (
+        {seconds >= 5 && (
           <span aria-hidden="true" data-testid="elapsed" className="text-sm tabular-nums">
             {seconds}s
           </span>
@@ -185,15 +188,15 @@ export const MessageBubble = memo(function MessageBubble({
           onOpenSource={open}
         />
       ) : view.status === "streaming" ? (
-        <Waiting retrieved={Object.keys(view.sources).length > 0} />
+        <Waiting passages={Object.keys(view.sources).length} />
       ) : null}
       {view.unsupported.length > 0 && (
         <details data-testid="unsupported" className="mt-2 text-sm text-muted">
           <summary className="flex w-fit cursor-pointer items-center gap-1.5">
             <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
             {view.unsupported.length === 1
-              ? "1 statement is not supported by the sources"
-              : `${view.unsupported.length} statements are not supported by the sources`}
+              ? "1 statement could not be confirmed in the sources"
+              : `${view.unsupported.length} statements could not be confirmed in the sources`}
           </summary>
           <ul className="mt-1 space-y-1 border-l-2 border-amber-400/60 pl-3">
             {view.unsupported.map((r) => (
