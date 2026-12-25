@@ -30,7 +30,8 @@ model.
 **Verification.** After the answer finishes, a small entailment model on the CPU compares each cited
 sentence with its passages, in English and Bangla, and marks the ones it could not confirm. It is a
 hint, not proof. On a small claim set that was also used to tune it, it flagged 3 of 32 correct English
-claims and passed 3 of 32 altered ones (ADR-0055).
+claims and passed 3 of 32 altered ones. For claims involving Bangla it flagged 4 of 24 and passed 1 of
+24. With the local profile's 5-second limit, Bangla answers are often shown unchecked (ADR-0055).
 
 **One engine for chat and evaluation.** `answer_question` is an async generator of typed events
 (retrieval prepared, text deltas, answered). Chat streams it; evaluation drains it. Both produce
@@ -94,9 +95,10 @@ What this says:
 
 Repeated and resumed runs of the FastAPI baseline stored identical traces for all 35 questions.
 
-For chat, a bake-off of local models chose Qwen3.5 4B: 30 of 32 answerable questions correct when
-graded by hand, and all 8 unanswerable ones refused. That is 40 questions with short prepared
-passages, not a measure of the whole system.
+For chat, a bake-off of local models chose Qwen3.5 4B: 30 of 32 answerable questions graded correct
+by reading the answers, and all 8 unanswerable ones refused. The prompt was tuned on these same 40
+questions, so the result is optimistic. They use short prepared passages, so this is not a measure of
+the whole system.
 
 Reports with setup, commands and limits: [docs/experiments](../experiments/README.md).
 

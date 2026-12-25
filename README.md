@@ -28,7 +28,7 @@ Chat app (Next.js, `web/`)
 - Streaming chat over SSE with replay, stop (cancel) mid-generation, conversation history and follow-up turns with a windowed history.
 - Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage with the closest sentences highlighted.
 - The model is told to reply with a fixed phrase when the documents do not hold the answer (ADR-0032).
-- Regenerate an answer, follow-up query rewrite, and a per-sentence check of the answer against its sources, in English and Bangla (ADR-0052, ADR-0055). It is a hint, not proof: it misses some wrong claims and flags some correct ones.
+- Regenerate an answer, follow-up query rewrite, and a per-sentence check of the answer against its sources, in English and Bangla (ADR-0052, ADR-0055). It is a hint, not proof: it misses some wrong claims, flags some correct ones, and on a CPU often runs out of time on Bangla answers, which are then shown unchecked.
 - Rename, delete and search chats; attach files from the composer.
 - Links from chat answers to their traces.
 
@@ -74,7 +74,8 @@ nothing was corrected for running four comparisons, so read these as a first mea
 **The local chat profile uses a 1,000-token budget**, because a laptop CPU reads long prompts slowly.
 At that budget vector recall is lower: 0.879 on the FastAPI docs and 0.616 on Wikipedia. In three
 test questions, one run each, the first word took 14 to 19 seconds and the full answer 15 to 29
-([ADR-0053](docs/adr/0053-chat-context-budget-is-a-deployment-setting.md)).
+([ADR-0053](docs/adr/0053-chat-context-budget-is-a-deployment-setting.md)). In a later browser test, a long
+answer took 50 seconds.
 
 ## Quick start
 
