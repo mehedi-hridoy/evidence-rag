@@ -132,6 +132,15 @@ def test_build_stores_chunks_activates_and_rerun_makes_zero_model_calls(
             await _scalar(pool, "SELECT environment FROM index_builds WHERE id=%s", first.build.id)
         )["libraries"]
         calls, tok_calls = fake.calls, tok.calls
+        # -1 means never analysed; the planner needs real counts once the build is live (#214)
+        for table, rows in (("chunks", 7), ("embeddings", first.embedded)):
+            assert (
+                await _scalar(
+                    pool, "SELECT reltuples::int FROM pg_class WHERE oid = %s::regclass", table
+                )
+                == rows
+            )
+
         again = await svc.build_index(
             pool, collection_id=cid, chunker=chunker, tokenizer=tok, embedder=emb, activate=True
         )
