@@ -282,3 +282,13 @@ def test_verify_stage_language_round_trips_and_is_omitted_when_unset() -> None:
     stage = routed.to_json()["stages"]["verify"]
     assert (stage["language"], stage["context_languages"]) == ("bn", ["bn", "en"])
     assert Trace.from_json(json.loads(json.dumps(routed.to_json()))) == routed
+
+
+def test_verify_stage_window_version_round_trips_and_is_omitted_when_unset() -> None:
+    from evidencerag.domain.trace import VerifyStage
+
+    old = make(verify=VerifyStage(verifier="mnli", ms=1.0, claims=1))
+    assert "window_version" not in old.to_json()["stages"]["verify"]
+    new = make(verify=VerifyStage(verifier="mnli", ms=1.0, claims=1, window_version=1))
+    assert new.to_json()["stages"]["verify"]["window_version"] == 1
+    assert Trace.from_json(new.to_json()) == new

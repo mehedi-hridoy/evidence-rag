@@ -5,6 +5,7 @@ import logging
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import cast
 
 from evidencerag.adapters.storage import generations as gen_repo
 from evidencerag.core.language import text_language
@@ -89,6 +90,7 @@ async def verify_answer(
             language=answer_lang,
             context_languages=context_langs,
             error=error,
+            window_version=cast("int | None", identity.get("window_version")),
         )
 
     try:

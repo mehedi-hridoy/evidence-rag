@@ -1,11 +1,15 @@
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="EVIDENCERAG_", env_file=".env")
+    model_config = SettingsConfigDict(
+        env_prefix="EVIDENCERAG_",
+        env_file=".env",
+        hide_input_in_errors=True,  # errors must not print keys
+    )
 
     database_url: str = "postgresql://evidencerag:evidencerag@localhost:5432/evidencerag"
     db_timeout_s: float = 2.0
@@ -45,6 +49,23 @@ class Settings(BaseSettings):
     # deploy/llm/models.lock; raise it for remote models.
     llm_num_ctx: int = Field(default=8192, gt=1024)
     llm_model: str = "gpt-4o-mini"
+    # The default chat config (ADR-0053). Smaller values answer faster on CPU but recall less.
+    # A change creates a new config row: existing conversations keep the one they started with.
+    chat_budget_tokens: int = Field(default=2000, ge=256)
+    chat_max_output_tokens: int = Field(default=600, ge=64)
+    # Load e5 and prime the LLM in the background after startup.
+    warmup_enabled: bool = True
+
+    @model_validator(mode="after")
+    def _chat_tokens_fit_the_context_window(self) -> "Settings":
+        if self.chat_budget_tokens + self.chat_max_output_tokens >= self.llm_num_ctx:
+            raise ValueError(
+                f"EVIDENCERAG_CHAT_BUDGET_TOKENS ({self.chat_budget_tokens}) plus "
+                f"EVIDENCERAG_CHAT_MAX_OUTPUT_TOKENS ({self.chat_max_output_tokens}) must be "
+                f"below EVIDENCERAG_LLM_NUM_CTX ({self.llm_num_ctx})"
+            )
+        return self
+
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.
     embedder: Literal["e5", "fake"] = "e5"
@@ -95,5 +116,5 @@ class Settings(BaseSettings):
     generation_shutdown_grace_s: float = 5.0
     max_question_chars: int = 4000
     max_concurrent_generations: int = Field(default=8, ge=1)  # process-wide; over it: 503 busy
-    # The local-runtime profile (timeouts 180/300 s, 2 generations, 2 messages/min globally) is
+    # The local-runtime profile (timeouts 180/300 s, 2 generations, 6 messages/min globally) is
     # deploy/llm/local.env; the defaults above stay for the fake LLM and tests (ADR-0041 §8).
