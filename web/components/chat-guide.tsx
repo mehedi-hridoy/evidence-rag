@@ -2,6 +2,12 @@ import { Check, Minus } from "lucide-react";
 
 export const SUMMARISE = "Summarise this document";
 export const STARTERS = [SUMMARISE, "What are the key points?"];
+/** For the files in samples/, which every visitor of the public demo can ask about. */
+export const SAMPLE_STARTERS = [
+  "How much is the rent, and when is it due?",
+  "What do Bengal tigers eat?",
+  "জামদানি কী?",
+];
 
 const CAN = [
   "Find one fact in a long document and open the place it came from",

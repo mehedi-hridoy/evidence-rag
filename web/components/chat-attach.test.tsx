@@ -321,6 +321,19 @@ describe("adding a file while on a sample", () => {
     expect(api.uploadDocuments).toHaveBeenCalledWith("n1", expect.anything());
   });
 
+  it("offers questions that the sample can answer, until a file is attached", () => {
+    setup({
+      collectionId: "s1",
+      newChat: { collections: [sample], selectedId: "s1", chosen: true, onSelect },
+    });
+    const rent = { name: "How much is the rent, and when is it due?" };
+    expect(screen.getByRole("button", rent)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Summarise this document" })).toBeNull();
+    attach(file("mine.md"));
+    expect(screen.queryByRole("button", rent)).toBeNull();
+    expect(screen.getByRole("button", { name: "Summarise this document" })).toBeTruthy();
+  });
+
   it("starts a new chat from a chat about a sample", async () => {
     setup({ collectionId: "s1", conversationId: "old", sample: true, newChat: undefined });
     attach(file("mine.md"));
