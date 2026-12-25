@@ -1,0 +1,74 @@
+import asyncio
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from pydantic import ValidationError
+
+from evidencerag.adapters.embedders.fake import FakeEmbedder
+from evidencerag.core.context import system_prompt
+from evidencerag.domain.pipeline import DEFAULTS, normalized_config_hash
+from evidencerag.services import config as config_service
+from evidencerag.services.warmup import warm_up
+from evidencerag.settings import Settings
+
+
+def default_body(monkeypatch: pytest.MonkeyPatch, **overrides: Any) -> dict[str, Any]:
+    insert = AsyncMock()
+    monkeypatch.setattr(config_service.repo, "insert_or_get", insert)
+    settings = Settings(_env_file=None, llm_model="gpt-4o-mini", **overrides)
+    pool = MagicMock()
+    pool.connection.return_value.__aenter__.return_value = MagicMock()  # .transaction() is sync
+    asyncio.run(config_service.ensure_default_chat_config(pool, settings))
+    body: dict[str, Any] = insert.await_args.kwargs["body"]
+    return body
+
+
+@pytest.fixture(autouse=True)
+def _no_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("EVIDENCERAG_CHAT_BUDGET_TOKENS", raising=False)
+    monkeypatch.delenv("EVIDENCERAG_CHAT_MAX_OUTPUT_TOKENS", raising=False)
+
+
+def test_default_config_hash_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    s = Settings(_env_file=None)
+    assert (s.chat_budget_tokens, s.chat_max_output_tokens) == (
+        DEFAULTS["budget_tokens"],
+        DEFAULTS["max_output_tokens"],
+    )
+    _, digest = normalized_config_hash(default_body(monkeypatch))
+    # Computed from the code before the settings existed.
+    assert digest == "dd96b657a1a355c0c42eb6cb4aeaa391a45d03decd19016fd51bedc23310bb53"
+
+
+def test_settings_reach_the_default_config(monkeypatch: pytest.MonkeyPatch) -> None:
+    body = default_body(monkeypatch, chat_budget_tokens=1000, chat_max_output_tokens=300)
+    assert (body["budget_tokens"], body["max_output_tokens"]) == (1000, 300)
+
+
+@pytest.mark.parametrize("field", ["chat_budget_tokens", "chat_max_output_tokens"])
+def test_lower_bounds(field: str) -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, **{field: 10})  # type: ignore[arg-type]
+
+
+def test_warm_up_embeds_and_sends_one_token_with_the_chat_system_prompt() -> None:
+    embedder, llm = AsyncMock(), AsyncMock()
+    asyncio.run(warm_up(embedder, llm, "m"))
+    embedder.embed.assert_awaited_once()
+    messages, model = llm.complete.await_args.args
+    assert model == "m"
+    assert messages[0].content == system_prompt("What is this?")
+    assert llm.complete.await_args.kwargs["max_tokens"] == 1
+
+
+def test_warm_up_swallows_failures_and_still_tries_the_llm() -> None:
+    embedder, llm = AsyncMock(), AsyncMock()
+    embedder.embed.side_effect = RuntimeError("no model")
+    llm.complete.side_effect = RuntimeError("no runtime")
+    asyncio.run(warm_up(embedder, llm, "m"))
+    llm.complete.assert_awaited_once()
+
+
+def test_warm_up_without_llm_only_embeds() -> None:
+    asyncio.run(warm_up(FakeEmbedder(), None, "m"))

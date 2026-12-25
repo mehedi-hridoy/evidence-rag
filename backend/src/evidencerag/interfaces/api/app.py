@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
@@ -49,6 +50,7 @@ from evidencerag.services.generations import GenerationRegistry
 from evidencerag.services.index_build_jobs import IndexBuildJobs
 from evidencerag.services.lexical_index import LexicalIndexCache
 from evidencerag.services.parse_queue import ParseQueue
+from evidencerag.services.warmup import warm_up
 from evidencerag.settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -147,9 +149,21 @@ def create_app(
             except (PoolTimeout, psycopg.Error):
                 # Unreachable or unmigrated: /health reports it; retried on first conversation/send.
                 logger.exception("database not ready at startup; chat setup deferred")
+            warmup: asyncio.Task[None] | None = None
+            if settings.warmup_enabled:
+                warmup = asyncio.create_task(
+                    warm_up(
+                        embedder,
+                        None if settings.llm_provider == "fake" else chat_llm,
+                        settings.llm_model,
+                    )
+                )
             try:
                 yield
             finally:
+                if warmup is not None:  # before the HTTP client and pool close
+                    warmup.cancel()
+                    await asyncio.wait([warmup])
                 await registry.shutdown(settings.generation_shutdown_grace_s)
                 await index_builds.shutdown()
         finally:

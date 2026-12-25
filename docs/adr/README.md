@@ -38,3 +38,4 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0049: Chats Are Soft-Deleted; Search Is a Plain Substring Scan](0049-chat-deletion-rename-and-search.md)
 - [ADR-0050: Fixed Replies to Small Talk in Chat](0050-fixed-replies-to-small-talk.md)
 - [ADR-0051: Files Are Read in Bounded Workers; Uploads up to 20 MiB](0051-parse-worker-and-upload-limits.md)
+- [ADR-0053: The Chat Context Budget Is a Deployment Setting](0053-chat-context-budget-is-a-deployment-setting.md)

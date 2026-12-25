@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     # deploy/llm/models.lock; raise it for remote models.
     llm_num_ctx: int = Field(default=8192, gt=1024)
     llm_model: str = "gpt-4o-mini"
+    # The default chat config (ADR-0053). Smaller values answer faster on CPU but recall less.
+    # A change creates a new config row: existing conversations keep the one they started with.
+    chat_budget_tokens: int = Field(default=2000, ge=256)
+    chat_max_output_tokens: int = Field(default=600, ge=64)
+    # Load e5 and prime the LLM in the background after startup.
+    warmup_enabled: bool = True
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.
     embedder: Literal["e5", "fake"] = "e5"

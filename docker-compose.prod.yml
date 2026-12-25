@@ -37,6 +37,9 @@ services:
       EVIDENCERAG_LLM_API_KEY: ${EVIDENCERAG_LLM_API_KEY:-}
       EVIDENCERAG_LLM_BASE_URL: ${EVIDENCERAG_LLM_BASE_URL:-https://api.openai.com/v1}
       EVIDENCERAG_LLM_MODEL: ${EVIDENCERAG_LLM_MODEL:-gpt-4o-mini}
+      EVIDENCERAG_CHAT_BUDGET_TOKENS: ${EVIDENCERAG_CHAT_BUDGET_TOKENS:-2000}  # ADR-0053
+      EVIDENCERAG_CHAT_MAX_OUTPUT_TOKENS: ${EVIDENCERAG_CHAT_MAX_OUTPUT_TOKENS:-600}
+      EVIDENCERAG_WARMUP_ENABLED: ${EVIDENCERAG_WARMUP_ENABLED:-true}
       # Local runtime (ADR-0041): set the values of deploy/llm/local.env in .env.prod.
       # Empty reasoning effort = field not sent (the provider may be OpenAI, which rejects "none").
       EVIDENCERAG_LLM_NUM_CTX: ${EVIDENCERAG_LLM_NUM_CTX:-8192}  # raise for remote models (ADR-0047)
