@@ -1,6 +1,6 @@
 # ADR-0067: Gemini for the Public Demo
 
-- Status: Proposed
+- Status: Accepted (2026-12-26)
 - Date: 2026-12-25
 - Relates to: ADR-0026 (e5), ADR-0040 and ADR-0041 (claim checks, model runtime), ADR-0066 (backup model)
 
@@ -25,6 +25,7 @@ The public demo (#250) runs on a free server with 512 MB of memory. e5, the rera
 - The service publishes no revision. If Google changes the model, old and new vectors mix without notice.
 - In that trial answers were complete, claim check included, in 5 to 10 s with Gemini 3.5 Flash-Lite. The model's first words took 1 to 3 s of that. One later call failed with 503, so the backup (ADR-0066) is needed for more than limits.
 - Without a seed, at temperature 0, Regenerate may give the same answer again.
+- A stopped or failed answer still records the planned seed, sent or not.
 - The claim check took 2 to 4 s. `docker-compose.prod.yml` allows 5 s by default, set for local models; the demo should allow 10 (`EVIDENCERAG_VERIFIER_TIMEOUT_S`), the most ADR-0038 advises.
 - An answer costs up to 4 requests to the language model (rewrite, route, answer, claim check) and one to the embedding service.
 - On the free tier Google may use the text to improve its products. The demo must say so where people upload.
