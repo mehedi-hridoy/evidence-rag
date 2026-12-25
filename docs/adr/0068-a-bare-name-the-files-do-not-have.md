@@ -1,6 +1,6 @@
 # ADR-0068: The Router Is Told When a Message Is Only a Name
 
-- Status: Proposed
+- Status: Accepted (2026-12-26)
 - Date: 2026-12-26
 - Extends: ADR-0065 (general answers), ADR-0060 (overviews)
 
@@ -21,6 +21,6 @@
 
 ## Consequences (trade-offs accepted)
 
-- Measured on 6 names and 12 topics that belong to the files, with 3 file titles: Gemini 3.5 Flash-Lite 18 of 18, the local Qwen3.5 4B 17 of 18. The miss was "dog policy", which then gets a general answer, with its label and the offer to search the files, if a word of it is missing from them.
+- Measured on 6 names and 12 topics that belong to the files, with 3 file titles: Gemini 3.5 Flash-Lite 18 of 18, the local Qwen3.5 4B 17 of 18. The miss was "dog policy", which then gets a general answer, with its label and the offer to search the files: at once if a word of it is missing from the files, otherwise after they were searched and did not answer.
 - The word list lets some short questions through ("pets allowed", "vara koto"). They get the hint, and the model decides.
 - "Tell me about the collection" gives an overview of all files even when one of them is about, say, a stamp collection.
