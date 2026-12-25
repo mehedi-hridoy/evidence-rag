@@ -79,9 +79,9 @@ answer took 50 seconds.
 
 **Answers, graded by a second local model and not yet checked by a person** (dev split, 1,000-token
 budget, one run): 26 of 29 answerable FastAPI questions were fully correct and 26 of 43 on Wikipedia.
-All 13 unanswerable questions were refused, and so were 7 answerable ones. On Wikipedia, 13 of the 17
-answers that fell short had none of the needed evidence in front of the model, so search is the main
-limit ([report](docs/experiments/2026-12-25-answer-quality.md)).
+All 13 unanswerable questions were refused, and so were 7 answerable ones. On Wikipedia, 17
+answers fell short: in 9 the search had not found the answer, in 7 it had and the model or the grading
+fell short, and 1 was mixed ([report](docs/experiments/2026-12-25-answer-quality.md)).
 
 ## Quick start
 

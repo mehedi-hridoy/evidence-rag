@@ -49,7 +49,17 @@ The intervals overlap and the questions differ, so this does not show that the a
 | Part of it | 1 / 1 | 0 / 1 |
 | None of it | 1 / 3 | 3 / 16 |
 
-**Search is the main limit, not the language model.** On corpus B, 13 of the 17 answers that were not correct had none of the gold evidence in front of the model. With all the evidence present, 23 of 26 were correct. On the same run, recall rises from 0.62 at 1,000 tokens to 0.78 at 2,000, so a larger budget is the obvious next test. Its price is a longer wait for the first word.
+"Gold evidence" is the labelled passage. The answer can also stand in another passage, so the passages of every corpus B answer that fell short were read again (by an agent, after the results were known):
+
+| Cause on corpus B | Questions | Count |
+|---|---|---|
+| Search: the answer was in none of the passages | `gb-013` `gb-014` `gb-026` `gb-056` `gb-060` `gb-061` `gb-066` `gb-087` `gb-098` | 9 |
+| Model or grading: the answer was there | `gb-009` `gb-012` `gb-017` `gb-027` `gb-040` `gb-070` `gb-081` | 7 |
+| Mixed: one of two needed passages was there | `gb-016` | 1 |
+
+**Search is the largest single cause, but only just over half of the cases.** The model also left out parts of an answer it had (`gb-009`, `gb-027`), and once gave the damage figure of a different storm (`gb-081`). On FastAPI, `fa-004` and `fa-058` were refused without the gold evidence in the context, and `fa-002` was partly correct with all of it.
+
+On the same run, recall rises from 0.62 at 1,000 tokens to 0.78 at 2,000, so a larger budget is one thing to test. It can only help with the search cases, and its price is a longer wait for the first word.
 
 ### The claim check disagrees with the judge
 
@@ -58,15 +68,16 @@ The intervals overlap and the questions differ, so this does not show that the a
 | FastAPI | 21 | 13 | 1 | 20 | 55 |
 | Corpus B | 30 | 8 | 1 | 2 | 41 |
 
-The judge called every FastAPI answer faithful, while the app's own claim check accepted 21 of 55 claims. The two do not measure the same thing (the check also needs a citation on each claim), but the gap is too large to ignore. At least one of them is off, and only a human reading would show which.
+A claim without a citation is not checked against a passage, so the FastAPI total misleads: 18 of its 20 uncited claims come from one answer, `fa-002`, mostly lines of a JSON example split as if they were sentences. **Of the 35 FastAPI claims with a citation, the check accepted 21**, while the judge called every one of those answers faithful. At least one of the two is off, and only a human reading would show which.
 
 ### Items to look at
 
 Listed, not changed:
 
-- `gb-013` answered "1997" where the reference is "6 December 1997", and was graded partly correct although the question asks only "when".
+- `gb-013` answered "1997" and cited a passage, but no passage it was given contains that year. The answer is not grounded, and both the judge and the claim check flagged it.
+- The three answers judged unfaithful are `gb-013`, `gb-029` and `gb-040`.
 - `gb-087` gave 275.83 acres for the main campus, with a citation; the reference says 254.08. The sources may disagree.
-- `gb-040` and `gb-056` say in their own words that the documents do not mention it, instead of using the refusal phrase. They count as wrong here, not as refusals. In `gb-040` the evidence was in the context.
+- `gb-040` and `gb-056` say in their own words that the documents do not mention it, instead of using the refusal phrase. They count as wrong here, not as refusals. In `gb-040` the answer was in the context.
 
 ## Deviations from the plan
 
@@ -77,7 +88,7 @@ Listed, not changed:
 
 - Small sets, written by agents and not reviewed by a person; one run per set.
 - Single questions only. Follow-ups in a conversation are not measured.
-- One laptop, one 4B model. Times depend on the machine.
+- One laptop, one 4B model. Times depend on the machine and leave out the claim check (with it, the median to the end is 22.9 s and 30.1 s).
 - Dev splits only. The test splits are still unseen.
 
 ## Reproduce

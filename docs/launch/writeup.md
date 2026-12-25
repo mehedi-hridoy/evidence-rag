@@ -109,8 +109,9 @@ Answer quality of the local profile, dev split, one run per corpus, graded by a 
 | Unanswerable questions refused | 6 of 6 | 7 of 7 |
 | Answerable questions refused | 2 of 29 | 5 of 43 |
 
-On Wikipedia, 13 of the 17 answers that fell short had none of the gold evidence in the context. With
-all of it there, 23 of 26 were correct. Search at a small budget is the main limit, not the model.
+On Wikipedia, 17 answers fell short. In 9 the search had not found the answer; in 7 it had, and the
+model or the grading fell short; 1 was mixed. Two of the 17 said in their own words that the documents
+do not mention it, and are not counted as refusals.
 
 Reports with setup, commands and limits: [docs/experiments](../experiments/README.md).
 
@@ -123,7 +124,7 @@ Reports with setup, commands and limits: [docs/experiments](../experiments/READM
 - Answer grades come from an AI judge that has not been compared with human labels, so they are
   provisional. Follow-up questions are not measured.
 - The sentence check misses some wrong claims and flags some correct ones. On the FastAPI run it
-  accepted 21 of 55 claims while the judge called every answer faithful; at least one of them is off.
+  accepted 21 of 35 cited claims while the judge called every answer faithful; at least one is off.
 - The local chat profile uses a 1,000-token budget to keep a laptop CPU usable, which lowers recall to
   0.879 (FastAPI) and 0.616 (Wikipedia). In three test questions, one run each, the first word took
   14 to 19 seconds (ADR-0053).
@@ -133,8 +134,8 @@ Reports with setup, commands and limits: [docs/experiments](../experiments/READM
 
 ## What's next
 
-Human review of the golden sets, human labels to check the
-answer judge, hand-labelled claims for the sentence check (#145), and a public deployment.
+Human review of the golden sets, human labels to check the answer judge, hand-labelled claims
+for the sentence check (#145), and a public deployment.
 
 ## Try it
 
