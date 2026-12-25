@@ -25,6 +25,7 @@ from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.app_help import match_app_help
 from evidencerag.core.claims import parse_citations, resolve, verification_sentences
+from evidencerag.core.embedding import EmbeddingServiceError
 from evidencerag.core.events import (
     GenerationCancelled,
     GenerationFailed,
@@ -687,6 +688,9 @@ async def run_generation(
             outcome = _failure("llm_timeout")
     except LLMError as exc:
         outcome = _failure(exc.code if exc.code in FAILURE_MESSAGES else "llm_error")
+    except EmbeddingServiceError as exc:
+        logger.warning("%s", exc, extra={"generation_id": str(generation_id)})
+        outcome = _failure("search_unavailable")
     except ContextWindowExceeded as exc:
         logger.warning("%s", exc, extra={"generation_id": str(generation_id)})
         outcome = _failure(exc.code)

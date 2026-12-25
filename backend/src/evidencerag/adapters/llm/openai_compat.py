@@ -235,12 +235,17 @@ class OpenAICompatClient:
                         finish = delta.finish_reason or finish
                         if delta.text:
                             yielded = True
-                            yield Delta(text=delta.text)
+                            yield Delta(text=delta.text, unseeded=not self._send_seed)
                 if not done and finish is None:
                     raise LLMProviderError("stream ended before completion")
                 cost = self._cost(usage)
                 self._log_usage(model, usage, cost, started, attempt, True)
-                yield Delta(finish_reason=finish, usage=usage, cost_usd=cost)
+                yield Delta(
+                    finish_reason=finish,
+                    usage=usage,
+                    cost_usd=cost,
+                    unseeded=not self._send_seed,
+                )
                 return
             except httpx.TimeoutException as exc:
                 err: LLMError = LLMTimeoutError("provider timed out")

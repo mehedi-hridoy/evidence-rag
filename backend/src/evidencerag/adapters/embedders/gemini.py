@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 import httpx
 import numpy as np
 
-from evidencerag.core.embedding import EmbedKind, Vector
+from evidencerag.core.embedding import EmbeddingServiceError, EmbedKind, Vector
 
 URL = "https://generativelanguage.googleapis.com/v1beta/openai/embeddings"
 MODEL_ID = "gemini-embedding-2"
@@ -19,15 +19,13 @@ PREFIXES: Mapping[EmbedKind, str] = {
 }
 # A person waits for a query; a document can wait for the next minute's allowance.
 RETRY_DELAYS_S: Mapping[EmbedKind, tuple[float, ...]] = {
-    "query": (0.5, 2.0),
+    "query": (0.5, 1.5),
     "passage": (2.0, 10.0, 30.0, 60.0),
 }
+# For one try, connecting included. A query took about 0.6 s; it fails after 14 s at worst.
+TRY_TIMEOUT_S: Mapping[EmbedKind, float] = {"query": 4.0, "passage": 30.0}
 # Vectors shortened by the service are unit length only to about 1e-3.
 NORM_TOLERANCE = 1e-2
-
-
-class EmbeddingServiceError(RuntimeError):
-    """The message never holds the response body: it could echo the key."""
 
 
 class GeminiEmbedder:
@@ -43,10 +41,12 @@ class GeminiEmbedder:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        try_timeout_s: float | None = None,
     ) -> None:
         self._key = api_key
         self._transport = transport
         self._sleep = sleep
+        self._try_timeout_s = try_timeout_s  # tests
 
     def model_input(self, kind: EmbedKind, text: str) -> str:
         return PREFIXES[kind] + text
@@ -61,13 +61,16 @@ class GeminiEmbedder:
         }
         async with httpx.AsyncClient(
             headers={"Authorization": f"Bearer {self._key}"},
-            timeout=httpx.Timeout(30.0, connect=5.0),
+            timeout=None,  # one limit for the whole try, below
             transport=self._transport,
         ) as http:
             for delay in (*RETRY_DELAYS_S[kind], None):
                 try:
-                    response = await http.post(URL, json=body)
+                    async with asyncio.timeout(self._try_timeout_s or TRY_TIMEOUT_S[kind]):
+                        response = await http.post(URL, json=body)
                     status = response.status_code
+                except TimeoutError:
+                    failure = "did not answer in time"
                 except httpx.HTTPError as exc:
                     failure = f"connection failed: {type(exc).__name__}"
                 else:

@@ -127,6 +127,7 @@ const FAILURES: Record<string, [message: string, retryable: boolean]> = {
   llm_timeout: ["The model took too long to answer.", true],
   llm_rate_limited: ["The model provider is rate limiting requests.", true],
   llm_provider_error: ["The model provider failed.", true],
+  search_unavailable: ["Search is not available right now. Try again in a minute.", true],
   llm_bad_request: ["The model rejected the request.", false],
   llm_error: ["The model failed.", false],
   context_overflow: ["The question and its sources do not fit the model's context budget.", false],

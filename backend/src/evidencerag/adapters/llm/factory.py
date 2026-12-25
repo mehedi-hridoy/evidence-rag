@@ -43,6 +43,7 @@ def make_llm_clients(settings: Settings, pool: Pool, *, cache_fake: bool = False
             PgLLMCacheStore(pool),
             namespace=f"openai:{settings.llm_runtime_id or settings.llm_base_url}",
             reasoning_effort=settings.llm_reasoning_effort,
+            send_seed=settings.llm_send_seed,
         )
         if not settings.llm_backup_model:
             return LlmClients(raw=http, cached=cached, http=http)

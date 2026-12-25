@@ -12,11 +12,12 @@ import pytest
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.embedders.gemini import (
     DIM,
-    EmbeddingServiceError,
+    RETRY_DELAYS_S,
+    TRY_TIMEOUT_S,
     GeminiEmbedder,
     PieceTokenizer,
 )
-from evidencerag.core.embedding import EmbedKind
+from evidencerag.core.embedding import EmbeddingServiceError, EmbedKind
 
 
 def _unit(position: int, length: float = 1.0) -> list[float]:
@@ -82,6 +83,25 @@ def test_recovers_after_a_broken_connection() -> None:
 
     vectors, waits = _embed(handler)
     assert (len(vectors), waits) == (1, [0.5])
+
+
+def test_a_service_that_hangs_is_given_up_on() -> None:
+    calls: list[int] = []
+
+    async def hang(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    async def no_wait(seconds: float) -> None: ...
+
+    embedder = GeminiEmbedder(
+        "k", transport=httpx.MockTransport(hang), sleep=no_wait, try_timeout_s=0.01
+    )
+    with pytest.raises(EmbeddingServiceError, match="in time"):
+        asyncio.run(embedder.embed("query", ["a"]))
+    assert len(calls) == 3
+    assert 3 * TRY_TIMEOUT_S["query"] + sum(RETRY_DELAYS_S["query"]) <= 14  # as ADR-0067 says
 
 
 def test_a_refused_key_is_not_tried_again() -> None:

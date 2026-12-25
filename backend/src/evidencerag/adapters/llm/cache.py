@@ -57,11 +57,13 @@ class CachedLLMClient:
         store: LLMCacheStore,
         namespace: str = "",
         reasoning_effort: str | None = None,
+        send_seed: bool = True,
     ) -> None:
         self._inner = inner
         self._store = store
         self._ns = namespace
         self._effort = reasoning_effort  # what the inner client sends; part of the key
+        self._send_seed = send_seed  # likewise
 
     @property
     def namespace(self) -> str:
@@ -70,7 +72,7 @@ class CachedLLMClient:
     def with_namespace_suffix(self, suffix: str) -> "CachedLLMClient":
         """Same inner client and store under ``<namespace>|<suffix>`` (variance repeats)."""
         ns = f"{self._ns}|{suffix}" if self._ns else suffix
-        return CachedLLMClient(self._inner, self._store, ns, self._effort)
+        return CachedLLMClient(self._inner, self._store, ns, self._effort, self._send_seed)
 
     async def _get(self, key: str) -> Completion | None:
         try:
@@ -103,7 +105,7 @@ class CachedLLMClient:
             model,
             temperature,
             max_tokens,
-            seed,
+            seed if self._send_seed else None,
             self._ns,
             response_format,
             self._effort,
@@ -138,16 +140,21 @@ class CachedLLMClient:
             model,
             temperature,
             max_tokens,
-            seed,
+            seed if self._send_seed else None,
             self._ns,
             response_format,
             self._effort,
         )
         hit = await self._get(key)
         if hit is not None:
-            yield Delta(text=hit.text)
+            unseeded = not self._send_seed
+            yield Delta(text=hit.text, unseeded=unseeded)
             yield Delta(
-                finish_reason=hit.finish_reason, usage=hit.usage, cost_usd=0.0, cache_hit=True
+                finish_reason=hit.finish_reason,
+                usage=hit.usage,
+                cost_usd=0.0,
+                cache_hit=True,
+                unseeded=unseeded,
             )
             return
         parts: list[str] = []

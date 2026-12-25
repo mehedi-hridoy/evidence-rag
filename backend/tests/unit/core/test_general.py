@@ -11,7 +11,9 @@ from evidencerag.core.general import (
 from evidencerag.domain.conversation import Turn
 
 
-@pytest.mark.parametrize("output", ["GENERAL", " general.\n", '"General"', "**GENERAL**"])
+@pytest.mark.parametrize(
+    "output", ["GENERAL", " general.\n", '"General"', "**GENERAL**", "GENERAL.\nThe message is"]
+)
 def test_a_plain_general_is_general(output: str) -> None:
     assert is_general(output)
 
