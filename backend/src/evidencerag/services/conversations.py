@@ -85,6 +85,7 @@ from evidencerag.services.generations import (
     failure_info,
     generation_slot,
 )
+from evidencerag.services.quota import Meter
 from evidencerag.services.verify import (
     UNSUPPORTED_LANGUAGE,
     VerifyResult,
@@ -119,6 +120,7 @@ async def create_conversation(
     pipeline_config_id: UUID | None,
     setup: ChatSetup,
     title: str | None,
+    meter: Meter | None = None,
 ) -> Conversation:
     default_config_id = await setup.ensure()
     if title is not None:
@@ -128,13 +130,16 @@ async def create_conversation(
             raise CollectionNotFound(f"Collection {collection_id} not found")
         config_id = pipeline_config_id or default_config_id
         await load_chat_config(conn, config_id)  # 404 / 422 when unusable
-        return await repo.insert(
+        conversation = await repo.insert(
             conn,
             owner=None if visitor is None else visitor.owner,
             collection_id=collection_id,
             pipeline_config_id=config_id,
             title=title,
         )
+        if meter is not None:
+            await meter.charge(conn, "items")
+        return conversation
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -260,11 +265,22 @@ async def send_message(
     conversation_id: UUID,
     content: str,
     idempotency_key: str | None,
+    *,
+    meter: Meter | None = None,
 ) -> SendResult:
     """Cap-checked send: 503 ``busy`` over ``max_concurrent_generations``."""
     with generation_slot(registry, settings.max_concurrent_generations) as slot:
         return await _send_message(
-            pool, registry, deps, settings, setup, conversation_id, content, idempotency_key, slot
+            pool,
+            registry,
+            deps,
+            settings,
+            setup,
+            conversation_id,
+            content,
+            idempotency_key,
+            slot,
+            meter,
         )
 
 
@@ -278,6 +294,7 @@ async def _send_message(
     content: str,
     idempotency_key: str | None,
     slot: Slot,
+    meter: Meter | None,
 ) -> SendResult:
     """T1: one transaction; the task starts only after it commits."""
     await setup.ensure()  # the startup sweep must have run before any generation starts
@@ -330,6 +347,8 @@ async def _send_message(
             # Small talk does not title a chat (ADR-0050 §9); the first real question does.
             title = None if match_small_talk(content) else " ".join(content.split())[:TITLE_CHARS]
             await repo.touch(conn, conversation_id, title=title)
+            if meter is not None:  # last in the transaction; a refusal rolls all of it back
+                await meter.charge(conn, "questions")
     except psycopg.errors.UniqueViolation as exc:
         if exc.diag.constraint_name == ONE_STREAMING:
             raise GenerationInProgress(
@@ -387,6 +406,8 @@ async def regenerate_message(
     setup: ChatSetup,
     assistant_message_id: UUID,
     idempotency_key: str | None,
+    *,
+    meter: Meter | None = None,
 ) -> SendResult:
     """T1 for a regenerate: a new generation on the same assistant message.
 
@@ -395,7 +416,15 @@ async def regenerate_message(
     """
     with generation_slot(registry, settings.max_concurrent_generations) as slot:
         return await _regenerate_message(
-            pool, registry, deps, settings, setup, assistant_message_id, idempotency_key, slot
+            pool,
+            registry,
+            deps,
+            settings,
+            setup,
+            assistant_message_id,
+            idempotency_key,
+            slot,
+            meter,
         )
 
 
@@ -408,6 +437,7 @@ async def _regenerate_message(
     assistant_message_id: UUID,
     idempotency_key: str | None,
     slot: Slot,
+    meter: Meter | None,
 ) -> SendResult:
     await setup.ensure()
     if idempotency_key is not None:
@@ -460,6 +490,8 @@ async def _regenerate_message(
                 idempotency_key=idempotency_key,
             )
             await repo.touch(conn, conversation_id)
+            if meter is not None:
+                await meter.charge(conn, "questions")
     except psycopg.errors.UniqueViolation as exc:
         if exc.diag.constraint_name == ONE_STREAMING:
             raise GenerationInProgress(

@@ -12,6 +12,8 @@ import { AttachmentChips } from "@/components/attachment-chips";
 import { ChatGuide, STARTERS } from "@/components/chat-guide";
 import { CollectionPicker } from "@/components/collection-picker";
 import { Composer } from "@/components/composer";
+import { useDemo } from "@/components/demo-gate";
+import { DemoUploadNote } from "@/components/demo-upload-note";
 import { Thread, type ActiveSource } from "@/components/message-bubble";
 import type { Source } from "@/lib/chat-model";
 
@@ -90,6 +92,7 @@ export function ChatPanel({
     initialConversationId: conversationId,
     onCreated,
   });
+  const demo = useDemo();
   const [text, setText] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -252,8 +255,8 @@ export function ChatPanel({
             What would you like to know?
           </h2>
           <p className="mt-2 text-center text-base text-muted">
-            Add a PDF, Markdown or text file (up to 50 MB) and ask about it. Every answer links to the
-            passage it came from.
+            Add a PDF, Markdown or text file (up to {demo ? "5 MB, about 12 pages" : "50 MB"}) and
+            ask about it. Every answer links to the passage it came from.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
             {!indexed && !attached && !loading && (
@@ -361,14 +364,16 @@ export function ChatPanel({
             className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300"
           >
             <span className="min-w-0 break-words">{attach.error}</span>
-            <button
-              type="button"
-              className="shrink-0 underline disabled:opacity-40"
-              disabled={busy}
-              onClick={submit}
-            >
-              Retry
-            </button>
+            {!attach.errorFinal && (
+              <button
+                type="button"
+                className="shrink-0 underline disabled:opacity-40"
+                disabled={busy}
+                onClick={submit}
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
         {chat.error && !sending && !attach.error && (
@@ -377,13 +382,15 @@ export function ChatPanel({
             className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300"
           >
             <span>{chat.error}</span>
-            <button
-              type="button"
-              className="shrink-0 underline"
-              onClick={() => (chat.errorKind === "send" && (text.trim() || attached) ? submit() : onReload())}
-            >
-              Retry
-            </button>
+            {!chat.errorFinal && (
+              <button
+                type="button"
+                className="shrink-0 underline"
+                onClick={() => (chat.errorKind === "send" && (text.trim() || attached) ? submit() : onReload())}
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
         {notice && !attached && <div className="mb-2 px-2 text-center text-sm text-muted">{notice}</div>}
@@ -434,6 +441,7 @@ export function ChatPanel({
             ) : undefined
           }
         />
+        <DemoUploadNote className="mt-2 px-2 text-center" />
       </div>
       {empty && (
         <div className="flex-[3]">

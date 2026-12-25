@@ -6,6 +6,7 @@ import {
   ApiError,
   cancelGeneration,
   createConversation,
+  isFinal,
   listMessages,
   regenerateMessage,
   sendMessage,
@@ -56,7 +57,7 @@ export function useConversation({
   const [loading, setLoading] = useState(initialConversationId !== null);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; kind: "send" | "load" } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; kind: "send" | "load"; final?: boolean } | null>(null);
   const [olderBefore, setOlderBefore] = useState<number | null>(null);
 
   const convId = useRef<string | null>(initialConversationId);
@@ -220,7 +221,7 @@ export function useConversation({
         return true;
       } catch (err) {
         if (err instanceof ApiError) {
-          setFailure({ message: describeSendError(err.code, err.message), kind: "send" });
+          setFailure({ message: describeSendError(err.code, err.message), kind: "send", final: isFinal(err) });
           if (err.code === "generation_in_progress") void reconcile(0, lifeRef.current.signal);
         } else {
           setFailure({ message: errText(err), kind: "send" });
@@ -254,7 +255,7 @@ export function useConversation({
         void streamGen(res.generation_id, 0, reconcile, lifeRef.current.signal);
       } catch (err) {
         if (err instanceof ApiError) {
-          setFailure({ message: describeSendError(err.code, err.message), kind: "load" });
+          setFailure({ message: describeSendError(err.code, err.message), kind: "load", final: isFinal(err) });
           if (err.code === "generation_in_progress" || err.code === "conflict") {
             void reconcile(0, lifeRef.current.signal);
           }
@@ -299,5 +300,5 @@ export function useConversation({
     }
   }, [olderBefore]);
 
-  return { messages, loading, busy, stopping, error: failure?.message ?? null, errorKind: failure?.kind ?? null, hasOlder: olderBefore != null, send, regenerate, stop, loadOlder };
+  return { messages, loading, busy, stopping, error: failure?.message ?? null, errorKind: failure?.kind ?? null, errorFinal: failure?.final ?? false, hasOlder: olderBefore != null, send, regenerate, stop, loadOlder };
 }

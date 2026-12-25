@@ -19,7 +19,7 @@ from evidencerag.interfaces.api.errors import envelope
 
 MIN_KEY_LEN = 16
 _PREFIX = "/api/v1/"
-_HEALTH = "/api/v1/health"
+_PROBES = ("/api/v1/health", "/api/v1/alive")  # no key, no rate limit
 _MESSAGES = re.compile(r"/api/v1/(conversations|messages)/[^/]+/(messages|regenerate)")
 _UPLOADS = re.compile(r"/api/v1/collections/[^/]+/documents")
 _BUILDS = re.compile(r"/api/v1/(collections/[^/]+/index-builds|runs)")
@@ -99,7 +99,7 @@ class AccessControlMiddleware:
             scope["type"] != "http"
             or method == "OPTIONS"  # CORS preflight carries no credentials
             or not path.startswith(_PREFIX)
-            or (method == "GET" and path == _HEALTH)
+            or (method == "GET" and path in _PROBES)
         ):
             await self.app(scope, receive, send)
             return

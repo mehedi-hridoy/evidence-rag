@@ -166,6 +166,32 @@ class UploadBusy(Busy):
     retry_after_s = 15
 
 
+class DailyLimit(ServiceError):
+    """A daily allowance of the public demo is used up (429, Retry-After); nothing was done."""
+
+    code = "daily_limit"
+
+    def __init__(self, message: str, *, retry_after_s: int) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+
+
+class RateLimited(ServiceError):
+    """Too many requests this minute (429, Retry-After)."""
+
+    code = "rate_limited"
+
+    def __init__(self, message: str, *, retry_after_s: int) -> None:
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
+
+
+class TooLongForDemo(ServiceError):
+    """The upload is bigger than the demo takes (413); nothing was stored."""
+
+    code = "too_long_for_demo"
+
+
 class ParserUnavailable(ServiceError):
     """The file reader failed to start or died: the server's fault, not the file's (503)."""
 

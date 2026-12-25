@@ -1,6 +1,6 @@
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator, model_validator
+from pydantic import Field, PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -124,6 +124,22 @@ class Settings(BaseSettings):
     # Public demo (ADR-0069): private spaces for strangers. Startup refuses it with docs
     # exposed, rate limits off or no trusted proxy.
     demo: bool = False
+    # Daily limits (ADR-0069 §5) as [visitor, network, whole site], per Pacific day.
+    demo_limit_questions: tuple[PositiveInt, PositiveInt, PositiveInt] = (20, 40, 150)
+    demo_limit_passages: tuple[PositiveInt, PositiveInt, PositiveInt] = (120, 180, 480)
+    demo_limit_files: tuple[PositiveInt, PositiveInt, PositiveInt] = (5, 10, 60)
+    demo_limit_items: tuple[PositiveInt, PositiveInt, PositiveInt] = (40, 80, 1000)
+    demo_questions_per_min: int = Field(default=5, ge=1)  # whole site
+    # Uploads (ADR-0069 §6): one file at a time.
+    demo_max_file_bytes: int = Field(default=5 * 1024 * 1024, ge=1)
+    demo_max_pdf_pages: int = Field(default=40, ge=1)
+    # A file that takes longer to read holds a reading lane for too long.
+    demo_parse_timeout_s: float = Field(default=90.0, gt=0)
+    demo_max_passages_per_file: int = Field(default=60, ge=1)
+    demo_embed_batch: int = Field(default=20, ge=1)
+    demo_embed_passages_per_min: int = Field(default=60, ge=1)
+    # Ceiling of each file reader process, in every mode.
+    parse_memory_mb: int = Field(default=1024, ge=64)
 
     # /docs, /redoc, /openapi.json. Prod sets EVIDENCERAG_EXPOSE_DOCS=false.
     expose_docs: bool = True

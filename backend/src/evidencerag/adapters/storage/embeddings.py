@@ -68,3 +68,19 @@ async def missing(
     )
     found = {row[0] for row in await cur.fetchall()}
     return [h for h in dict.fromkeys(text_hashes) if h not in found]
+
+
+# Builds hold this shared while they rely on cached vectors; deleting vectors takes it alone.
+_VECTOR_LOCK = 727_002
+
+
+async def lock_shared(conn: AsyncConnection[TupleRow]) -> None:
+    """Session lock: released by ``pg_advisory_unlock_all``."""
+    await conn.execute("SELECT pg_advisory_lock_shared(%s)", (_VECTOR_LOCK,))
+
+
+async def try_lock_exclusive(conn: AsyncConnection[TupleRow]) -> bool:
+    """Held until the transaction ends."""
+    cur = await conn.execute("SELECT pg_try_advisory_xact_lock(%s)", (_VECTOR_LOCK,))
+    row = await cur.fetchone()
+    return bool(row and row[0])

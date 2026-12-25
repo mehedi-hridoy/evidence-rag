@@ -3,9 +3,13 @@
  * (ADR-0025; `max_file_bytes` and `max_files_per_request` defaults in backend settings) so a bad
  * file is reported before anything is sent. The server still enforces them.
  */
+import { isDemo } from "./visitor";
+
 export const ACCEPT = ".md,.txt,.pdf";
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES = 200;
+/** The public demo takes less (ADR-0069). */
+export const DEMO_MAX_FILE_BYTES = 5 * 1024 * 1024;
 /** `max_request_bytes`: one upload request, all files together. */
 export const MAX_REQUEST_BYTES = 51 * 1024 * 1024;
 /** Left free in each request for the multipart boundaries and part headers. */
@@ -27,6 +31,7 @@ export function checkFiles(
   incoming: File[],
   existing: File[] = [],
 ): { accepted: File[]; problems: string[] } {
+  const limit = isDemo() ? DEMO_MAX_FILE_BYTES : MAX_FILE_BYTES;
   const accepted: File[] = [];
   const problems: string[] = [];
   const same = (a: File, b: File) =>
@@ -36,8 +41,10 @@ export function checkFiles(
     if (!isSupported(name)) problems.push(`${name}: only .md, .txt and .pdf files can be added.`);
     else if (name.length > MAX_FILENAME_CHARS) problems.push(`${name}: the file name is too long.`);
     else if (file.size === 0) problems.push(`${name} is empty.`);
-    else if (file.size > MAX_FILE_BYTES)
-      problems.push(`${name} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB.`);
+    else if (file.size > limit)
+      problems.push(
+        `${name} is larger than ${limit / 1024 / 1024} MB${isDemo() ? ", the most the demo takes" : ""}.`,
+      );
     else if ([...existing, ...accepted].some((f) => same(f, file)))
       problems.push(`${name} is already attached.`);
     else if (existing.length + accepted.length >= MAX_FILES)
@@ -46,6 +53,10 @@ export function checkFiles(
   }
   return { accepted, problems };
 }
+
+/** The upload requests for these files. The demo takes one file per request. */
+export const uploadGroups = (files: File[]): File[][] =>
+  isDemo() ? files.map((f) => [f]) : batches(files);
 
 /** Group files into upload requests that stay under the server's request size limit. */
 export function batches(files: File[], limit = MAX_REQUEST_BYTES - MULTIPART_ROOM): File[][] {

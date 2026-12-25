@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Hammer } from "lucide-react";
 import { useEffect } from "react";
 import { ApiError, listIndexBuilds, startIndexBuild } from "@/lib/api";
+import { buildFailure } from "@/lib/attach-flow";
 import { isTerminal, useIndexBuild } from "@/lib/use-index-build";
 import { Button } from "@/components/ui/button";
 
@@ -29,6 +30,7 @@ export function IndexBuildControl({
   const build = useIndexBuild(buildId);
   const status = build.data?.status ?? (start.data?.id === buildId ? start.data?.status : undefined);
   const running = start.isPending || status === "building";
+  const failure = buildFailure(build.data);
 
   // When the poll sees the build finish, refresh the collection (active_build_id).
   const terminal = isTerminal(build.data);
@@ -58,6 +60,11 @@ export function IndexBuildControl({
       >
         {label}
       </p>
+      {failure && (
+        <p role="alert" className="text-xs text-red-700 dark:text-red-400">
+          {failure}
+        </p>
+      )}
       {start.error && (
         <p role="alert" className="text-xs text-red-700 dark:text-red-400">
           {start.error instanceof ApiError ? start.error.message : "Could not start the build"}

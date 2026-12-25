@@ -15,9 +15,11 @@ const ATTEMPT_MS = 20_000;
 /** A server that answers faster than this shows no waking message. */
 const SLOW_MS = 1500;
 
-const DemoContext = createContext(false);
+/** Null outside the demo; in it, the way back to the welcome page. */
+export const DemoContext = createContext<(() => void) | null>(null);
 /** True on the public demo: closed pages and their links are hidden. */
-export const useDemo = () => useContext(DemoContext);
+export const useDemo = () => useContext(DemoContext) !== null;
+export const useLeaveDemo = () => useContext(DemoContext);
 
 /** Null when the server did not give a usable answer (asleep, starting, unreachable). */
 async function askMode(): Promise<boolean | null> {
@@ -143,5 +145,9 @@ export function DemoGate({ children }: { children: React.ReactNode }) {
       </Centered>
     );
   }
-  return <DemoContext.Provider value>{page}</DemoContext.Provider>;
+  const leave = () => {
+    setState({ demo: true, entered: false });
+    router.replace(newChatPath);
+  };
+  return <DemoContext.Provider value={leave}>{page}</DemoContext.Provider>;
 }

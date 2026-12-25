@@ -16,6 +16,7 @@ from evidencerag.adapters.verifiers.factory import (
     make_chat_multilingual_verifier,
     make_chat_verifier,
 )
+from evidencerag.core.chunking.fixed import FixedChunkerConfig
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.llm import LLMClient
 from evidencerag.core.rate_limit import Rate
@@ -46,17 +47,23 @@ from evidencerag.interfaces.api.routers import (
     generations,
     health,
     index_builds,
+    my_data,
     pipeline_configs,
     runs,
     traces,
 )
 from evidencerag.observability import configure_logging
+from evidencerag.services.chunkers import chunker_spec
 from evidencerag.services.config import ChatSetup
 from evidencerag.services.engine import EngineDeps
 from evidencerag.services.generations import GenerationRegistry
 from evidencerag.services.index_build_jobs import IndexBuildJobs
+from evidencerag.services.ingest import PassageCap
 from evidencerag.services.lexical_index import LexicalIndexCache
+from evidencerag.services.pacing import PassagePacer
 from evidencerag.services.parse_queue import ParseQueue
+from evidencerag.services.quota import Quota
+from evidencerag.services.sweep import sweep_hourly
 from evidencerag.services.warmup import warm_up
 from evidencerag.settings import Settings
 
@@ -124,6 +131,8 @@ def create_app(
                 tokenizer,
                 max_concurrent=settings.max_concurrent_builds,
                 shutdown_grace_s=settings.build_shutdown_grace_s,
+                pacer=PassagePacer(settings.demo_embed_passages_per_min) if settings.demo else None,
+                batch=settings.demo_embed_batch,
             )
             app.state.index_builds = index_builds
             registry = GenerationRegistry(cancel_wait_s=settings.generation_cancel_wait_s)
@@ -160,6 +169,22 @@ def create_app(
                 ),
                 verify_timeout_s=settings.verifier_timeout_s,
             )
+            app.state.passage_cap = None
+            if settings.demo:
+                # As a visitor's build chunks: they cannot choose other settings.
+                chunker = chunker_spec(
+                    FixedChunkerConfig(
+                        chunk_tokens=settings.chunk_tokens,
+                        overlap_tokens=settings.chunk_overlap_tokens,
+                    )
+                )
+                app.state.passage_cap = PassageCap(
+                    max_passages=settings.demo_max_passages_per_file,
+                    day_limit=min(settings.demo_limit_passages),
+                    chunker=chunker,
+                    tokenizer=tokenizer,
+                    embedder=embedder,
+                )
             chat_setup = ChatSetup(pool, settings)
             app.state.chat_setup = chat_setup
             try:
@@ -188,9 +213,16 @@ def create_app(
                         ],
                     )
                 )
+            sweeper: asyncio.Task[None] | None = None
+            if settings.demo:
+                lexical = app.state.engine_deps.lexical
+                sweeper = asyncio.create_task(sweep_hourly(pool, lexical.discard))
             try:
                 yield
             finally:
+                if sweeper is not None:  # an interrupted deletion rolls back
+                    sweeper.cancel()
+                    await asyncio.wait([sweeper], timeout=1.0)
                 if warmup is not None:
                     warmup.cancel()
                 # Live answers are saved first: Docker kills the process 10 s after stop.
@@ -215,11 +247,37 @@ def create_app(
     )
     app.state.settings = settings
     app.state.trusted_networks = parse_networks(settings.trusted_proxies)
-    app.state.parsers = parser_registry.build_parsers(settings) if parsers is None else parsers
+    parse_settings = settings
+    app.state.quota = None
+    if settings.demo:
+        pages = min(settings.max_pdf_pages, settings.demo_max_pdf_pages)
+        parse_settings = settings.model_copy(update={"max_pdf_pages": pages})
+        app.state.quota = Quota(
+            {
+                "questions": settings.demo_limit_questions,
+                "passages": settings.demo_limit_passages,
+                "files": settings.demo_limit_files,
+                "items": settings.demo_limit_items,
+            },
+            questions_per_min=settings.demo_questions_per_min,
+        )
+    app.state.parsers = (
+        parser_registry.build_parsers(parse_settings) if parsers is None else parsers
+    )
     app.state.parse_queue = ParseQueue()
     register_error_handlers(app)
     # Last added is outermost: request IDs and logs cover the size-limit rejections too.
-    app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
+    if settings.demo:  # refused from the declared length, before the body is read
+        megabytes = settings.demo_max_file_bytes / 1024 / 1024
+        app.add_middleware(
+            BodySizeLimitMiddleware,
+            # One file plus the multipart framing.
+            max_bytes=min(settings.max_request_bytes, settings.demo_max_file_bytes + 64 * 1024),
+            code="too_long_for_demo",
+            message=f"The demo takes files of at most {megabytes:g} MB.",
+        )
+    else:
+        app.add_middleware(BodySizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(
         AccessControlMiddleware,
         access_keys=access_keys,
@@ -259,4 +317,5 @@ def create_app(
     app.include_router(evaluation.router, prefix="/api/v1")
     app.include_router(traces.router, prefix="/api/v1")
     app.include_router(pipeline_configs.router, prefix="/api/v1")
+    app.include_router(my_data.router, prefix="/api/v1")
     return app

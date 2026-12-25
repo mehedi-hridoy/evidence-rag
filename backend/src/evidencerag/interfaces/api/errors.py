@@ -15,6 +15,7 @@ from evidencerag.services.errors import (
     CollectionNotIndexed,
     Conflict,
     ConversationNotFound,
+    DailyLimit,
     DocumentInUse,
     DocumentNotFound,
     GenerationInProgress,
@@ -31,9 +32,11 @@ from evidencerag.services.errors import (
     ParseFailed,
     ParserUnavailable,
     PipelineConfigNotFound,
+    RateLimited,
     RunNotFound,
     RunsNotComparable,
     ServiceError,
+    TooLongForDemo,
     TraceNotFound,
     TraceNotPromotable,
     UnsupportedMediaType,
@@ -112,6 +115,7 @@ _SERVICE_STATUS: dict[type[ServiceError], int] = {
     NothingToCompare: 422,
     UploadAbandoned: 499,  # never received; keeps the access log honest
     TraceNotPromotable: 422,
+    TooLongForDemo: 413,
     InvalidPipelineConfig: 422,
 }
 
@@ -136,6 +140,12 @@ def register_error_handlers(app: FastAPI) -> None:
             return JSONResponse(
                 status_code=503,
                 content=envelope(exc.code, exc.message, True),
+                headers={"Retry-After": str(exc.retry_after_s)},
+            )
+        if isinstance(exc, DailyLimit | RateLimited):
+            return JSONResponse(
+                status_code=429,
+                content=envelope(exc.code, exc.message, isinstance(exc, RateLimited)),
                 headers={"Retry-After": str(exc.retry_after_s)},
             )
         if isinstance(exc, ParserUnavailable | UploadTimedOut):

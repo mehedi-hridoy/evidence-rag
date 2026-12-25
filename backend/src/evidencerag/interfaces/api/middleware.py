@@ -15,6 +15,7 @@ HEADER = "X-Request-ID"
 # Client-supplied IDs end up in logs: allow only a short, safe charset.
 _VALID_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 log = structlog.get_logger("evidencerag.access")
+_ALIVE = "/api/v1/alive"
 
 
 def resolve_request_id(raw: str | None) -> str:
@@ -65,7 +66,9 @@ class RequestIdMiddleware:
             log.exception("unhandled error", **_fields(scope, 500, start))
             raise
         else:
-            log.info("request completed", **_fields(scope, status, start))
+            # A successful keep-awake call every few minutes would only fill the log.
+            if not (scope["path"] == _ALIVE and status == 200):
+                log.info("request completed", **_fields(scope, status, start))
         finally:
             clear_request_context()
 
@@ -92,9 +95,15 @@ class BodySizeLimitMiddleware:
     passes through.
     """
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    def __init__(
+        self, app: ASGIApp, max_bytes: int, *, code: str = "payload_too_large", message: str = ""
+    ) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.code = code
+        self.message = message or (
+            f"Request body exceeds the {max_bytes / (1024 * 1024):g} MiB limit"
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] not in _BODY_METHODS:
@@ -121,15 +130,7 @@ class BodySizeLimitMiddleware:
             )
             return
         if declared > self.max_bytes:
-            limit_mib = self.max_bytes / (1024 * 1024)
-            await self._reject(
-                scope,
-                receive,
-                send,
-                413,
-                "payload_too_large",
-                f"Request body exceeds the {limit_mib:g} MiB limit",
-            )
+            await self._reject(scope, receive, send, 413, self.code, self.message)
             return
         await self.app(scope, receive, send)
 

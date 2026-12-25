@@ -32,6 +32,8 @@ class IndexBuild:
     created_at: datetime
     finished_at: datetime | None
     created: bool = True  # False: start() returned an already existing build
+    # Why it failed, in words meant for the person (a daily limit); None for other failures.
+    error_message: str | None = None
 
 
 class Tokenizer(Protocol):

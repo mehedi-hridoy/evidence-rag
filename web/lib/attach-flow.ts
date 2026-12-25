@@ -3,14 +3,16 @@ import {
   ApiError,
   createCollection,
   getIndexBuild,
+  isFinal,
   listAllCollections,
   listIndexBuilds,
   startIndexBuild,
   uploadDocuments,
   type IndexBuild,
 } from "./api";
-import { batches, collectionName } from "./files";
+import { collectionName, uploadGroups } from "./files";
 import { MAX_RETRIES, POLL_MS, isTerminal } from "./use-index-build";
+import { isDemo } from "./visitor";
 
 export type AttachStep =
   | "preparing"
@@ -62,7 +64,9 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
 
 /** Refused before anything was done: by the rate limiter, or because uploads are queued up. */
 const limited = (err: unknown): err is ApiError =>
-  err instanceof ApiError && (err.status === 429 || (err.status === 503 && err.code === "busy"));
+  err instanceof ApiError &&
+  !isFinal(err) && // today's allowance does not come back by waiting a moment
+  (err.status === 429 || (err.status === 503 && err.code === "busy"));
 const retryDelay = (err: ApiError) => (err.retryAfter ? err.retryAfter * 1000 : BUILD_GAP_MS);
 
 /** Repeat a refused request after the wait the server asked for. */
@@ -76,6 +80,30 @@ export async function patiently<T>(request: () => Promise<T>, signal: AbortSigna
       await sleep(retryDelay(err), signal);
     }
   }
+}
+
+/** One upload request. In the demo a failure names its file; the message stays as it is. */
+export async function uploadGroup(collectionId: string, group: File[], signal: AbortSignal) {
+  try {
+    return await patiently(() => uploadDocuments(collectionId, group), signal);
+  } catch (err) {
+    if (!isDemo() || !(err instanceof ApiError)) throw err;
+    const named = `${group[0].name}: ${err.message}`;
+    throw new ApiError(err.status, err.code, named, err.retryable);
+  }
+}
+
+/** Not in the generated schema yet. */
+type BuildError = {
+  error?: string | { message?: string } | null;
+  error_code?: "daily_limit" | "failed" | null;
+};
+
+/** What the server says about a failed build of the demo (a limit, say), if anything. */
+export function buildFailure(build: IndexBuild | undefined): string | null {
+  if (!isDemo() || build?.status !== "failed") return null;
+  const { error } = build as BuildError;
+  return (typeof error === "string" ? error : error?.message) || null;
 }
 
 /**
@@ -167,7 +195,10 @@ async function waitUntilReady(build: IndexBuild, signal: AbortSignal): Promise<v
     }
   }
   if (current.status !== "ready") {
-    throw new ApiError(0, "index_build_failed", "Building the index failed.", true);
+    const message = buildFailure(current) ?? "Building the index failed.";
+    // A build refused by a daily limit is final: no Retry is offered.
+    const limit = (current as BuildError).error_code === "daily_limit";
+    throw new ApiError(0, limit ? "daily_limit" : "index_build_failed", message, !limit);
   }
 }
 
@@ -193,9 +224,9 @@ export async function runAttach(
   signal.throwIfAborted();
   const duplicates: string[] = [];
   const pending = files.filter((f) => !job.uploaded.has(f));
-  for (const batch of batches(pending)) {
+  for (const batch of uploadGroups(pending)) {
     onStep("uploading");
-    const res = await patiently(() => uploadDocuments(collectionId, batch), signal);
+    const res = await uploadGroup(collectionId, batch, signal);
     for (const f of batch) job.uploaded.add(f);
     job.indexed = false;
     res.documents.forEach((d, i) => {
