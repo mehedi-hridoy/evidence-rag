@@ -6,6 +6,7 @@ from typing import Any
 
 import anyio.to_thread
 
+from evidencerag.core.passage_windows import WINDOW_VERSION
 from evidencerag.core.verification import DEFAULT_THRESHOLDS, Thresholds, verify_claims
 from evidencerag.domain.ids import ChunkId
 from evidencerag.domain.verification import Claim, VerifyOutcome
@@ -29,6 +30,7 @@ class EntailmentVerifier:
                 "verifier": name,
                 "model": model,
                 "revision": revision,
+                "window_version": WINDOW_VERSION,
                 "thresholds": MappingProxyType(
                     {"supported": thresholds.supported, "misattributed": thresholds.misattributed}
                 ),

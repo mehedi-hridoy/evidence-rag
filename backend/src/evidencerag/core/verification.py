@@ -2,13 +2,17 @@
 
 Per claim: no citation marker -> ``uncited``; entailed by any cited chunk -> ``supported``;
 else entailed by another retrieved chunk -> ``misattributed``; else ``unsupported``.
+
+A chunk is scored by sentence windows and as a whole, the highest score winning; a window score
+counts only from ``WINDOW_MIN_SCORE`` up (ADR-0052).
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
 from evidencerag.core.claims import parse_citations, resolve, split_sentences, strip_markers
+from evidencerag.core.passage_windows import passage_windows, rank_windows
 from evidencerag.domain.answer import is_abstention
 from evidencerag.domain.conversation import Citation
 from evidencerag.domain.ids import ChunkId
@@ -25,6 +29,12 @@ class Thresholds:
 
 
 DEFAULT_THRESHOLDS = Thresholds()
+
+# windows scored per claim, over all the chunks searched; whole chunks come on top (ADR-0052)
+CITED_WINDOW_CAP = 6
+OTHER_WINDOW_CAP = 4
+# many short premises give a wrong claim many chances to pass, so a window must be surer
+WINDOW_MIN_SCORE = 0.9
 
 
 def verdict_json(v: Verdict) -> dict[str, Any]:
@@ -91,19 +101,40 @@ def build_claims(text: str, chunks: Sequence[ContextChunk]) -> list[Claim]:
     return claims
 
 
+def _premises(
+    claim: str, ids: Sequence[ChunkId], chunks_by_id: Mapping[ChunkId, str], cap: int
+) -> Iterator[tuple[ChunkId, str, float]]:
+    """What to score, cheapest and likeliest first, as ``(chunk, premise, lowest score that
+    counts)``: up to ``cap`` windows of the chunks in ``ids``, ranked by words shared with the
+    claim, then every whole chunk."""
+    present = [(cid, chunks_by_id[cid]) for cid in ids if cid in chunks_by_id]
+    windows = [(cid, w) for cid, text in present for w in passage_windows(text)]
+    for i in rank_windows(claim, [w for _, w in windows])[:cap]:
+        yield (*windows[i], WINDOW_MIN_SCORE)
+    for cid, text in present:
+        yield cid, text, 0.0
+
+
 def _best(
-    claim: Claim, ids: Sequence[ChunkId], chunks_by_id: Mapping[ChunkId, str], entail: Entail
+    claim: Claim,
+    ids: Sequence[ChunkId],
+    chunks_by_id: Mapping[ChunkId, str],
+    entail: Entail,
+    enough: float,
+    cap: int,
 ) -> tuple[ChunkId | None, float]:
-    """Highest-scoring chunk among ``ids`` (first wins ties); ``(None, 0.0)`` when none."""
+    """The highest score and its chunk (first wins ties), stopping at the first score that
+    reaches ``enough``; ``(None, 0.0)`` when there is nothing to score."""
     best_id: ChunkId | None = None
     best = 0.0
-    for cid in ids:
-        premise = chunks_by_id.get(cid)
-        if premise is None:
-            continue
+    for cid, premise, floor in _premises(claim.text, ids, chunks_by_id, cap):
         score = float(entail(premise, claim.text))
+        if score < floor:
+            continue
         if best_id is None or score > best:
             best_id, best = cid, score
+        if score >= enough:
+            break
     return best_id, best
 
 
@@ -125,7 +156,9 @@ def verify_claims(
                 )
             )
             continue
-        cid, score = _best(claim, claim.cited, chunks_by_id, entail)
+        cid, score = _best(
+            claim, claim.cited, chunks_by_id, entail, thresholds.supported, CITED_WINDOW_CAP
+        )
         if cid is not None and score >= thresholds.supported:
             out.append(
                 Verdict(
@@ -139,7 +172,9 @@ def verify_claims(
             )
             continue
         others = [c for c in chunks_by_id if c not in claim.cited]
-        oid, oscore = _best(claim, others, chunks_by_id, entail)
+        oid, oscore = _best(
+            claim, others, chunks_by_id, entail, thresholds.misattributed, OTHER_WINDOW_CAP
+        )
         if oid is not None and oscore >= thresholds.misattributed:
             out.append(
                 Verdict(

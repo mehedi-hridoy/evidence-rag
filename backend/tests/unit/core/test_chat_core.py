@@ -349,3 +349,27 @@ def test_abstain_phrase_follows_question_language() -> None:
 
     assert abstain_phrase("বিড়াল কী খায়?") == ABSTAIN_PHRASES["bn"]
     assert abstain_phrase("What do cats eat?") == ABSTAIN_PHRASES["en"]
+
+
+# the live answer of #224: "…surrender." is 90 chars, then " [c1]" and three times ", [cN]"
+COMMA_CLAIM = (
+    "The Bangladesh Liberation War ended on 16 December 1971, following the Pakistani surrender."
+)
+COMMA_ANSWER = COMMA_CLAIM + " [c1], [c3], [c5], [c6]"
+
+
+def test_comma_separated_groups_belong_to_the_sentence() -> None:
+    assert split_sentences(COMMA_ANSWER) == [(0, len(COMMA_ANSWER))]
+    assert strip_markers(COMMA_ANSWER) == COMMA_CLAIM
+    assert [r.marker for r in parse_citations(COMMA_ANSWER)] == ["c1", "c3", "c5", "c6"]
+    two = COMMA_ANSWER + " It lasted nine months [c2]."
+    end = len(COMMA_ANSWER)
+    assert split_sentences(two) == [(0, end), (end + 1, len(two))]
+    assert [(r.sentence_idx, r.marker) for r in parse_citations(two)][-1] == (1, "c2")
+    assert split_sentences("এক। [c1]; [c2] দুই।") == [(0, 14), (15, 19)]
+
+
+def test_commas_in_prose_are_kept() -> None:
+    assert strip_markers("Cats purr [c1], and dogs bark [c2].") == "Cats purr, and dogs bark."
+    assert strip_markers("A [c1], B [c2], C.") == "A, B, C."
+    assert strip_markers("Purr [c1], [c2], then sleep [c3],[c4].") == "Purr, then sleep."
