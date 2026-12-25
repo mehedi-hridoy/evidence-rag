@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AnswerBlockView } from "@/components/workbench/answer-block-view";
-import { COLS, Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric } from "@/components/workbench/common";
+import { COLS, Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric, metricLabel } from "@/components/workbench/common";
 import { AnswerSplitsView, SplitsView } from "@/components/workbench/splits-view";
 import { BUDGETS, THETAS, getRun, getRunItems } from "@/lib/workbench-api";
 
@@ -34,7 +34,8 @@ export default function RunDetailPage() {
         <div className="space-y-6">
           <section className="text-sm">
             <p>
-              {d.collection.name} / {d.dataset} {d.dataset_version} ({d.split}); status {d.status}; commit {d.git_commit}
+              {d.collection.name} / {d.dataset} {d.dataset_version} ({d.split}); status {d.status}; commit{" "}
+              <span title={d.git_commit ?? undefined}>{d.git_commit?.slice(0, 7)}</span>
             </p>
             <p>
               Config {d.config.name ?? d.config.hash.slice(0, 8)}; {d.counts.done}/{d.counts.total} done, {d.counts.failed}{" "}
@@ -68,7 +69,7 @@ export default function RunDetailPage() {
             <ul className="text-sm">
               {d.metrics.map((m) => (
                 <li key={m.name}>
-                  {m.name}: {fmtMetric(m)}
+                  {metricLabel(m.name)}: {fmtMetric(m)}
                 </li>
               ))}
             </ul>
@@ -83,7 +84,7 @@ export default function RunDetailPage() {
                   <tr>
                     {["Type", "Questions", ...COLS].map((h) => (
                       <th key={h} className={TH}>
-                        {h}
+                        {metricLabel(h)}
                       </th>
                     ))}
                   </tr>
@@ -114,7 +115,7 @@ export default function RunDetailPage() {
                 <tr>
                   {["Theta", "recall_at_budget", "hit_at_budget"].map((h) => (
                     <th key={h} className={TH}>
-                      {h}
+                      {metricLabel(h)}
                     </th>
                   ))}
                 </tr>
@@ -141,7 +142,7 @@ export default function RunDetailPage() {
                   <tr>
                     {["Question", "Type", "Answerable", "Status", ...COLS, "Trace"].map((h) => (
                       <th key={h} className={TH}>
-                        {h}
+                        {metricLabel(h)}
                       </th>
                     ))}
                   </tr>

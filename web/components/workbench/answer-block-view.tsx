@@ -5,7 +5,7 @@ function Table({ caption, head, rows }: { caption: string; head: string[]; rows:
   return (
     <div data-testid={`answer-${caption}`} className="overflow-x-auto">
       <table className={TABLE}>
-        <caption className="mb-1 text-left text-sm text-neutral-500">{caption}</caption>
+        <caption className="mb-1 text-left text-sm text-muted">{caption}</caption>
         <thead>
           <tr>
             {head.map((h) => (

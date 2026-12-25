@@ -1,5 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { AppShell } from "@/components/app-shell";
+import { cn } from "@/lib/utils";
 import { ApiError, type Metric, type Verdict } from "@/lib/workbench-api";
 
 export function WorkbenchNav({ current }: { current: string }) {
@@ -9,16 +11,16 @@ export function WorkbenchNav({ current }: { current: string }) {
     ["/workbench/configs", "Configs"],
   ];
   return (
-    <nav className="mb-6 flex items-center gap-4 text-sm" aria-label="Workbench">
-      <Link href="/" className="text-muted underline">
-        Chat
-      </Link>
+    <nav className="mb-5 flex gap-1 border-b border-line text-sm" aria-label="Workbench">
       {items.map(([href, label]) => (
         <Link
           key={href}
           href={href}
           aria-current={current === href ? "page" : undefined}
-          className={current === href ? "font-semibold" : "text-muted hover:underline"}
+          className={cn(
+            "-mb-px border-b-2 px-3 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-neutral-500",
+            current === href ? "border-foreground font-medium" : "border-transparent text-muted hover:text-foreground",
+          )}
         >
           {label}
         </Link>
@@ -29,11 +31,14 @@ export function WorkbenchNav({ current }: { current: string }) {
 
 export function Page({ current, title, children }: { current: string; title: string; children: ReactNode }) {
   return (
-    <main className="mx-auto w-full max-w-6xl p-6">
-      <WorkbenchNav current={current} />
-      <h1 className="mb-4 text-xl font-semibold">{title}</h1>
-      {children}
-    </main>
+    <AppShell title={title}>
+      <div className="min-w-0 flex-1 overflow-y-auto">
+        <div className="mx-auto w-full max-w-6xl px-4 pb-10">
+          <WorkbenchNav current={current} />
+          {children}
+        </div>
+      </div>
+    </AppShell>
   );
 }
 
@@ -57,13 +62,28 @@ export const Empty = ({ children }: { children: ReactNode }) => (
   </p>
 );
 
-export const TABLE = "w-full border-collapse text-left text-sm";
-export const TH = "border-b border-neutral-300 px-2 py-1.5 font-medium dark:border-neutral-700";
+/** Wide tables scroll inside this, never the page. Focusable so the keyboard can scroll it. */
+export const TableScroll = ({ label, children }: { label: string; children: ReactNode }) => (
+  <div role="region" aria-label={label} tabIndex={0} className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-neutral-500">
+    {children}
+  </div>
+);
+
+export const TABLE = "w-full border-collapse text-left text-sm tabular-nums";
+export const TH = "whitespace-nowrap border-b border-neutral-300 px-2 py-1.5 font-medium dark:border-neutral-700";
 export const TD = "border-b border-neutral-200 px-2 py-1.5 align-top dark:border-neutral-800";
 
 export const fmt = (v: number | null | undefined, digits = 3) =>
   v == null ? "-" : v.toFixed(digits);
 export const COLS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
+const METRIC_LABELS: Record<string, string> = {
+  recall_at_budget: "Recall",
+  hit_at_budget: "Hit rate",
+  mrr_at_k: "MRR",
+  budget_fill: "Budget used",
+};
+/** Plain name for a stored metric or column key; anything unknown stays as it is. */
+export const metricLabel = (name: string) => METRIC_LABELS[name] ?? name;
 export const fmtMetric = (m: Pick<Metric, "mean" | "n"> | undefined) =>
   m ? (m.mean == null ? `- (n=${m.n})` : `${m.mean.toFixed(3)} (n=${m.n})`) : "-";
 const DATE = new Intl.DateTimeFormat("en-CA", {

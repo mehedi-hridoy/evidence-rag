@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { listGenerations } from "@/lib/api";
 import { fromApiMessage, isAbstain, type ChatMessage, type Source } from "@/lib/chat-model";
+import { citingSentences } from "@/lib/evidence";
 import { langAttr } from "@/lib/lang";
 import { traceHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -152,7 +153,10 @@ export const MessageBubble = memo(function MessageBubble({
   const shown = useOlderGeneration(m);
   const view = shown.view;
   const abstain = isAbstain(view) && view.status !== "streaming";
-  const open = useCallback((src: Source) => onOpenSource(m.id, src), [onOpenSource, m.id]);
+  const open = useCallback(
+    (src: Source) => onOpenSource(m.id, { ...src, claims: citingSentences(view.text, src.marker) }),
+    [onOpenSource, m.id, view.text],
+  );
 
   if (view.role === "user") {
     return (

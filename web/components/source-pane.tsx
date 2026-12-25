@@ -2,10 +2,35 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { Fragment, useEffect, useMemo, useRef } from "react";
 import { getPassage } from "@/lib/api";
 import type { Source } from "@/lib/chat-model";
+import { evidenceSpans } from "@/lib/evidence";
 import { detectLang } from "@/lib/lang";
+
+/** The cited passage with the sentences closest to the answer marked, or all of it if none stand out. */
+function Passage({ text, claims }: { text: string; claims: string[] }) {
+  const first = useRef<HTMLElement>(null);
+  const spans = useMemo(() => evidenceSpans(text, claims), [text, claims]);
+  useEffect(() => {
+    first.current?.scrollIntoView?.({ block: "center" });
+  }, [spans]);
+  const shown = spans.length ? spans : [{ start: 0, end: text.length }];
+  return shown.map((s, i) => (
+    <Fragment key={s.start}>
+      {text.slice(i ? shown[i - 1].end : 0, s.start)}
+      <mark
+        ref={i === 0 && spans.length ? first : undefined}
+        className="rounded-sm bg-evidence box-decoration-clone px-0.5 text-inherit"
+      >
+        {text.slice(s.start, s.end)}
+      </mark>
+      {i === shown.length - 1 && text.slice(s.end)}
+    </Fragment>
+  ));
+}
+
+const NO_CLAIMS: string[] = [];
 
 /** Right-hand pane showing the cited span between its surrounding context. Escape closes it. */
 export function SourcePane({ source, onClose }: { source: Source; onClose: () => void }) {
@@ -76,7 +101,7 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
     <aside
       ref={pane}
       aria-label="Source"
-      className="source-pane flex w-96 shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-4 text-sm max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:max-w-md max-lg:shadow-2xl"
+      className="source-pane flex w-[26rem] shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-4 text-sm max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:max-w-md max-lg:shadow-2xl"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
@@ -114,7 +139,7 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
       {q.data && (
         <p lang={detectLang(q.data.text)} className="break-words whitespace-pre-wrap leading-7">
           <span className="text-muted">{q.data.before}</span>
-          <mark className="rounded bg-amber-200/70 text-inherit dark:bg-amber-500/30">{q.data.text}</mark>
+          <Passage text={q.data.text} claims={source.claims ?? NO_CLAIMS} />
           <span className="text-muted">{q.data.after}</span>
         </p>
       )}

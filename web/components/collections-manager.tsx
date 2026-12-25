@@ -169,7 +169,7 @@ export function CollectionsManager({
             if (name.trim()) create.mutate(name.trim());
           }}
         >
-          <Input placeholder="New collection" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input aria-label="New collection name" placeholder="New collection" value={name} onChange={(e) => setName(e.target.value)} />
           <Button size="icon" type="submit" aria-label="Create collection" disabled={create.isPending} className="h-9 w-9 shrink-0">
             <Plus className="h-4 w-4" />
           </Button>

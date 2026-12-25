@@ -143,7 +143,7 @@ export function AppShell({
               </Link>
             </>
           )}
-          <h1 className="min-w-0 truncate px-2 text-base font-medium">{title ?? "EvidenceRAG"}</h1>
+          <h1 className="min-w-0 truncate px-2 text-base font-medium">{title ?? "New chat"}</h1>
         </header>
         <main className="flex min-h-0 flex-1">{children}</main>
       </div>

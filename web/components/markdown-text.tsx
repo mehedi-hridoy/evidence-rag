@@ -15,7 +15,7 @@ import { remarkCitations, type Source } from "@/lib/chat-model";
 import { cn } from "@/lib/utils";
 
 const chipClass =
-  "mx-0.5 inline-block rounded-full bg-hover px-1.5 align-baseline text-xs leading-5 text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-neutral-500";
+  "mx-0.5 inline-block rounded-full bg-evidence px-1.5 align-baseline text-xs font-medium leading-5 text-evidence-ink hover:ring-1 hover:ring-evidence-ink focus-visible:outline-2 focus-visible:outline-neutral-500";
 
 type MdNode = { type: string; url?: string; value?: string; children?: MdNode[] };
 const MAX_DEPTH = 40;
@@ -120,7 +120,7 @@ function Anchor({ href, children }: ComponentProps<"a">) {
         className={cn(
           chipClass,
           !resolvable && "opacity-50",
-          activeMarker === marker && "bg-foreground text-background hover:text-background",
+          activeMarker === marker && "bg-evidence-ink text-evidence",
         )}
         onClick={() => src && onOpenSource(src)}
       >
@@ -140,7 +140,8 @@ function Anchor({ href, children }: ComponentProps<"a">) {
 const COMPONENTS: Components = {
   a: Anchor,
   pre: ({ children }) => (
-    <pre className="my-3 overflow-x-auto rounded-xl bg-neutral-900 p-4 text-sm leading-6 text-neutral-100 dark:bg-neutral-950 [&_code]:bg-transparent [&_code]:p-0">
+    // Focusable so a wide block can be scrolled with the keyboard.
+    <pre tabIndex={0} className="my-3 overflow-x-auto rounded-xl bg-neutral-900 p-4 text-sm leading-6 text-neutral-100 dark:bg-neutral-950 [&_code]:bg-transparent [&_code]:p-0">
       {children}
     </pre>
   ),

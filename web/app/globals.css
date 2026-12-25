@@ -12,6 +12,9 @@
   --composer: #ffffff;
   --popover: #ffffff;
   --line: #dcdcdc;
+  /* Evidence: the citation chips and the highlight they open share this colour, nothing else does. */
+  --evidence: #fdeeb5;
+  --evidence-ink: #5c4300;
 }
 
 @theme inline {
@@ -24,6 +27,8 @@
   --color-composer: var(--composer);
   --color-popover: var(--popover);
   --color-line: var(--line);
+  --color-evidence: var(--evidence);
+  --color-evidence-ink: var(--evidence-ink);
   --font-sans: var(--font-geist-sans), var(--font-noto-bengali);
   --font-mono: var(--font-geist-mono), var(--font-noto-bengali);
 }
@@ -39,6 +44,8 @@
     --composer: #2e2e2e;
     --popover: #2e2e2e;
     --line: #424242;
+    --evidence: #55430f;
+    --evidence-ink: #fbe08c;
   }
 }
 

@@ -9,6 +9,8 @@ export interface Source {
   start_char: number | null;
   end_char: number | null;
   heading_path?: string[];
+  /** Set when a citation is opened: the answer sentences that cite this source. */
+  claims?: string[];
 }
 
 export interface GenerationError {

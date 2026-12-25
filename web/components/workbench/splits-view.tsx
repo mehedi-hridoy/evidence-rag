@@ -34,7 +34,7 @@ function SplitTable<T extends SplitCell>({
   return (
     <div data-testid={`split-${title}`}>
       <table className={TABLE}>
-        <caption className="mb-1 text-left text-sm text-neutral-500">{title}</caption>
+        <caption className="mb-1 text-left text-sm text-muted">{title}</caption>
         <thead>
           <tr>
             {[head, "Questions", ...COLS].map((h) => (
@@ -137,7 +137,7 @@ function AnswerTable<T extends AnswerCell>({
   return (
     <div data-testid={`answer-split-${title}`} className="overflow-x-auto">
       <table className={TABLE}>
-        <caption className="mb-1 text-left text-sm text-neutral-500">{title}</caption>
+        <caption className="mb-1 text-left text-sm text-muted">{title}</caption>
         <thead>
           <tr>
             {[head, "Questions", "Done", ...ANSWER_COLS.map(([h]) => h)].map((h) => (

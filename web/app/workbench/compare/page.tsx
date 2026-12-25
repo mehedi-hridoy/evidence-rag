@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { CompareView } from "@/components/workbench/compare-view";
-import { Empty, ErrorNotice, Loading, Page, fmtDate } from "@/components/workbench/common";
+import { Empty, ErrorNotice, Loading, Page, fmtDate, metricLabel } from "@/components/workbench/common";
 import { BUDGETS, THETAS, getComparison, listRuns } from "@/lib/workbench-api";
 
 const METRICS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
@@ -51,7 +51,9 @@ function CompareInner() {
           Metric{" "}
           <select className="rounded border bg-transparent px-1" value={metric} onChange={(e) => set("metric", e.target.value)}>
             {METRICS.map((m) => (
-              <option key={m}>{m}</option>
+              <option key={m} value={m}>
+                {metricLabel(m)}
+              </option>
             ))}
           </select>
         </label>
