@@ -23,6 +23,7 @@ from evidencerag.adapters.storage import index_builds as builds_repo
 from evidencerag.adapters.storage import messages as messages_repo
 from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool
+from evidencerag.core.app_help import match_app_help
 from evidencerag.core.claims import parse_citations, resolve, verification_sentences
 from evidencerag.core.events import (
     GenerationCancelled,
@@ -33,6 +34,7 @@ from evidencerag.core.events import (
     RetrievalCompleted,
     VerificationCompleted,
 )
+from evidencerag.core.general import GENERAL
 from evidencerag.core.llm import LLMError
 from evidencerag.core.small_talk import SMALL_TALK, match_small_talk
 from evidencerag.core.verification import apply_verdicts, verdict_json
@@ -588,9 +590,9 @@ async def run_generation(
         if live.cancel_requested:  # Stop/shutdown arrived before the first step
             raise asyncio.CancelledError
         talk = match_small_talk(question)
-        fixed = None if talk is None else talk.reply
+        fixed = match_app_help(question) if talk is None else talk.reply
         about: OverviewOf | None = None
-        if talk is None:
+        if fixed is None:
             async with pool.connection() as conn:
                 history = await messages_repo.history(
                     conn, conversation_id, before_seq=user_seq, limit=config.history_max_turns
@@ -616,7 +618,8 @@ async def run_generation(
                     overview_of=about,
                     chat_rules=True,
                     several_files=len(documents) > 1,
-                    filenames=[name for _, name in documents],
+                    # A regenerated answer always comes from the files, in case the route was wrong.
+                    filenames=[name for _, name in documents] if seed == LLM_SEED else (),
                 )
                 try:
                     async for ev in events:
@@ -634,6 +637,7 @@ async def run_generation(
                                     query=ev.query,
                                     rewrite=rewrite_payload(ev),
                                     candidates=candidate_payloads(ev),
+                                    general=ev.general,
                                 )
                             )
                         elif isinstance(ev, TextDelta):
@@ -846,6 +850,8 @@ async def _terminal_transaction(
         finish_reason = "cancelled" if outcome.status is GenerationStatus.CANCELLED else "error"
         last_seq = live.log.last_seq + 1
         generate = None
+        if prepared is not None and prepared.general:  # the page must still say so
+            finish_reason = GENERAL
         if prepared is not None:
             started = progress.llm_started or time.perf_counter()
             generate = GenerateStage(

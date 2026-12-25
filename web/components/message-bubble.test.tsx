@@ -274,6 +274,9 @@ describe("when nothing was found", () => {
   it("says when an answer did not come from the documents", () => {
     show(msg("a", 1, "Paris.", { finishReason: "general" }));
     expect(screen.getByText(/not from your documents/)).toBeTruthy();
+    cleanup();
+    show(msg("a", 1, "Par", { finishReason: "general", status: "cancelled" }));
+    expect(screen.getByText(/not from your documents/)).toBeTruthy();
     expect(screen.queryByText("Not found in your documents")).toBeNull();
   });
   it("says when an overview did not read every page", () => {

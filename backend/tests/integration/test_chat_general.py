@@ -16,6 +16,7 @@ from chat_helpers import (
 from test_chat_second_look import Scripted, _shown
 
 from evidencerag.core.llm import LLMTimeoutError
+from evidencerag.domain.answer import ABSTAIN_PHRASE
 
 pytestmark = pytest.mark.integration
 
@@ -100,3 +101,54 @@ def test_a_follow_up_sees_the_general_answer(
         "Ada was a mathematician.",
         "when was she born",
     ]
+
+
+def test_a_word_of_the_files_outweighs_the_router(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = Scripted("GENERAL", "It is 900 euros. [c1]")
+    got = _ask(migrated_db_url, monkeypatch, llm, "What is the rent?")
+    assert _event(got, "message.completed")["finish_reason"] == "stop"
+
+
+def test_when_the_files_then_have_nothing_the_answer_is_general(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = Scripted("GENERAL", ABSTAIN_PHRASE, "Rent is money paid for the use of something.")
+    got = _ask(migrated_db_url, monkeypatch, llm, "What is rent?")
+    assert _shown(got) == "Rent is money paid for the use of something."
+    searches = [f.data["general"] for f in got["events"] if f.event == "retrieval.completed"]
+    assert searches == [False, True]
+    assert _event(got, "message.completed")["finish_reason"] == "general"
+
+
+def test_general_answers_are_not_shown_beside_passages(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = Scripted("GENERAL", "Ada was a mathematician.", "FILES", "It ends in May. [c1]")
+    got = _ask(migrated_db_url, monkeypatch, llm, "Who was Ada?", "When does the lease end?")
+    assert "Ada" not in json.dumps([m.content for m in llm.last_messages])
+    assert got["stages"]["context"]["dropped_turns"] == 2
+
+
+def test_a_failed_general_answer_is_still_marked(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Failing(Scripted):
+        async def stream(self, messages: Any, model: str, **kwargs: Any) -> Any:
+            async for delta in super().stream(messages, model, **kwargs):
+                if len(self.prompts) == 2 and delta.finish_reason is not None:
+                    raise LLMTimeoutError("no answer")
+                yield delta
+
+    monkeypatch.setenv("EVIDENCERAG_GENERAL_BELOW", "1")
+    coll = seed_index(migrated_db_url, docs=["The lease ends in May."])
+    with running(migrated_db_url, llm=Failing("GENERAL", "Paris is")) as srv:
+        client = srv.client()
+        gid = send(client, new_conversation(client, coll), "Capital of France?").json()[
+            "generation_id"
+        ]
+        read_events(client, gid)
+        wait_status(migrated_db_url, gid, {"failed"})
+    reason = scalar(migrated_db_url, "SELECT finish_reason FROM generations WHERE id = %s", gid)
+    assert reason == "general"

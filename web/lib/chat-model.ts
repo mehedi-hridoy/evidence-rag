@@ -83,7 +83,8 @@ export function applyEvent(m: ChatMessage, type: string, p: Payload): ChatMessag
           if (s) sources[s.marker] = s;
         }
       }
-      return { ...m, sources };
+      // Known before the first word, and kept if the answer is stopped (ADR-0065).
+      return { ...m, sources, finishReason: p.general === true ? "general" : m.finishReason };
     }
     case "message.delta":
       return { ...m, text: m.text + (str(p.text) ?? "") };

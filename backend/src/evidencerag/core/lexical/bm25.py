@@ -13,6 +13,11 @@ from evidencerag.domain.ids import ChunkId
 from evidencerag.domain.pipeline import Stopwords
 from evidencerag.domain.retrieval import Hit
 
+_QUESTION_WORDS = frozenset(
+    {"what", "when", "where", "which", "whose", "does", "tell", "about", "please", "could"}
+    | {"would", "should", "have", "explain"}
+)
+
 
 class Bm25Index:
     """Immutable after ``build``. k1 and b are query-time parameters."""
@@ -47,6 +52,17 @@ class Bm25Index:
             for term, tf in counts.items():
                 postings.setdefault(term, []).append((i, tf))
         return cls(tuple(c for c, _ in docs), tuple(lengths), postings, stopwords)
+
+    def lacks_a_word_of(self, text: str) -> bool:
+        """True when a content word of ``text`` (letters only, 4 or more) is hardly in the passages,
+        or when it has none. "Hardly": fewer than 1 to 3 passages, growing with their number."""
+        enough = min(3, 1 + self.n_docs // 500)
+        words = {
+            t
+            for t in tokenize(text, stopwords="english")
+            if len(t) >= 4 and t.isalpha() and t not in _QUESTION_WORDS
+        }
+        return not words or any(len(self._postings.get(w, ())) < enough for w in words)
 
     def search(self, query: str, *, k: int, k1: float = 1.2, b: float = 0.75) -> list[Hit]:
         """Top ``k`` chunks with score > 0: score desc, ties by input position; ranks from 1."""

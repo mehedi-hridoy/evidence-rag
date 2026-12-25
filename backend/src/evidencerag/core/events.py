@@ -34,6 +34,7 @@ class RetrievalCompleted:
     query: str
     rewrite: dict[str, Any] | None
     candidates: tuple[dict[str, Any], ...]
+    general: bool = False  # answered without the files (ADR-0065)
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -43,6 +44,7 @@ class RetrievalCompleted:
             "query": self.query,
             "rewrite": self.rewrite,
             "candidates": list(self.candidates),
+            "general": self.general,
         }
 
 

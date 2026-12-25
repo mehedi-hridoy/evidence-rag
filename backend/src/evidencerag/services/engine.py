@@ -30,6 +30,7 @@ from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.general import (
     GENERAL,
+    MAX_TITLES,
     build_general_prompt,
     build_route_prompt,
     is_general,
@@ -121,6 +122,7 @@ class Prepared:
     prompt_hash: str
     model: str
     messages: tuple[Message, ...]
+    general: bool = False  # answered from the model's own knowledge (ADR-0065)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -274,7 +276,7 @@ async def answer_question(
     each passage (both ADR-0063). With ``filenames``, a message that is not about the files is
     answered from the model's own knowledge, without passages (ADR-0065)."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
-    shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
+    shown = [replace(t, text=strip_markers(t.text)) if t.role == "assistant" else t
              for t in history]  # fmt: skip
     kept, dropped = window_history(
         shown,
@@ -295,6 +297,8 @@ async def answer_question(
         rewrite, rewrite_call = await _rewrite(deps, config, kept, question)
     query = question if rewrite is None else rewrite.rewritten
     translation: str | None = None
+    general = False
+    turns = kept
     t0 = time.perf_counter()
     if overview_of is not None:
         retrieved, ranked, partial = await _read_across(deps, config, build, overview_of)
@@ -312,15 +316,23 @@ async def answer_question(
                 ranked = await chunks_repo.load_context(conn, retrieved.hits)
             except LookupError as exc:
                 raise EngineError(str(exc)) from exc
-        if chat_rules and await _is_general(deps, config, query, retrieved, filenames):
+        # A distinctive word of the question that is in the files outweighs the model's guess.
+        general = chat_rules and await _is_general(deps, config, query, retrieved, filenames)
+        if general and await _lacks_a_word(deps, build, query):
             async with aclosing(
                 _answer_generally(
                     deps, config, retrieved, rewrite, rewrite_call, question, query, kept, seed, t0
                 )
-            ) as general:
-                async for piece in general:
+            ) as pieces:
+                async for piece in pieces:
                     yield piece
             return
+        # What the model said from its own knowledge must not look like it came from a passage.
+        turns, kept = kept, [t for t in kept if not t.general]
+        if len(kept) < len(turns):
+            dropped = len(shown) - len(kept)
+            left = {t.id for t in kept}
+            dropped_ids = tuple(str(t.id) for t in shown if t.id is not None and t.id not in left)
         if chat_rules and is_banglish(query):
             # Search finds little for it; the passages found still tell the documents' language.
             t1 = time.perf_counter()
@@ -368,7 +380,8 @@ async def answer_question(
     if len(fitted) < len(kept):  # the context window, not the history cap, dropped more turns
         kept = fitted
         dropped = len(shown) - len(kept)
-        dropped_ids = tuple(str(t.id) for t in shown[:dropped] if t.id is not None)
+        left = {t.id for t in kept}
+        dropped_ids = tuple(str(t.id) for t in shown if t.id is not None and t.id not in left)
     messages = render_prompt(
         kept,
         selected,
@@ -447,6 +460,15 @@ async def answer_question(
         return
 
     # ADR-0062: the refusal was held back, so nothing has been shown yet.
+    if general:  # the files have the word but not the answer, as the router expected
+        async with aclosing(
+            _answer_generally(
+                deps, config, retrieved, rewrite, rewrite_call, question, query, turns, seed, t0
+            )
+        ) as pieces:
+            async for piece in pieces:
+                yield _with_first_call(piece, first) if isinstance(piece, Answered) else piece
+        return
     wider = await _look_further(
         deps, config, build, prepared, retrieved, question, kept,
         several_files=several_files, translation=translation,
@@ -506,7 +528,9 @@ async def _is_general(
 ) -> bool:
     """Whether the message has nothing to do with the files. A good match is never put in doubt,
     and any failure means the files are searched."""
-    if deps.general_below is None or not filenames or retrieved.vector is None:
+    if deps.general_below is None or retrieved.vector is None:
+        return False
+    if not 0 < len(filenames) <= MAX_TITLES:  # it cannot judge files it is not told about
         return False
     if max((h.score for h in retrieved.vector.hits), default=0.0) >= deps.general_below:
         return False
@@ -522,6 +546,12 @@ async def _is_general(
         logger.warning("routing failed; searching the files", exc_info=True)
         return False
     return is_general(done.text)
+
+
+async def _lacks_a_word(deps: EngineDeps, build: IndexBuild, query: str) -> bool:
+    async with deps.pool.connection() as conn:
+        index = await deps.lexical.get(conn, build.id, "none")
+    return index.lacks_a_word_of(query)
 
 
 async def _answer_generally(
@@ -558,6 +588,7 @@ async def _answer_generally(
         prompt_hash=prompt_hash(config.model, messages),
         model=config.model,
         messages=messages,
+        general=True,
     )
     yield prepared
     async with aclosing(
