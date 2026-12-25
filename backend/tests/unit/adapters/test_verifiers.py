@@ -42,6 +42,7 @@ def test_nli_entailment_uses_injected_model_entailment_column() -> None:
 def test_resolve_kind_default_follows_embedder() -> None:
     assert resolve_kind("llm", "e5") == "llm"
     assert resolve_kind(None, "fake") == "fake"
+    assert resolve_kind(None, "gemini") == "llm"  # never the fake for real answers
 
 
 def test_entailment_verifier_runs_core_in_thread() -> None:

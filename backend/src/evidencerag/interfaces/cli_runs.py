@@ -214,7 +214,10 @@ def register(app: typer.Typer) -> None:
                 typer.echo(f"error: {exc}", err=True)
                 raise typer.Exit(1) from exc
         try:
-            embedder_base = make_embedder_pair(Settings().embedder)[0]
+            from_env = Settings()
+            embedder_base = make_embedder_pair(
+                from_env.embedder, api_key=from_env.embedder_api_key.get_secret_value()
+            )[0]
         except RuntimeError as exc:  # e.g. the e5 extra is not installed
             typer.echo(f"error: {exc}", err=True)
             raise typer.Exit(1) from exc

@@ -33,6 +33,7 @@ FAILURE_MESSAGES: dict[str, tuple[str, bool]] = {
     "llm_timeout": ("The model took too long to answer.", True),
     "llm_rate_limited": ("The model provider is rate limiting requests.", True),
     "llm_provider_error": ("The model provider failed.", True),
+    "search_unavailable": ("Search is not available right now. Try again in a minute.", True),
     "llm_bad_request": ("The model rejected the request.", False),
     "llm_error": ("The model failed.", False),
     "context_overflow": (

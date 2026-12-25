@@ -550,7 +550,7 @@ async def _is_general(
                 list(build_route_prompt(query, filenames)),
                 config.model,
                 temperature=0.0,
-                max_tokens=4,
+                max_tokens=16,  # one word; some hosted models return nothing under 8
             )
     except Exception:  # anything provider-side
         logger.warning("routing failed; searching the files", exc_info=True)
@@ -780,6 +780,7 @@ async def _generate(
     sent = 0 if hold_refusal else -1  # -1: nothing is held back
     final = None
     model = config.model
+    sent_seed: int | None = seed
     looping = False
     stream = deps.llm.stream(
         list(prepared.messages),
@@ -791,6 +792,7 @@ async def _generate(
     try:
         async for delta in stream:
             model = delta.model or model
+            sent_seed = None if delta.unseeded else seed
             if delta.text:
                 if first_token_ms is None:
                     first_token_ms = _ms(started)
@@ -827,7 +829,7 @@ async def _generate(
             output_chars=len(text),
             first_token_ms=first_token_ms,
             total_ms=_ms(started),
-            seed=seed,
+            seed=sent_seed,
         ),
     )
 

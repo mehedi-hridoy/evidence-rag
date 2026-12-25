@@ -42,8 +42,9 @@ def build_route_prompt(message: str, filenames: Sequence[str]) -> tuple[Message,
 
 
 def is_general(output: str) -> bool:
-    """The router's verdict. Anything but a plain GENERAL means the files are searched."""
-    return output.strip().strip("\"'*.").upper() == "GENERAL"
+    """The router's verdict: its first line. Anything but a plain GENERAL means the files are
+    searched."""
+    return output.strip().split("\n", 1)[0].strip().strip("\"'*.").upper() == "GENERAL"
 
 
 def build_general_prompt(message: str, history: Sequence[Turn]) -> tuple[Message, ...]:

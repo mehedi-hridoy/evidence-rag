@@ -143,7 +143,7 @@ Settings use the `EVIDENCERAG_` prefix (`backend/src/evidencerag/settings.py`). 
 | `EVIDENCERAG_LLM_BASE_URL` | `https://api.openai.com/v1` | point at another compatible server if needed |
 | `EVIDENCERAG_LLM_NUM_CTX` | `8192` | context window of the model (over 1024); raise it for remote models |
 | `EVIDENCERAG_LLM_REASONING_EFFORT` | `none` | a hosted LLM through `--profile app` needs it empty: `EVIDENCERAG_LLM_REASONING_EFFORT=` |
-| `EVIDENCERAG_EMBEDDER` | `fake` in compose | `e5` for the real model |
+| `EVIDENCERAG_EMBEDDER` | `fake` in compose | `e5` for the real model, `gemini` for Google's hosted one (sends document text to Google; needs `EVIDENCERAG_EMBEDDER_API_KEY`) |
 
 Real embedder: build the api image with the model extra, then select it.
 

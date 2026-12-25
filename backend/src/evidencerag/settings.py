@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     llm_first_token_timeout_s: float = 30.0
     # Thinking off for every role (ADR-0041 §2). None for providers that reject the field.
     llm_reasoning_effort: str | None = "none"
+    # False for providers that reject ``seed``, such as Gemini (ADR-0067).
+    llm_send_seed: bool = True
     # Cache namespace is f"{provider}:{llm_runtime_id}" (ADR-0041 §3), e.g. "ollama@0.40.22".
     # Empty falls back to the base URL.
     llm_runtime_id: str = ""
@@ -91,15 +93,18 @@ class Settings(BaseSettings):
 
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.
-    embedder: Literal["e5", "fake"] = "e5"
+    # gemini (ADR-0067) sends document text and questions to Google; it needs the key below.
+    embedder: Literal["e5", "gemini", "fake"] = "e5"
+    embedder_api_key: SecretStr = SecretStr("")
     # Cross-encoder reranker (RET-4): needs the `model` extra; "fake" for tests and CI.
     reranker: Literal["cross_encoder", "fake"] = "cross_encoder"
-    # Claim verifier (ANS-4). None follows the embedder: nli with e5, fake otherwise.
+    # Claim verifier (ANS-4). None follows the embedder: nli with e5, llm with gemini, else fake.
     # The local NLI model (nli-deberta-v3-xsmall) is English-only (ADR-0038); llm is the
     # multilingual option (one cached call per answer, logged in llm_calls).
     verifier: Literal["nli", "llm", "fake"] | None = None
     # Verifier for answers or contexts containing Bangla (ADR-0041 §8). None means mnli when the
-    # models are installed (embedder=e5), else fake. The English NLI never sees Bangla.
+    # models are installed (embedder=e5), llm with gemini, else fake. The English NLI never sees
+    # Bangla.
     multilingual_verifier: Literal["mnli", "llm", "fake"] | None = None
     verifier_supported_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     verifier_misattributed_threshold: float = Field(default=0.5, ge=0.0, le=1.0)

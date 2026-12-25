@@ -79,7 +79,9 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        embedder, tokenizer = make_embedder_pair(settings.embedder)  # may raise: before the pool
+        embedder, tokenizer = make_embedder_pair(
+            settings.embedder, api_key=settings.embedder_api_key.get_secret_value()
+        )  # may raise: before the pool
         embedder = query_embedder or embedder  # ONE instance: no second model load
         reranker: Reranker | None = None
         try:

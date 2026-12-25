@@ -36,12 +36,14 @@ def make_llm_clients(settings: Settings, pool: Pool, *, cache_fake: bool = False
             first_token_timeout_s=settings.llm_first_token_timeout_s,
             price_per_mtok=price,
             reasoning_effort=settings.llm_reasoning_effort,
+            send_seed=settings.llm_send_seed,
         )
         cached = CachedLLMClient(
             http,
             PgLLMCacheStore(pool),
             namespace=f"openai:{settings.llm_runtime_id or settings.llm_base_url}",
             reasoning_effort=settings.llm_reasoning_effort,
+            send_seed=settings.llm_send_seed,
         )
         if not settings.llm_backup_model:
             return LlmClients(raw=http, cached=cached, http=http)
@@ -52,6 +54,7 @@ def make_llm_clients(settings: Settings, pool: Pool, *, cache_fake: bool = False
             first_token_timeout_s=settings.llm_first_token_timeout_s,
             price_per_mtok=price,
             reasoning_effort=settings.llm_reasoning_effort,
+            send_seed=settings.llm_send_seed,
             max_retries=0,
         )
         backup = OpenAICompatClient(
@@ -59,6 +62,7 @@ def make_llm_clients(settings: Settings, pool: Pool, *, cache_fake: bool = False
             settings.llm_backup_api_key.get_secret_value(),
             first_token_timeout_s=settings.llm_first_token_timeout_s,
             reasoning_effort=settings.llm_backup_reasoning_effort,
+            send_seed=False,  # chat does not need repeatable answers
             max_retries=1,
         )
         chat = FallbackLLMClient(first, backup, settings.llm_backup_model)
