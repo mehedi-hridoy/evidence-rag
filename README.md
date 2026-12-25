@@ -7,7 +7,7 @@ You upload documents, ask questions in a streaming chat, and every sentence of t
 carry citations that open the exact source passage. The same engine runs golden-set evaluations,
 so any chat answer and any evaluation item produce the same kind of execution trace.
 
-![A chat answer with its citation open: the source panel highlights the sentence the answer rests on](docs/images/chat-citation.png)
+![A chat answer with its citation open: the source panel shows the cited passage and highlights the closest match](docs/images/chat-citation.png)
 
 ## Principles
 
@@ -27,7 +27,7 @@ Chat app (Next.js, `web/`)
 - Index builds: immutable, idempotent builds per collection (ADR-0027), triggered from the UI, API or CLI.
 - Streaming chat over SSE with replay, stop (cancel) mid-generation, conversation history and follow-up turns with a windowed history.
 - Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage with the closest sentences highlighted.
-- Explicit abstention phrase when the documents do not hold the answer (ADR-0032).
+- The model is told to reply with a fixed phrase when the documents do not hold the answer (ADR-0032).
 - Regenerate an answer, follow-up query rewrite, and a per-sentence check of the answer against its sources, in English and Bangla (ADR-0052, ADR-0055). It is a hint, not proof: it misses some wrong claims and flags some correct ones.
 - Rename, delete and search chats; attach files from the composer.
 - Links from chat answers to their traces.
@@ -65,12 +65,16 @@ difference.
 | BM25 | 0.897, no detectable difference | 0.500, worse |
 | Hybrid (RRF) | 0.966, no detectable difference | 0.698, no detectable difference |
 | Vector + English reranker | 0.983, no detectable difference | 0.465, worse |
+| Vector on structure chunks | 0.966, no detectable difference | 0.872, better but fragile |
 
-So plain vector search stays the default. The sets are small and agent-written, so read these as a
-first measurement. Reports, method and limits: [docs/experiments](docs/experiments/README.md).
+The structure-chunk result rests on 4 questions and disappears with 48 more tokens of budget, so
+fixed chunks with plain vector search stay the default. The sets are small and agent-written, and
+nothing was corrected for running four comparisons, so read these as a first measurement. Reports, method and limits: [docs/experiments](docs/experiments/README.md).
 
-Chat with the local 4B model on a laptop CPU is slow: about 3 to 25 seconds to the first words, and
-up to a minute for a long answer. A hosted model is faster; see [Configuration](#configuration).
+**The local chat profile uses a 1,000-token budget**, because a laptop CPU reads long prompts slowly.
+At that budget vector recall is lower: 0.879 on the FastAPI docs and 0.616 on Wikipedia. In three
+test questions, one run each, the first word took 14 to 19 seconds and the full answer 15 to 29
+([ADR-0053](docs/adr/0053-chat-context-budget-is-a-deployment-setting.md)).
 
 ## Quick start
 

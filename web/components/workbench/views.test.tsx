@@ -97,7 +97,7 @@ describe("Compare splits", () => {
   });
   it("labels McNemar with its metric and shows lower-is-better caption", () => {
     render(<SplitsSection splits={splits} />);
-    expect(screen.getAllByText("McNemar p (Hit rate)").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("McNemar p (Hit rate@budget)").length).toBeGreaterThan(0);
     expect(screen.queryByText(/Lower is better/)).toBeNull();
     cleanup();
     render(<SplitsSection splits={splits} higherIsBetter={false} />);

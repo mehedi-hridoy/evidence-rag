@@ -241,7 +241,7 @@ export function ChatPanel({
             What would you like to know?
           </h2>
           <p className="mt-2 text-center text-base text-muted">
-            Answers come from your documents. Select a citation to see the sentence behind it.
+            Answers come from your documents. Select a citation to open the passage it refers to.
           </p>
         </div>
       ) : (

@@ -30,6 +30,19 @@ describe("evidenceSpans", () => {
     ]);
     expect(cut([both[1], "Staff may work remotely up to 3 days."])).toHaveLength(2);
   });
+  it("does not match on common words or a single shared word", () => {
+    const doc = "The default is to raise an error when it is missing. Requests time out after five seconds.";
+    expect(cut(["The default is 5 seconds."], doc)).toEqual([]);
+  });
+  it("does not end a sentence at an abbreviation", () => {
+    expect(citingSentences("Use a validator, e.g. Query [c1].", "c1")).toEqual(["Use a validator, e.g. Query ."]);
+  });
+  it("matches Bangla in either Unicode form, with offsets into the original text", () => {
+    const doc = "😀 অফিস সকালে খোলে। কর্মীরা বছরে ২৩ দিন ছুটি পায়।";
+    const want = ["কর্মীরা বছরে ২৩ দিন ছুটি পায়।"];
+    expect(cut(["কর্মীরা ২৩ দিন ছুটি পায়।".normalize("NFC")], doc.normalize("NFC"))).toEqual(want.map((w) => w.normalize("NFC")));
+    expect(cut(["কর্মীরা ২৩ দিন ছুটি পায়।".normalize("NFC")], doc.normalize("NFD"))).toEqual(want.map((w) => w.normalize("NFD")));
+  });
   it("finds nothing when any claim has no close sentence", () => {
     expect(cut(["কর্মীরা ২৩ দিন ছুটি পান।"])).toEqual([]);
     expect(cut(["Staff receive 23 days of paid leave.", "The canteen closes early on Friday."])).toEqual([]);

@@ -79,9 +79,9 @@ export const fmt = (v: number | null | undefined, digits = 3) =>
   v == null ? "-" : v.toFixed(digits);
 export const COLS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
 const METRIC_LABELS: Record<string, string> = {
-  recall_at_budget: "Recall",
-  hit_at_budget: "Hit rate",
-  mrr_at_k: "MRR",
+  recall_at_budget: "Recall@budget",
+  hit_at_budget: "Hit rate@budget",
+  mrr_at_k: "MRR@10",
   budget_fill: "Budget used",
 };
 /** Plain name for a stored metric or column key; anything unknown stays as it is. */

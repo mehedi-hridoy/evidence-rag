@@ -112,8 +112,10 @@ describe("SourcePane", () => {
     expect(screen.getByText("Intro > Setup")).toBeTruthy();
     const mark = await waitFor(() => screen.getByText("cited span"));
     expect(mark.tagName).toBe("MARK");
-    expect(mark.previousSibling?.textContent).toBe("before ctx ");
-    expect(mark.nextSibling?.textContent).toBe(" after ctx");
+    const passage = screen.getByTestId("cited-passage");
+    expect(passage.textContent).toBe("cited span");
+    expect(passage.previousSibling?.textContent).toBe("before ctx ");
+    expect(passage.nextSibling?.textContent).toBe(" after ctx");
     fireEvent.click(screen.getByLabelText("Close source"));
   });
 

@@ -8,14 +8,29 @@ export interface Span {
 }
 
 const MARKERS = /\[c\d+(?:\s*,\s*c\d+)*\]/g;
-// A sentence with the citations after its final punctuation, or the rest of a line.
-const SENTENCE = /[^\n]*?[.!?।]+["')”’]*(?:[ \t]*[,;]?[ \t]*\[c\d+(?:\s*,\s*c\d+)*\])*(?=\s|$)|[^\n]+/g;
+// A sentence with the citations after its final punctuation, or the rest of a line. The full stop of
+// a common abbreviation does not end it.
+const SENTENCE = /[^\n]*?(?<!\b(?:e\.g|i\.e|vs|Dr|Mr|Mrs|Ms|Prof))[.!?।]+["')”’]*(?:[ \t]*[,;]?[ \t]*\[c\d+(?:\s*,\s*c\d+)*\])*(?=\s|$)|[^\n]+/g;
 const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 const HEADING = /^\s{0,3}#{1,6}(\s|$)/;
-/** Share of the answer sentence's words the passage sentence must hold. */
+/** Share of the answer sentence's content words the passage sentence must hold. */
 const MIN_SHARE = 0.5;
+/** One shared word is a coincidence, not a match. */
+const MIN_SHARED = 2;
+/** Words too common to tell sentences apart. */
+const COMMON = new Set(
+  (
+    "a an and are as at be been but by can do does for from had has have he her his if in into is it its may more " +
+    "must not of on or she should so such than that the their them then there these they this to was we were when " +
+    "which who will with would you your এই এটি এবং ও করা করে কি কিন্তু জন্য তার থেকে না বা যা যে সঙ্গে সাথে সে হয় হয়ে হবে"
+  )
+    .normalize("NFC")
+    .split(" "),
+);
 
-const words = (s: string) => new Set(s.toLowerCase().match(WORD) ?? []);
+/** The content words of `s`. NFC, so composed and decomposed Bangla letters compare equal. */
+const words = (s: string) =>
+  new Set((s.normalize("NFC").toLowerCase().match(WORD) ?? []).filter((w) => !COMMON.has(w)));
 
 /** Sentences of `text` that cite `marker` ("c1"), without their markers. */
 export function citingSentences(text: string, marker: string): string[] {
@@ -48,7 +63,7 @@ export function evidenceSpans(passage: string, claims: readonly string[]): Span[
       for (const w of wanted) if (u.words.has(w)) shared += 1;
       if (shared > bestShared) [best, bestShared] = [i, shared];
     });
-    if (best < 0 || bestShared < wanted.size * MIN_SHARE) return [];
+    if (bestShared < MIN_SHARED || bestShared < wanted.size * MIN_SHARE) return [];
     picked.add(best);
   }
   const out: Span[] = [];

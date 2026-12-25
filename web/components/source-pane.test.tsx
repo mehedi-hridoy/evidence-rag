@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useCallback, useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Source } from "@/lib/chat-model";
+import { getPassage } from "@/lib/api";
 import { MarkdownText } from "./markdown-text";
 import { SourcePane } from "./source-pane";
 
@@ -89,5 +90,35 @@ describe("closing the source panel", () => {
     media(false);
     use("c1");
     expect(behind().inert).toBeFalsy();
+  });
+});
+
+describe("the cited passage", () => {
+  const TEXT = "Staff receive 23 days of paid leave per year. Laptops must be locked.";
+  async function show(claims: string[]) {
+    vi.mocked(getPassage).mockResolvedValueOnce({
+      document_id: "d", filename: "f.md", start: 0, end: TEXT.length, before: "Before. ", text: TEXT, after: " After.",
+    } as Awaited<ReturnType<typeof getPassage>>);
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <SourcePane source={{ ...source("c1"), claims }} onClose={() => {}} />
+      </QueryClientProvider>,
+    );
+    const passage = await screen.findByTestId("cited-passage");
+    return { passage, marks: [...passage.querySelectorAll("mark")].map((m) => m.textContent) };
+  }
+
+  it("marks the closest sentence, keeps the whole passage visible as the source, and says it is a match", async () => {
+    const { passage, marks } = await show(["Staff get 23 days of paid leave."]);
+    expect(passage.textContent).toBe(TEXT);
+    expect(marks).toEqual(["Staff receive 23 days of paid leave per year."]);
+    expect(screen.getByText(/closest match to the answer/)).toBeTruthy();
+  });
+
+  it("marks the whole passage when no sentence is close", async () => {
+    const { marks } = await show(["The canteen closes early on Friday."]);
+    expect(marks).toEqual([TEXT]);
+    expect(screen.queryByText(/closest match/)).toBeNull();
+    expect(screen.getByText("The highlighted passage is the cited source.")).toBeTruthy();
   });
 });
