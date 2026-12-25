@@ -11,6 +11,6 @@ Load them once into an empty demo database, from `backend/`, with the demo's set
 
 ```bash
 uv run evidencerag ingest ../samples/documents --collection Samples
-uv run evidencerag build --collection Samples
+uv run evidencerag build --collection Samples --activate
 uv run evidencerag samples mark Samples
 ```
