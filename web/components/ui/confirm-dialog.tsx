@@ -12,6 +12,7 @@ export function ConfirmDialog({
   busy = false,
   onConfirm,
   onCancel,
+  children,
 }: {
   title: string;
   description?: string;
@@ -19,8 +20,10 @@ export function ConfirmDialog({
   error?: string;
   confirmLabel?: string;
   busy?: boolean;
-  onConfirm: () => void;
+  /** Without it the dialog only shows `children` and Cancel. */
+  onConfirm?: () => void;
   onCancel: () => void;
+  children?: React.ReactNode;
 }) {
   // In `document.body`: a caller inside the sidebar must not be clipped or hidden with it.
   return createPortal(
@@ -45,13 +48,16 @@ export function ConfirmDialog({
             {error}
           </p>
         )}
+        {children}
         <div className="flex justify-end gap-2">
           <Button variant="outline" size="sm" autoFocus onClick={onCancel}>
             Cancel
           </Button>
-          <Button variant="destructive" size="sm" disabled={busy} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
+          {onConfirm && (
+            <Button variant="destructive" size="sm" disabled={busy} onClick={onConfirm}>
+              {confirmLabel}
+            </Button>
+          )}
         </div>
       </div>
     </div>,

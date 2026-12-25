@@ -3,6 +3,8 @@ import { visitorHeaders } from "./visitor";
 /** Launch access key (ADR-0037): build-time env, else the one the user entered (localStorage). */
 const STORAGE_KEY = "evidencerag.accessKey";
 export const UNAUTHORIZED_EVENT = "evidencerag:unauthorized";
+/** A demo sign-in ran out; the event carries the server's message. */
+export const LOGIN_EXPIRED_EVENT = "evidencerag:login-expired";
 
 export function getAccessKey(): string | null {
   const fromEnv = process.env.NEXT_PUBLIC_ACCESS_KEY;
@@ -33,9 +35,13 @@ export function withAuth(init?: RequestInit): RequestInit | undefined {
 }
 
 /** Tell the UI a request was rejected so it can ask for the key. */
-export function notifyUnauthorized(code?: string): void {
-  // A missing visitor secret is not solved by an access key.
-  if (code === "visitor_required") return;
-  if (typeof window !== "undefined")
-    window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+export function notifyUnauthorized(code?: string, message?: string): void {
+  // The demo's own refusals are not solved by an access key.
+  if (code === "visitor_required" || code === "login_failed") return;
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    code === "login_expired"
+      ? new CustomEvent(LOGIN_EXPIRED_EVENT, { detail: message })
+      : new Event(UNAUTHORIZED_EVENT),
+  );
 }

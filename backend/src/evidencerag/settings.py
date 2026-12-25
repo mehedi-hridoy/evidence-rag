@@ -124,6 +124,9 @@ class Settings(BaseSettings):
     # Public demo (ADR-0069): private spaces for strangers. Startup refuses it with docs
     # exposed, rate limits off or no trusted proxy.
     demo: bool = False
+    # Optional "Continue with Google" on the demo (ADR-0069 §8). Empty: no login. Public, and
+    # no client secret is needed.
+    google_client_id: str = ""
     # Daily limits (ADR-0069 §5) as [visitor, network, whole site], per Pacific day.
     demo_limit_questions: tuple[PositiveInt, PositiveInt, PositiveInt] = (20, 40, 150)
     demo_limit_passages: tuple[PositiveInt, PositiveInt, PositiveInt] = (120, 180, 480)

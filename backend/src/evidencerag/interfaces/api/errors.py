@@ -75,6 +75,16 @@ class VisitorRequired(AppError):
     code = "visitor_required"
 
 
+class LoginFailed(AppError):
+    status_code = 401
+    code = "login_failed"
+
+
+class LoginExpired(AppError):
+    status_code = 401
+    code = "login_expired"
+
+
 class SamplesReadOnly(AppError):
     status_code = 403
     code = "samples_read_only"

@@ -23,7 +23,7 @@ async function requestWithStatus<T>(path: string, init?: RequestInit): Promise<{
       /* non-JSON error body */
     }
     const error = envelopeError(res.status, body);
-    if (res.status === 401) notifyUnauthorized(error.code);
+    if (res.status === 401) notifyUnauthorized(error.code, error.message);
     throw error;
   }
   return { data: (await res.json()) as T, status: res.status };

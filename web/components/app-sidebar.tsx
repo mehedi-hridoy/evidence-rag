@@ -7,6 +7,7 @@ import { listConversations } from "@/lib/api";
 import { groupByDate } from "@/lib/group-conversations";
 import { LIVE_PATH, RESULTS_PATH, newChatPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import { AccountControls } from "@/components/account-controls";
 import { ChatRow } from "@/components/chat-row";
 import { DeleteMyData } from "@/components/delete-my-data";
 import { useLeaveDemo } from "@/components/demo-gate";
@@ -117,7 +118,12 @@ export function AppSidebar({
           </Link>
         )}
       </nav>
-      {leaveDemo && <DeleteMyData onDeleted={leaveDemo} />}
+      {leaveDemo && (
+        <>
+          <AccountControls />
+          <DeleteMyData onDeleted={leaveDemo} />
+        </>
+      )}
     </div>
   );
 }

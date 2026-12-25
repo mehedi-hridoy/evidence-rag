@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from uuid import UUID
 
 from evidencerag.adapters.storage import embeddings as embeddings_repo
+from evidencerag.adapters.storage import logins as logins_repo
 from evidencerag.adapters.storage import purge as repo
 from evidencerag.adapters.storage import usage as usage_repo
 from evidencerag.adapters.storage.db import Pool
@@ -35,6 +36,10 @@ async def erase(
 ) -> None:
     """ "Delete my data": hidden at once, deleted by the next sweep. Usage counts stay."""
     async with pool.connection() as conn, conn.transaction():
+        if visitor.owner.startswith("g:"):  # an account: every browser is signed out
+            for browser in await logins_repo.browsers_of(conn, visitor.owner):
+                await logins_repo.move_owned(conn, browser, visitor.owner)
+            await logins_repo.delete_account(conn, visitor.owner)
         collections, running = await repo.hide_all(conn, visitor.owner)
     for generation_id in running:
         registry.request_cancel(generation_id)
@@ -93,7 +98,11 @@ async def sweep(
             day, _ = await usage_repo.pacific_day(conn, now)
             await usage_repo.delete_before(conn, day - timedelta(days=USAGE_KEPT_DAYS))
 
-    for step in (conversations, collections, vectors, counts):
+    async def logins() -> None:
+        async with pool.connection() as conn, conn.transaction():
+            await logins_repo.delete_long_ended(conn, now)
+
+    for step in (conversations, collections, vectors, counts, logins):
         try:
             await step()
         except Exception:

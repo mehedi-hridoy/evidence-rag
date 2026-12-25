@@ -127,7 +127,26 @@ Samples are chosen on the server, not over HTTP (the id or the name of a collect
     evidencerag samples unmark "My sample"
 
 Visitors can read a sample and chat with it, but not change it. A collection that a visitor
-made cannot be marked. Login is not built yet.
+made cannot be marked.
+
+### Optional login with Google
+
+Off unless `EVIDENCERAG_GOOGLE_CLIENT_ID` is set on a demo; then `/api/v1/health` gives it to the
+page. No client secret is used, no billing account or card is needed.
+
+1. In Google Cloud Console, "Google Auth Platform": set up the consent screen for external users
+   with no extra scopes, and publish it (in testing mode only listed test users can sign in).
+2. Create a client of type "Web application". Under "Authorized JavaScript origins" put the
+   address of the pages (for example `https://your-app.vercel.app`, and `http://localhost:3000`
+   for local work). No redirect URI.
+3. Set the client id as `EVIDENCERAG_GOOGLE_CLIENT_ID`. Run `evidencerag migrate` first
+   (migration 0017).
+
+The API stores a hash of Google's user id and, per signed-in browser, a hash of its secret and
+an expiry 30 days ahead. No name, email or picture. Signing in moves that browser's files and
+chats to the account, and what it used today counts against the account. The limits are the
+same as for a visitor. "Delete my data" on an account also signs out all its browsers. The API
+fetches Google's public keys (and keeps them) to check a token, so it needs outbound HTTPS.
 
 ### Daily limits, small uploads and expiry
 
