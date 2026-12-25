@@ -461,13 +461,23 @@ async def answer_question(
 
     # ADR-0062: the refusal was held back, so nothing has been shown yet.
     if general:  # the files have the word but not the answer, as the router expected
-        async with aclosing(
-            _answer_generally(
-                deps, config, retrieved, rewrite, rewrite_call, question, query, turns, seed, t0
-            )
-        ) as pieces:
-            async for piece in pieces:
-                yield _with_first_call(piece, first) if isinstance(piece, Answered) else piece
+        begun = False
+        try:
+            async with aclosing(
+                _answer_generally(
+                    deps, config, retrieved, rewrite, rewrite_call, question, query, turns, seed, t0
+                )
+            ) as pieces:
+                async for piece in pieces:
+                    begun = begun or not isinstance(piece, Prepared)
+                    yield _with_first_call(piece, first) if isinstance(piece, Answered) else piece
+        except LLMError:
+            if begun:
+                raise
+            logger.warning("general answer failed; keeping the refusal", exc_info=True)
+            yield prepared
+            yield TextDelta(text=first.text)
+            yield first
         return
     wider = await _look_further(
         deps, config, build, prepared, retrieved, question, kept,
@@ -549,9 +559,13 @@ async def _is_general(
 
 
 async def _lacks_a_word(deps: EngineDeps, build: IndexBuild, query: str) -> bool:
-    async with deps.pool.connection() as conn:
-        index = await deps.lexical.get(conn, build.id, "none")
-    return index.lacks_a_word_of(query)
+    try:
+        async with deps.pool.connection() as conn:
+            index = await deps.lexical.get(conn, build.id, "none")
+        return await asyncio.to_thread(index.lacks_a_word_of, query)
+    except Exception:
+        logger.warning("word check failed; searching the files", exc_info=True)
+        return False
 
 
 async def _answer_generally(

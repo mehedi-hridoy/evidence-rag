@@ -590,7 +590,11 @@ async def run_generation(
         if live.cancel_requested:  # Stop/shutdown arrived before the first step
             raise asyncio.CancelledError
         talk = match_small_talk(question)
-        fixed = match_app_help(question) if talk is None else talk.reply
+        fixed = (
+            match_app_help(question, general=bool(deps.general_below))
+            if talk is None
+            else talk.reply
+        )
         about: OverviewOf | None = None
         if fixed is None:
             async with pool.connection() as conn:

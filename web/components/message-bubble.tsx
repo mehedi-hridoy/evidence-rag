@@ -219,7 +219,7 @@ export const MessageBubble = memo(function MessageBubble({
       )}
       {view.finishReason === "general" && (
         <div className="mt-2 text-sm text-muted">
-          <p>General answer, not from your documents. It can be wrong.</p>
+          <p>General answer, not from your documents. It can be wrong or out of date.</p>
           {onRegenerate && view.status !== "streaming" && (
             <button type="button" className={cn(chip, "mt-2")} disabled={regenerateDisabled} onClick={() => onRegenerate(m.id)}>
               Search my documents instead

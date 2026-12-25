@@ -26,7 +26,9 @@ _GENERAL_PROMPT = (
     "file is needed. This message is not about their files, so answer it from your own knowledge. "
     "Never say that you need a file for it. Reply in at most four short sentences, or do the "
     "writing task you are given, in the language of the message. Only state facts you are certain "
-    "of. If you are not certain, or it is about today's news, prices or weather, say so."
+    "of. If you are not certain, or it is about today's news, prices or weather, say so. For a living "
+    "person, an office holder or a record, say that your knowledge is a few years old and may be "
+    "out of date."
 )
 
 

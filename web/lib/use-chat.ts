@@ -238,7 +238,7 @@ export function useConversation({
         setMessages((ms) =>
           ms.map((m) =>
             m.id === messageId
-              ? { ...m, generationId: res.generation_id, text: "", sources: {}, status: "streaming", error: null, unsupported: [], traceId: null }
+              ? { ...m, generationId: res.generation_id, text: "", sources: {}, status: "streaming", error: null, unsupported: [], traceId: null, finishReason: null }
               : m,
           ),
         );

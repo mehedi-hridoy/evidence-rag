@@ -10,17 +10,23 @@ _LEAD = r"(?:(?:so|ok|okay|hey|hi|then|but|and)\s+)*"
 _TAIL = r"(?:\s+(?:here|now|first|then|please|to (?:talk|chat|ask)(?:\s+(?:to|with) you)?))*"
 _KINDS = r"(?:excel|word|docx?|xlsx?|csv|images?|photos?|pictures?|powerpoint|pptx?|scans?|scanned)"
 
+_NEED_FILE = (
+    "To ask about your own material, yes: add a PDF, Markdown or text file with the + button, and I"
+    " answer from it and show the source."
+)
+_NOT_ALWAYS = (
+    " Other questions in this chat get a general answer, which has no source and can be wrong."
+)
+
 _HELP: tuple[tuple[str, str], ...] = (
     (
         rf"(?:do|did|will) (?:i|we) (?:really )?(?:need|have) (?:to (?:add|upload|give|attach) )?"
         rf"{_FILE}"
-        rf"|is {_FILE} (?:needed|required|necessary)",
-        "Only for questions about your own material. Add a PDF, Markdown or text file with the +"
-        " button and I answer from it and show the source. For general questions you need no file,"
-        " but those answers have no source and can be wrong.",
+        r"|is (?:a |any )?(?:document|file|pdf) (?:needed|required|necessary)",
+        _NEED_FILE,
     ),
     (
-        rf"can (?:i|you|we) (?:upload|add|attach|read|open|use) (?:a |an |any |my )?{_KINDS}"
+        rf"can (?:i|you|we) (?:upload|add|attach) (?:a |an |any |my )?{_KINDS}"
         r"(?: (?:files?|documents?|sheets?|pages?))?"
         r"|(?:what|which) (?:kinds? of |types? of |sort of )?(?:documents?|files?)(?: types?)?"
         r" (?:can|could|do|should) (?:i|you|we) (?:upload|add|attach|give|read|support|accept)",
@@ -40,7 +46,9 @@ _PATTERNS = tuple(
 )
 
 
-def match_app_help(text: str) -> str | None:
-    """The fixed reply when the whole message asks how to use the app, else None."""
+def match_app_help(text: str, *, general: bool) -> str | None:
+    """The fixed reply when the whole message asks how to use the app, else None. ``general``: this
+    app also gives general answers."""
     message = " ".join(text.strip().rstrip("?!. ").replace(",", " ").split())
-    return next((reply for pattern, reply in _PATTERNS if pattern.fullmatch(message)), None)
+    reply = next((reply for pattern, reply in _PATTERNS if pattern.fullmatch(message)), None)
+    return reply + _NOT_ALWAYS if general and reply == _NEED_FILE else reply

@@ -19,9 +19,9 @@ Nearly all the time went into reading passages (17 to 35 s to the first word on 
 ## Decision
 
 1. Chat only. When the best similarity is below `EVIDENCERAG_GENERAL_BELOW` (0.86 for e5), the model is asked, from the file titles and the message (rewritten, for a follow-up), whether the message is about the files. Anything but a plain "GENERAL", and any failure, means the files are searched as before. So do collections of more than 20 files, whose titles would not all be shown.
-2. The model's "GENERAL" is followed at once only if a content word of the message (4 letters or more) is hardly in the files: in fewer than 1 to 3 passages, depending on their number. Otherwise the files are searched, and the general answer takes the place of a refusal.
+2. The model's "GENERAL" is followed at once only if a content word of the message is hardly in the files (in fewer than 1 to 3 passages, depending on their number), or if it is plain arithmetic. Bangla words are compared without their endings. Otherwise the files are searched, and the general answer takes the place of a refusal, without the second look of ADR-0062.
 3. A general message is answered from the model's own knowledge, with up to 4 earlier turns and no passages. It has no citations and is not checked.
-4. Its `finish_reason` is `general`, also when it is stopped, cut off or fails, and `retrieval.completed` says `general` before the first word. The page shows from the start: "General answer, not from your documents. It can be wrong."
+4. Its `finish_reason` is `general`, also when it is stopped, cut off or fails, and `retrieval.completed` says `general` before the first word. The page shows from the start: "General answer, not from your documents. It can be wrong or out of date."
 5. "Search my documents instead", and every regenerated answer, uses the files.
 6. General turns are used to rewrite a follow-up but are left out of a prompt with passages, so that the model cannot cite a passage for them.
 7. Whole messages about using the app ("do I need a document", "can I upload an Excel file", "why are you so slow") get a fixed reply, like ADR-0050.
