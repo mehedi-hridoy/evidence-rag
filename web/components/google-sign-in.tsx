@@ -48,6 +48,7 @@ export function GoogleSignIn({
           size: "large",
           text: "continue_with",
           width: 280,
+          locale: "en", // else Google picks the language of the visitor's country
         });
         setReady(true);
       })

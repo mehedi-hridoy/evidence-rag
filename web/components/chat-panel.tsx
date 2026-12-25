@@ -9,13 +9,14 @@ import { mayTakeFocus } from "@/lib/focus";
 import { useAttachments } from "@/lib/use-attachments";
 import { useConversation } from "@/lib/use-chat";
 import { AttachmentChips } from "@/components/attachment-chips";
-import { ChatGuide, STARTERS } from "@/components/chat-guide";
+import { ChatGuide, SAMPLE_STARTERS, STARTERS } from "@/components/chat-guide";
 import { CollectionPicker } from "@/components/collection-picker";
 import { Composer } from "@/components/composer";
 import { useDemo } from "@/components/demo-gate";
 import { DemoUploadNote } from "@/components/demo-upload-note";
 import { Thread, type ActiveSource } from "@/components/message-bubble";
 import type { Source } from "@/lib/chat-model";
+import { detectLang } from "@/lib/lang";
 
 /** Within this many pixels of the end the reader counts as "at the bottom". */
 const BOTTOM_SLACK = 80;
@@ -137,6 +138,11 @@ export function ChatPanel({
   const targetName = newChat
     ? newChat.collections.find((c) => c.id === target)?.name
     : chatCollection;
+
+  const starters =
+    !attached && newChat?.collections.find((c) => c.id === collectionId)?.sample
+      ? SAMPLE_STARTERS
+      : STARTERS;
 
   const busy = chat.busy || sending;
   // After a chip is removed, focus moves to the one that took its place, else to the question.
@@ -276,9 +282,10 @@ export function ChatPanel({
               </label>
             )}
             {(indexed || attached) &&
-              STARTERS.map((q) => (
+              starters.map((q) => (
                 <button
                   key={q}
+                  lang={detectLang(q)}
                   type="button"
                   className="rounded-full border border-line px-4 py-2 text-sm hover:bg-hover disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-500"
                   disabled={busy}
