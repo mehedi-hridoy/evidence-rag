@@ -195,8 +195,8 @@ export const MessageBubble = memo(function MessageBubble({
           <summary className="flex w-fit cursor-pointer items-center gap-1.5">
             <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
             {view.unsupported.length === 1
-              ? "1 statement is not supported by the sources"
-              : `${view.unsupported.length} statements are not supported by the sources`}
+              ? "1 statement could not be confirmed in the sources"
+              : `${view.unsupported.length} statements could not be confirmed in the sources`}
           </summary>
           <ul className="mt-1 space-y-1 border-l-2 border-amber-400/60 pl-3">
             {view.unsupported.map((r) => (
