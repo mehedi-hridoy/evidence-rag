@@ -7,6 +7,8 @@ You upload documents, ask questions in a streaming chat, and every sentence of t
 carry citations that open the exact source passage. The same engine runs golden-set evaluations,
 so any chat answer and any evaluation item produce the same kind of execution trace.
 
+![A chat answer with its citation open: the source panel shows the cited passage and highlights the closest match](docs/images/chat-citation.png)
+
 ## Principles
 
 These come from [PRD §1](docs/PRD.md) and are not negotiable.
@@ -24,9 +26,9 @@ Chat app (Next.js, `web/`)
 - Collections: create, rename, delete; upload Markdown, TXT and PDF documents (PDFs up to 20 MB); delete documents (refused while an index build uses them, ADR-0029).
 - Index builds: immutable, idempotent builds per collection (ADR-0027), triggered from the UI, API or CLI.
 - Streaming chat over SSE with replay, stop (cancel) mid-generation, conversation history and follow-up turns with a windowed history.
-- Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage (`GET /documents/{id}/passages`).
-- Explicit abstention phrase when no evidence is retrieved (ADR-0032).
-- Regenerate an answer, follow-up query rewrite, a per-sentence answer verifier.
+- Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage with the closest sentences highlighted.
+- The model is told to reply with a fixed phrase when the documents do not hold the answer (ADR-0032).
+- Regenerate an answer, follow-up query rewrite, and a per-sentence check of the answer against its sources, in English and Bangla (ADR-0052, ADR-0055). It is a hint, not proof: it misses some wrong claims, flags some correct ones, and on a CPU often runs out of time on Bangla answers, which are then shown unchecked.
 - Rename, delete and search chats; attach files from the composer.
 - Links from chat answers to their traces.
 
@@ -42,7 +44,7 @@ Retrieval and core (written in plain Python + NumPy, no RAG frameworks)
 - pgvector exact search and a NumPy exact-cosine reference.
 - BM25 with its own tokenizer and inverted index, RRF fusion and a hybrid retriever (ADR-0034, ADR-0035).
 - Cross-encoder reranker.
-- Deterministic dev/test golden split (ADR-0024); agent-drafted, user-curated golden candidates for corpus A (ADR-0023). The golden set is **not frozen yet**.
+- Deterministic dev/test golden split (ADR-0024); two frozen golden sets: 60 questions over the FastAPI docs and 83 over English and Bangla Wikipedia. Both were written and curated by AI agents; no human has reviewed them yet.
 
 Platform
 - FastAPI, PostgreSQL + pgvector, plain SQL (psycopg 3), numbered migrations, structured JSON logs, request IDs, a uniform error envelope.
@@ -50,6 +52,30 @@ Platform
 - e5-small embedder pinned by ADR-0026 (optional image build).
 - Optional access keys, rate limits and a Caddy TLS proxy for production.
 - Docker Compose profile for the full stack ([docs/deploy.md](docs/deploy.md)).
+
+## Measured results
+
+Retrieval only, dev split, 2,000-token budget. Differences are paired against the vector baseline
+with a 95% bootstrap interval, and an interval that includes zero counts as no detectable
+difference.
+
+| Retriever | FastAPI docs, Recall (n = 29) | English and Bangla Wikipedia, Recall (n = 43) |
+|---|---|---|
+| Vector (baseline) | 0.983 | 0.779 |
+| BM25 | 0.897, no detectable difference | 0.500, worse |
+| Hybrid (RRF) | 0.966, no detectable difference | 0.698, no detectable difference |
+| Vector + English reranker | 0.983, no detectable difference | 0.465, worse |
+| Vector on structure chunks | 0.966, no detectable difference | 0.872, better but fragile |
+
+The structure-chunk result rests on 4 questions and disappears with 48 more tokens of budget, so
+fixed chunks with plain vector search stay the default. The sets are small and agent-written, and
+nothing was corrected for running four comparisons, so read these as a first measurement. Reports, method and limits: [docs/experiments](docs/experiments/README.md).
+
+**The local chat profile uses a 1,000-token budget**, because a laptop CPU reads long prompts slowly.
+At that budget vector recall is lower: 0.879 on the FastAPI docs and 0.616 on Wikipedia. In three
+test questions, one run each, the first word took 14 to 19 seconds and the full answer 15 to 29
+([ADR-0053](docs/adr/0053-chat-context-budget-is-a-deployment-setting.md)). In one later browser run, a long
+answer took 50 seconds.
 
 ## Quick start
 

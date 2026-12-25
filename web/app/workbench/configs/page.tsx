@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmtDate } from "@/components/workbench/common";
+import { Empty, ErrorNotice, Loading, Page, TABLE, TD, TableScroll, TH, fmtDate } from "@/components/workbench/common";
 import { createPipelineConfig, listPipelineConfigs } from "@/lib/workbench-api";
 
 export default function ConfigsPage() {
@@ -42,7 +42,7 @@ export default function ConfigsPage() {
           {create.isPending ? "Creating..." : "Create config"}
         </Button>
         {parseError && (
-          <p role="alert" className="text-sm text-red-700">
+          <p role="alert" className="text-sm text-red-700 dark:text-red-400">
             {parseError}
           </p>
         )}
@@ -53,10 +53,11 @@ export default function ConfigsPage() {
       {q.isError && <ErrorNotice error={q.error} />}
       {q.data && q.data.items.length === 0 && <Empty>No configs yet.</Empty>}
       {q.data && q.data.items.length > 0 && (
+        <TableScroll label="Pipeline configs">
         <table className={TABLE}>
           <thead>
             <tr>
-              {["Name", "Hash", "Retriever", "Created", "Body"].map((h) => (
+              {["Name", "Hash", "Retriever", "Created", "Settings"].map((h) => (
                 <th key={h} className={TH}>
                   {h}
                 </th>
@@ -69,14 +70,18 @@ export default function ConfigsPage() {
                 <td className={TD}>{c.name}</td>
                 <td className={TD}>{c.config_hash.slice(0, 8)}</td>
                 <td className={TD}>{String(c.body.retriever ?? "-")}</td>
-                <td className={TD}>{fmtDate(c.created_at)}</td>
+                <td className={`${TD} whitespace-nowrap`}>{fmtDate(c.created_at)}</td>
                 <td className={TD}>
-                  <pre className="text-xs">{JSON.stringify(c.body)}</pre>
+                  <details>
+                    <summary className="cursor-pointer text-muted">Show JSON</summary>
+                    <pre className="mt-1 text-xs whitespace-pre-wrap break-words">{JSON.stringify(c.body, null, 2)}</pre>
+                  </details>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
+        </TableScroll>
       )}
     </Page>
   );

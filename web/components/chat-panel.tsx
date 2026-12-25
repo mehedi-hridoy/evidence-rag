@@ -240,6 +240,9 @@ export function ChatPanel({
           <h2 className="text-center text-2xl font-medium sm:text-3xl">
             What would you like to know?
           </h2>
+          <p className="mt-2 text-center text-base text-muted">
+            Answers come from your documents. Select a citation to open the passage it refers to.
+          </p>
         </div>
       ) : (
         <div

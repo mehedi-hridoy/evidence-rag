@@ -1,7 +1,5 @@
 # EvidenceRAG: answers you can check, and a way to tell if a change helped
 
-*Draft. Sections marked TODO need the author's input or real numbers.*
-
 ## The problem
 
 A RAG system gives you fluent answers. What it does not give you is a reason to trust them. A
@@ -17,8 +15,6 @@ BM25 to the mix feels like progress, and with a few dozen test questions the num
 EvidenceRAG is a single-user, self-hostable project that tries to address both: a chat app whose
 answers carry citations you can open, and a workbench that measures retrieval honestly.
 
-TODO (author): one or two sentences on why you built it. Leave out if you prefer.
-
 ## The approach
 
 **Quoted evidence.** Answers are generated from labelled context blocks, `[c1]` to `[cK]`, in
@@ -31,9 +27,11 @@ attached to the sentence it follows. The reader sees which claim rests on which 
 nothing relevant is retrieved the engine returns a fixed abstention phrase without calling the
 model.
 
-**Verification.** The plan is for a verifier to check that cited passages support the sentences
-that cite them. This is in progress and not part of what is on `dev` today, so this write-up makes
-no claim about it.
+**Verification.** After the answer finishes, a small entailment model on the CPU compares each cited
+sentence with its passages, in English and Bangla, and marks the ones it could not confirm. It is a
+hint, not proof. On a small claim set that was also used to tune it, it flagged 3 of 32 correct English
+claims and passed 3 of 32 altered ones. For claims involving Bangla it flagged 4 of 24 and passed 1 of
+24. With the local profile's 5-second limit, Bangla answers are often shown unchecked (ADR-0055).
 
 **One engine for chat and evaluation.** `answer_question` is an async generator of typed events
 (retrieval prepared, text deltas, answered). Chat streams it; evaluation drains it. Both produce
@@ -43,7 +41,7 @@ golden set.
 **Paired statistics.** Two runs are compared on the same questions. For each question we take the
 difference in a metric, count wins, losses and ties, compute a 95% percentile bootstrap interval of
 the mean difference (10,000 resamples, fixed seed) and run an exact McNemar test on Hit@B. If the
-interval includes zero the verdict is "no detectable difference". With 30 to 60 questions that
+interval includes zero the verdict is "no detectable difference". With 29 and 43 questions that
 honesty matters more than a bigger number.
 
 ## Architecture decisions worth reading
@@ -74,43 +72,58 @@ The project keeps its decisions in `docs/adr`. A few that shaped the system:
 
 ## Results
 
-TODO. The golden set is not frozen (issue #18), so there are no numbers yet. Do not fill this in
-from drafts or dev runs.
+Two corpora, dev split only; the test splits have not been run. The primary metric, Recall at a
+2,000-token budget, was fixed before the first run. Differences are candidate minus the vector
+baseline, with a 95% paired bootstrap interval.
 
-Planned structure once the set is frozen:
+| Retriever | FastAPI docs (n = 29) | Difference | Wikipedia, English and Bangla (n = 43) | Verdict on Wikipedia |
+|---|---|---|---|---|
+| Vector (baseline) | 0.983 | | 0.779 | |
+| BM25 | 0.897 | -0.086 [-0.207, +0.017] | 0.500 | worse |
+| Hybrid (RRF) | 0.966 | -0.017 [-0.103, +0.052] | 0.698 | no detectable difference |
+| Vector + English reranker | 0.983 | 0.000 [0.000, 0.000] | 0.465 | worse |
+| Vector on structure chunks | 0.966 | -0.017 [-0.103, +0.052] | 0.872 | better, but fragile |
 
-- Corpus A (FastAPI documentation): dataset version, split sizes (n per split). TODO
-- Retrieval at equal budgets, vector vs BM25 vs hybrid: Recall@B, Hit@B, MRR@10, with paired
-  intervals and McNemar p-values. TODO
-- Determinism baseline: repeated run gives identical numbers (issue #51). TODO
-- Chat gate (issue #77). TODO
-- Answer-level results (correctness, faithfulness, citation support, abstention). TODO, depends
-  on the verifier and judge being built.
+What this says:
+
+- **Nothing beat plain vector search on the FastAPI docs.** The baseline is already near the ceiling,
+  so that set has little room to show an improvement.
+- **An English-only reranker made the bilingual corpus much worse.** Adding a stage is not free.
+- **The one apparent win does not hold up.** Structure chunks rest on 4 questions, and with 48 more
+  tokens of budget the difference is no longer detectable. The default stays unchanged.
+- No correction was made for running four comparisons per corpus.
+
+Repeated and resumed runs of the FastAPI baseline stored identical traces for all 35 questions.
+
+For chat, a bake-off of local models chose Qwen3.5 4B: 30 of 32 answerable questions graded correct
+by reading the answers, and all 8 unanswerable ones refused. The prompt was tuned on these same 40
+questions, so the result is optimistic. They use short prepared passages, so this is not a measure of
+the whole system.
+
+Reports with setup, commands and limits: [docs/experiments](../experiments/README.md).
 
 ## Limitations
 
-- No results yet; the evaluation design is in place but the golden set is not frozen.
-- Questions in the golden set are agent-drafted and then curated by a human (ADR-0023). That is a
-  bias to be aware of, and the write-up should say how many were edited or rejected. TODO
-- Only Markdown parsing is on `dev`. TXT and PDF parsers are in progress.
-- Single user, single API worker, in-memory event log. No accounts.
-- Run creation is CLI-only; the workbench UI reads and compares runs.
-- The default stack uses a fake LLM and fake embedder so it works without keys. Real answers need
-  an OpenAI-compatible endpoint; real embeddings need the e5 image build.
-- Small golden sets give wide intervals. Expect many "no detectable difference" verdicts, which
-  is the intended behaviour.
+- **Both golden sets were written and curated by AI agents, and no human has reviewed them**
+  (ADR-0043).
+- The sets are small, so intervals are wide. Many "no detectable difference" verdicts are expected,
+  and they do not show that two retrievers are equal.
+- End-to-end answer quality has not been measured on the golden sets. The code for it exists; the
+  runs have not been done.
+- The sentence check misses some wrong claims and flags some correct ones.
+- The local chat profile uses a 1,000-token budget to keep a laptop CPU usable, which lowers recall to
+  0.879 (FastAPI) and 0.616 (Wikipedia). In three test questions, one run each, the first word took
+  14 to 19 seconds (ADR-0053).
+- Single user, one API worker, in-memory event log. Optional shared access keys, no accounts.
+- Evaluation runs start from the command line; the workbench reads and compares them.
+- There is no public deployment.
 
 ## What's next
 
-In progress at the time of writing: TXT and PDF parsers, a reranker, regenerate, query rewrite,
-the verifier, access keys and a TLS proxy. After those: the frozen golden set, the first published
-comparisons, and a public deployment with a shared access key. Corpus B (text PDFs such as
-university handbooks) is the generalization test; Bangla support is out of scope for v1.
+Human review of the golden sets, hand-labelled claims for the sentence check (#145), answer-level
+runs, and a public deployment.
 
 ## Try it
 
-```bash
-docker compose -p evidence-rag --profile app up -d --build
-```
-
-Open http://localhost:3000. See the README for configuring a real LLM.
+The [README quick start](../../README.md#quick-start) runs it locally with a real embedder and a local
+model, and no paid service.

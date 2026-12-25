@@ -4,7 +4,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmtDate, fmtMetric } from "@/components/workbench/common";
+import { Empty, ErrorNotice, Loading, Page, TABLE, TD, TableScroll, TH, fmtDate, fmtMetric, metricLabel } from "@/components/workbench/common";
 import { listRuns } from "@/lib/workbench-api";
 
 const HEADLINE = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
@@ -28,7 +28,7 @@ export default function RunsPage() {
       {q.data && runs.length > 0 && (
         <>
           <div className="mb-3 flex items-center gap-3 text-sm">
-            <span className="text-neutral-500">Pick two runs to compare (A = first picked).</span>
+            <span className="text-muted">Select two runs to compare. The first one you select is A.</span>
             {picked.length === 2 ? (
               <Button asChild size="sm">
                 <Link href={`/workbench/compare?a=${picked[0]}&b=${picked[1]}`}>Compare</Link>
@@ -39,13 +39,16 @@ export default function RunsPage() {
               </Button>
             )}
           </div>
-          <div className="overflow-x-auto">
+          <TableScroll label="Runs">
             <table className={TABLE}>
               <thead>
                 <tr>
-                  {["", "Created", "Collection", "Config", "Split", "Status", "Counts", ...HEADLINE].map((h) => (
+                  <th className={TH}>
+                    <span className="sr-only">Compare</span>
+                  </th>
+                  {["Created", "Collection", "Config", "Split", "Status", "Counts", ...HEADLINE].map((h) => (
                     <th key={h} className={TH}>
-                      {h}
+                      {metricLabel(h)}
                     </th>
                   ))}
                 </tr>
@@ -62,7 +65,7 @@ export default function RunsPage() {
                       />
                     </td>
                     <td className={TD}>
-                      <Link className="underline" href={`/workbench/runs/${r.id}`}>
+                      <Link className="whitespace-nowrap underline" href={`/workbench/runs/${r.id}`}>
                         {fmtDate(r.created_at)}
                       </Link>
                     </td>
@@ -85,7 +88,7 @@ export default function RunsPage() {
                 ))}
               </tbody>
             </table>
-          </div>
+          </TableScroll>
           {q.isFetchNextPageError && <ErrorNotice error={q.error} />}
           {q.hasNextPage && (
             <Button className="mt-3" variant="outline" size="sm" onClick={() => q.fetchNextPage()} disabled={q.isFetchingNextPage}>

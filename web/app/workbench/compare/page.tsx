@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { CompareView } from "@/components/workbench/compare-view";
-import { Empty, ErrorNotice, Loading, Page, fmtDate } from "@/components/workbench/common";
+import { Empty, ErrorNotice, Loading, Page, fmtDate, metricLabel, SELECT } from "@/components/workbench/common";
 import { BUDGETS, THETAS, getComparison, listRuns } from "@/lib/workbench-api";
 
 const METRICS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
@@ -32,7 +32,7 @@ function CompareInner() {
   const select = (label: string, key: string, value: string) => (
     <label className="text-sm">
       {label}{" "}
-      <select className="rounded border bg-transparent px-1" value={value} onChange={(e) => set(key, e.target.value)}>
+      <select className={SELECT} value={value} onChange={(e) => set(key, e.target.value)}>
         <option value="">Select...</option>
         {runs.data?.items.map((r) => (
           <option key={r.id} value={r.id}>
@@ -49,15 +49,17 @@ function CompareInner() {
         {select("Run B", "b", b)}
         <label className="text-sm">
           Metric{" "}
-          <select className="rounded border bg-transparent px-1" value={metric} onChange={(e) => set("metric", e.target.value)}>
+          <select className={SELECT} value={metric} onChange={(e) => set("metric", e.target.value)}>
             {METRICS.map((m) => (
-              <option key={m}>{m}</option>
+              <option key={m} value={m}>
+                {metricLabel(m)}
+              </option>
             ))}
           </select>
         </label>
         <label className="text-sm">
           Budget{" "}
-          <select className="rounded border bg-transparent px-1" value={budget} onChange={(e) => set("budget", e.target.value)}>
+          <select className={SELECT} value={budget} onChange={(e) => set("budget", e.target.value)}>
             {BUDGETS.map((m) => (
               <option key={m}>{m}</option>
             ))}
@@ -65,7 +67,7 @@ function CompareInner() {
         </label>
         <label className="text-sm">
           Theta{" "}
-          <select className="rounded border bg-transparent px-1" value={theta} onChange={(e) => set("theta", e.target.value)}>
+          <select className={SELECT} value={theta} onChange={(e) => set("theta", e.target.value)}>
             {THETAS.map((m) => (
               <option key={m}>{m}</option>
             ))}

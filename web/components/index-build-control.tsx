@@ -53,13 +53,13 @@ export function IndexBuildControl({
         {running ? "Building index..." : indexed ? "Rebuild index" : "Build index"}
       </Button>
       <p
-        className={status === "failed" ? "text-xs text-red-600" : "text-xs text-neutral-500"}
+        className={status === "failed" ? "text-xs text-red-700 dark:text-red-400" : "text-xs text-muted"}
         data-testid="index-status"
       >
         {label}
       </p>
       {start.error && (
-        <p role="alert" className="text-xs text-red-600">
+        <p role="alert" className="text-xs text-red-700 dark:text-red-400">
           {start.error instanceof ApiError ? start.error.message : "Could not start the build"}
         </p>
       )}

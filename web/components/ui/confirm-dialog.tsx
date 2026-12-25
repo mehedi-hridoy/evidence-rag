@@ -39,7 +39,7 @@ export function ConfirmDialog({
         <h3 id="confirm-title" className="text-sm font-semibold">
           {title}
         </h3>
-        {description && <p className="text-xs break-words text-neutral-500">{description}</p>}
+        {description && <p className="text-xs break-words text-muted">{description}</p>}
         {error && (
           <p role="alert" className="text-xs break-words text-red-700 dark:text-red-400">
             {error}
