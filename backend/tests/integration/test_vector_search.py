@@ -135,6 +135,7 @@ async def _seed(url: str) -> tuple[IndexBuild, Vec]:
             revision=REVISION,
             vectors={_hash(i): v.tolist() for i, v in enumerate(vecs)},
         )
+        await index_builds.refresh_statistics(conn)  # as the build service does (#214)
         await index_builds.mark_ready(conn, build.id)
         ready = await index_builds.get(conn, build.id)
         await conn.commit()

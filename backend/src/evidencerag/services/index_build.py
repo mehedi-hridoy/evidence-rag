@@ -248,6 +248,7 @@ async def _run(
         )
         if absent:
             raise LookupError(f"{absent} chunks have no embedding")
+        await repo.refresh_statistics(conn)
         await repo.mark_ready(conn, build.id)
         if activate:
             await repo.set_active(conn, collection_id=build.collection_id, build_id=build.id)

@@ -122,6 +122,13 @@ async def _finish(conn: Conn, build_id: UUID, status: BuildStatus) -> None:
         raise LookupError(f"index build {build_id} not found")
 
 
+async def refresh_statistics(conn: Conn) -> None:
+    """ANALYZE the tables vector search joins. Without statistics (a fresh database, or before
+    autovacuum notices a big build) Postgres picks a nested loop: 1.8 s instead of 6 ms for 3,000
+    chunks (#214). It also counts rows the current transaction inserted."""
+    await conn.execute("ANALYZE chunks, embeddings")
+
+
 async def mark_ready(conn: Conn, build_id: UUID) -> None:
     await _finish(conn, build_id, BuildStatus.READY)
 
