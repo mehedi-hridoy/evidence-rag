@@ -98,11 +98,11 @@ function CheckResult({ p }: { p: Pipeline }) {
     <>
       <p className="flex items-start gap-1.5">
         {all ? <Check className="mt-0.5 h-4 w-4 shrink-0" /> : <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />}
-        {all && total === 1
-          ? "The statement is backed by the passage it cites."
+        {total === 1
+          ? `The statement is ${all ? "" : "not "}backed by the passage it cites.`
           : `${supported} of ${total} statements are backed by the passages they cite.`}
       </p>
-      {flagged.length > 0 && (
+      {flagged.length > 0 && total > 1 && (
         <details className="mt-1 text-muted">
           <summary className="cursor-pointer rounded focus-visible:outline-2 focus-visible:outline-neutral-500">
             Show the {flagged.length === 1 ? "one that is" : `${flagged.length} that are`} not
