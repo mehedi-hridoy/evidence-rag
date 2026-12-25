@@ -101,3 +101,20 @@ def test_spread() -> None:
     assert spread([5000, 5000], 100) == [0]
     assert spread([], 100) == []
     assert spread([10, 500, 10], 30) == [0, 2]
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("in 1 line, what is this collection about?", (0, 1)),
+        ("what is this collection about", (0, 1)),
+        ("summarise this file in two sentences", (0,)),
+        ("এই কালেকশনটি কী নিয়ে?", (0, 1)),
+        ("ফাইলগুলো কী নিয়ে?", (0, 1)),
+        ("summarise article 5", None),
+        ("what is the stamp collection about", None),
+        ("what does the collection say about rent?", None),
+    ],
+)
+def test_collections_and_lengths(text: str, want: tuple[int, ...] | None) -> None:
+    assert match_overview(text, ["lease.pdf", "tiger.pdf"]) == want

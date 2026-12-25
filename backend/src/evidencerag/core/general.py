@@ -4,11 +4,14 @@ from collections.abc import Sequence
 
 from evidencerag.core.context import file_title
 from evidencerag.core.language import is_banglish
+from evidencerag.core.lexical.bm25 import QUESTION_WORDS
+from evidencerag.core.lexical.tokenize import tokenize
 from evidencerag.core.llm import Message
 from evidencerag.domain.conversation import Turn
 
 GENERAL = "general"  # finish_reason of an answer from the model's own knowledge
 MAX_TITLES = 20
+MAX_TOPIC_WORDS = 4
 
 _ROUTE_PROMPT = (
     "A person is chatting with an assistant that can read their files. Decide what their message "
@@ -45,6 +48,17 @@ def is_general(output: str) -> bool:
     """The router's verdict: its first line. Anything but a plain GENERAL means the files are
     searched."""
     return output.strip().split("\n", 1)[0].strip().strip("\"'*.").upper() == "GENERAL"
+
+
+def is_bare_topic(text: str) -> bool:
+    """Only a name or topic ("sheikh hasina", "photosynthesis"), without a word that makes it a
+    question or a request. Such a message does not say whether it is about the files."""
+    words = tokenize(text)
+    return (
+        0 < len(words) <= MAX_TOPIC_WORDS
+        and words == tokenize(text, stopwords="english")
+        and not any(w in QUESTION_WORDS or any(c.isdigit() for c in w) for w in words)
+    )
 
 
 def build_general_prompt(message: str, history: Sequence[Turn]) -> tuple[Message, ...]:

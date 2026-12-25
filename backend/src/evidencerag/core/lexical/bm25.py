@@ -16,14 +16,14 @@ from evidencerag.domain.pipeline import Stopwords
 from evidencerag.domain.retrieval import Hit
 
 # Words that say nothing about a question's subject.
-_QUESTION_WORDS = frozenset(
+QUESTION_WORDS = frozenset(
     re.findall(
         r"\S+",
         """what when where which whose who whom how why does did has had have can could would should
         will shall may might must are was were been being you your yours our his her its their they
         them she him this that these those the and but for from with into about any all some many
         much more most not tell say give get got want need know explain please there here then than
-        also just
+        also just i me my we us do am
         কী কি কে কার কাকে কোথায় কখন কবে কেন কীভাবে কিভাবে কেমন কত কতটা কোন কোনটি আমি আমার আমাকে
         তুমি তোমার আপনি আপনার এই সেই ওই এটি এটা এর তার তাদের হয় হয়েছে হয়েছিল ছিল ছিলেন আছে করে
         করা করতে করব করবো বলো বলুন বল দাও দিন সম্পর্কে থেকে জন্য একটি এবং ও না নেই যায় পাওয়া""",
@@ -79,7 +79,7 @@ class Bm25Index:
     def lacks_a_word_of(self, text: str) -> bool:
         """True when a content word of ``text`` is hardly in the passages: in fewer than 1 to 3,
         growing with their number. Without content words only plain arithmetic is True."""
-        skipped = {t for w in _QUESTION_WORDS for t in tokenize(w)}
+        skipped = {t for w in QUESTION_WORDS for t in tokenize(w)}
         words = {
             t
             for t in tokenize(text, stopwords="english")

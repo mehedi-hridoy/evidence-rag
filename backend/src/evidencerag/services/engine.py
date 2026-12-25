@@ -33,6 +33,7 @@ from evidencerag.core.general import (
     MAX_TITLES,
     build_general_prompt,
     build_route_prompt,
+    is_bare_topic,
     is_general,
 )
 from evidencerag.core.language import is_banglish, text_language
@@ -460,7 +461,14 @@ async def answer_question(
         return
 
     # ADR-0062: the refusal was held back, so nothing has been shown yet.
-    if general:  # the files have the word but not the answer, as the router expected
+    # The files do not have the answer. For a bare name or topic with a word they hardly have, a
+    # refusal helps nobody (ADR-0068); otherwise only when the router expected this.
+    if general or (
+        deps.general_below is not None
+        and filenames
+        and is_bare_topic(query)
+        and await _lacks_a_word(deps, build, query)
+    ):
         begun = False
         try:
             async with aclosing(

@@ -54,3 +54,4 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0065: Messages That Are Not About the Files Get a General Answer](0065-general-answers.md)
 - [ADR-0066: A Backup Model for Chat](0066-a-backup-model-for-chat.md)
 - [ADR-0067: Gemini for the Public Demo](0067-gemini-for-the-public-demo.md)
+- [ADR-0068: A Bare Name the Files Do Not Have Gets a General Answer](0068-a-bare-name-the-files-do-not-have.md)

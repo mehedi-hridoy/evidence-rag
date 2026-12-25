@@ -152,3 +152,21 @@ def test_a_failed_general_answer_is_still_marked(
         wait_status(migrated_db_url, gid, {"failed"})
     reason = scalar(migrated_db_url, "SELECT finish_reason FROM generations WHERE id = %s", gid)
     assert reason == "general"
+
+
+def test_a_bare_name_the_files_do_not_have_is_answered_generally(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = Scripted("FILES", ABSTAIN_PHRASE, "Ada Lovelace was a mathematician.")
+    got = _ask(migrated_db_url, monkeypatch, llm, "ada lovelace")
+    assert _shown(got) == "Ada Lovelace was a mathematician."
+    assert _event(got, "message.completed")["finish_reason"] == "general"
+
+
+@pytest.mark.parametrize("question", ["can I keep a dog?", "rent"])
+def test_questions_and_words_of_the_files_keep_their_refusal(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch, question: str
+) -> None:
+    llm = Scripted("FILES", ABSTAIN_PHRASE, ABSTAIN_PHRASE)
+    got = _ask(migrated_db_url, monkeypatch, llm, question)
+    assert _shown(got) == ABSTAIN_PHRASE
