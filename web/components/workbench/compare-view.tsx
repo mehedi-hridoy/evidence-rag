@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CompareSplits, Comparison, RunRef } from "@/lib/workbench-api";
-import { IntervalBar, TABLE, TD, TH, VerdictBadge, fmt, metricLabel } from "./common";
+import { IntervalBar, TABLE, TableScroll, TD, TH, VerdictBadge, fmt, metricLabel } from "./common";
 
 const runName = (r: RunRef) => r.config.name ?? r.config.hash.slice(0, 8);
 
@@ -23,10 +23,11 @@ function SplitTable({
   return (
     <div>
       <h3 className="mb-1 text-sm font-medium">{title}</h3>
-      <table className={TABLE}>
+      <TableScroll label={title}>
+<table className={TABLE}>
         <thead>
           <tr>
-            {["Cell", "n", "Status", "A", "B", diffHead, "95% CI", "Verdict", mcnemarMetric ? `McNemar p (${mcnemarMetric})` : "McNemar p"].map((h) => (
+            {["Cell", "n", "Status", "A", "B", diffHead, "95% CI", "Verdict", mcnemarMetric ? `McNemar p (${metricLabel(mcnemarMetric)})` : "McNemar p"].map((h) => (
               <th key={h} className={TH}>
                 {metricLabel(h)}
               </th>
@@ -54,6 +55,7 @@ function SplitTable({
           })}
         </tbody>
       </table>
+</TableScroll>
     </div>
   );
 }
@@ -122,7 +124,7 @@ export function CompareView({ data }: { data: Comparison }) {
     <div className="space-y-5">
       <section>
         <p className="mb-2 text-sm text-muted">
-          {metric.name} ({params}) over {data.n} paired questions
+          {metricLabel(metric.name)} ({params}) over {data.n} paired questions
           {data.excluded.missing_a + data.excluded.missing_b > 0 &&
             `; excluded: ${data.excluded.missing_a} missing in A, ${data.excluded.missing_b} missing in B`}
         </p>
@@ -164,7 +166,7 @@ export function CompareView({ data }: { data: Comparison }) {
         </p>
         {data.mcnemar ? (
           <p>
-            McNemar ({data.mcnemar.metric}, n={data.mcnemar.n}): A only{" "}
+            McNemar ({metricLabel(data.mcnemar.metric)}, n={data.mcnemar.n}): A only{" "}
             {data.mcnemar.a_only}, B only {data.mcnemar.b_only}, p ={" "}
             {fmt(data.mcnemar.p_value)}
           </p>
@@ -181,7 +183,8 @@ export function CompareView({ data }: { data: Comparison }) {
         <h2 className="mb-1 text-sm font-medium">
           Questions (regressions first)
         </h2>
-        <table className={TABLE}>
+        <TableScroll label="Questions">
+<table className={TABLE}>
           <thead>
             <tr>
               {[
@@ -240,6 +243,7 @@ export function CompareView({ data }: { data: Comparison }) {
             ))}
           </tbody>
         </table>
+</TableScroll>
       </section>
     </div>
   );

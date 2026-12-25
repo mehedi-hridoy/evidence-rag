@@ -6,7 +6,7 @@ import { useParams } from "next/navigation";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { AnswerBlockView } from "@/components/workbench/answer-block-view";
-import { COLS, Empty, ErrorNotice, Loading, Page, TABLE, TD, TH, fmt, fmtMetric, metricLabel } from "@/components/workbench/common";
+import { COLS, Empty, ErrorNotice, Loading, Page, TABLE, TableScroll, TD, TH, fmt, fmtMetric, metricLabel, SELECT } from "@/components/workbench/common";
 import { AnswerSplitsView, SplitsView } from "@/components/workbench/splits-view";
 import { BUDGETS, THETAS, getRun, getRunItems } from "@/lib/workbench-api";
 
@@ -44,7 +44,7 @@ export default function RunDetailPage() {
             <div className="mt-2 flex gap-4">
               <label>
                 Budget{" "}
-                <select className="rounded border bg-transparent px-1" value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
+                <select className={SELECT} value={budget} onChange={(e) => setBudget(Number(e.target.value))}>
                   {BUDGETS.map((b) => (
                     <option key={b} value={b}>
                       {b}
@@ -54,7 +54,7 @@ export default function RunDetailPage() {
               </label>
               <label>
                 Theta{" "}
-                <select className="rounded border bg-transparent px-1" value={theta} onChange={(e) => setTheta(Number(e.target.value))}>
+                <select className={SELECT} value={theta} onChange={(e) => setTheta(Number(e.target.value))}>
                   {THETAS.map((t) => (
                     <option key={t} value={t}>
                       {t}
@@ -79,7 +79,8 @@ export default function RunDetailPage() {
             {d.by_type.length === 0 ? (
               <Empty>No per-type data.</Empty>
             ) : (
-              <table className={TABLE}>
+              <TableScroll label="By question type">
+<table className={TABLE}>
                 <thead>
                   <tr>
                     {["Type", "Questions", ...COLS].map((h) => (
@@ -103,6 +104,7 @@ export default function RunDetailPage() {
                   ))}
                 </tbody>
               </table>
+</TableScroll>
             )}
           </section>
           <AnswerBlockView answer={d.answer} />
@@ -110,7 +112,8 @@ export default function RunDetailPage() {
           <AnswerSplitsView splits={d.answer?.splits} />
           <section>
             <h2 className="mb-1 font-medium">Theta sensitivity</h2>
-            <table className={TABLE}>
+            <TableScroll label="Theta sensitivity">
+<table className={TABLE}>
               <thead>
                 <tr>
                   {["Theta", "recall_at_budget", "hit_at_budget"].map((h) => (
@@ -130,6 +133,7 @@ export default function RunDetailPage() {
                 ))}
               </tbody>
             </table>
+</TableScroll>
           </section>
           <section>
             <h2 className="mb-1 font-medium">Questions</h2>
@@ -137,7 +141,8 @@ export default function RunDetailPage() {
             {items.isError && <ErrorNotice error={items.error} />}
             {items.data && rows.length === 0 && <Empty>No questions.</Empty>}
             {items.data && rows.length > 0 && (
-              <table className={TABLE}>
+              <TableScroll label="Questions">
+<table className={TABLE}>
                 <thead>
                   <tr>
                     {["Question", "Type", "Answerable", "Status", ...COLS, "Trace"].map((h) => (
@@ -177,6 +182,7 @@ export default function RunDetailPage() {
                   ))}
                 </tbody>
               </table>
+</TableScroll>
             )}
             {items.hasNextPage && (
               <Button className="mt-3" variant="outline" size="sm" onClick={() => items.fetchNextPage()} disabled={items.isFetchingNextPage}>

@@ -69,6 +69,8 @@ export const TableScroll = ({ label, children }: { label: string; children: Reac
   </div>
 );
 
+export const SELECT =
+  "h-8 max-w-full rounded-md border border-line bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-neutral-500";
 export const TABLE = "w-full border-collapse text-left text-sm tabular-nums";
 export const TH = "whitespace-nowrap border-b border-neutral-300 px-2 py-1.5 font-medium dark:border-neutral-700";
 export const TD = "border-b border-neutral-200 px-2 py-1.5 align-top dark:border-neutral-800";

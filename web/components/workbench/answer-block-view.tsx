@@ -3,7 +3,7 @@ import { CLAIM_VERDICTS, TABLE, TD, TH, rate } from "./common";
 
 function Table({ caption, head, rows }: { caption: string; head: string[]; rows: Array<Array<string | number>> }) {
   return (
-    <div data-testid={`answer-${caption}`} className="overflow-x-auto">
+    <div data-testid={`answer-${caption}`} tabIndex={0} role="region" aria-label={caption} className="overflow-x-auto">
       <table className={TABLE}>
         <caption className="mb-1 text-left text-sm text-muted">{caption}</caption>
         <thead>

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { chatHref } from "@/lib/routes";
 import type { TraceHit, TraceView } from "@/lib/workbench-api";
 import { Button } from "@/components/ui/button";
-import { TABLE, TD, TH, fmt, metricLabel } from "./common";
+import { TABLE, TableScroll, TD, TH, fmt, metricLabel } from "./common";
 
 export const STAGE_ORDER = ["rewrite", "vector", "bm25", "fused", "reranked", "context", "generate", "verify"];
 
@@ -26,7 +26,8 @@ function StagePanel({ name, stage, chunks }: { name: string; stage: unknown; chu
         hits.length === 0 ? (
           <p className="text-sm text-muted">No hits.</p>
         ) : (
-          <table className={TABLE}>
+          <TableScroll label={name}>
+<table className={TABLE}>
             <thead>
               <tr>
                 {["Rank", "Score", "File", "Heading", "Preview"].map((h) => (
@@ -51,6 +52,7 @@ function StagePanel({ name, stage, chunks }: { name: string; stage: unknown; chu
               })}
             </tbody>
           </table>
+</TableScroll>
         )
       ) : (
         <pre tabIndex={0} className="overflow-x-auto text-xs focus-visible:outline-2 focus-visible:outline-neutral-500">{JSON.stringify(stage, null, 2)}</pre>
@@ -129,7 +131,8 @@ export function TraceDetail({
         {trace.llm_calls.length === 0 ? (
           <p className="text-sm text-muted">None.</p>
         ) : (
-          <table className={TABLE}>
+          <TableScroll label="LLM calls">
+<table className={TABLE}>
             <thead>
               <tr>
                 {["Stage", "Model", "In", "Out", "ms", "Cost (USD)", "Cache"].map((h) => (
@@ -153,6 +156,7 @@ export function TraceDetail({
               ))}
             </tbody>
           </table>
+</TableScroll>
         )}
       </section>
     </div>
