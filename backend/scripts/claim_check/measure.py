@@ -1,6 +1,8 @@
-"""Count false warnings and missed errors of the claim check (ADR-0055).
+"""Count false warnings and missed errors of the claim check (ADR-0055, ADR-0064).
 
-    uv run python scripts/claim_check/measure.py nli|mnli
+    uv run python scripts/claim_check/measure.py nli|mnli [wrapped]
+
+``wrapped`` breaks the passages into 75-character lines first, as a PDF page does.
 
 ``claims.jsonl``: hand-written claims, each correct one with an altered twin. Written by an agent
 and used to choose the method, so the counts are optimistic. Needs the ``model`` extra.
@@ -8,6 +10,7 @@ and used to choose the method, so the counts are optimistic. Needs the ``model``
 
 import json
 import sys
+import textwrap
 from pathlib import Path
 from uuid import UUID
 
@@ -20,7 +23,12 @@ HERE = Path(__file__).resolve().parent
 CHUNK = ChunkId(UUID(int=1))
 
 
-def main(model: str) -> None:
+def as_printed(passage: str) -> str:
+    lines = (textwrap.wrap(line, 75) or [""] for line in passage.split("\n"))
+    return "\n".join(part for line in lines for part in line)
+
+
+def main(model: str, wrapped: bool) -> None:
     scorer = {"nli": NliEntailment, "mnli": MnliEntailment}[model]()
     calls = 0
 
@@ -42,6 +50,8 @@ def main(model: str) -> None:
             p = r["passage"]
             if isinstance(p, dict):
                 p = (HERE.parents[2] / p["file"]).read_text()[p["start"] : p["end"]]
+            if wrapped:
+                p = as_printed(p)
             if not supported(p, r["correct"]):
                 flagged.append(r["correct"])
             if supported(p, r["altered"]):
@@ -55,4 +65,4 @@ def main(model: str) -> None:
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], "wrapped" in sys.argv[2:])

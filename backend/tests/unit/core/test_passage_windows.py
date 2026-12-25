@@ -2,7 +2,11 @@
 
 import pytest
 
-from evidencerag.core.passage_windows import passage_windows, rank_windows
+from evidencerag.core.passage_windows import (
+    join_wrapped_lines,
+    passage_windows,
+    rank_windows,
+)
 
 FIVE = "A one. B two. C three. D four. E five."
 
@@ -93,3 +97,41 @@ def test_rank_windows_by_shared_words_ties_in_order() -> None:
 def test_rank_windows_matches_digits_across_scripts() -> None:
     windows = ["Lock laptops.", "Report within 2 hours.", "Allow 23 days."]
     assert rank_windows("২ ঘণ্টার মধ্যে", windows) == [1, 0, 2]  # Bangla 2 is 2, and not 23
+
+
+def test_lines_broken_by_the_page_are_joined() -> None:
+    page = (
+        "vital. Elicitation is not used merely for information gathering,\n"
+        "but it can also be used to solidify your pretext, and social engi-\n"
+        "neering needs it. All\n"
+        "of this depends on a model."
+    )
+    assert passage_windows(page, size=1, stride=1) == [
+        "vital.",
+        "Elicitation is not used merely for information gathering, but it can also be used to "
+        "solidify your pretext, and social engineering needs it.",
+        "All",  # a short line may be a title, so it is left alone
+        "of this depends on a model.",
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This is a long line that ends its sentence right here.\nThe next one starts.",
+        "These are the things that every new member must bring:\nbadge",
+        "This long line comes before a list without any ending\n- badge\n- laptop",
+        "This long line comes before a list without any ending\n1. badge\n2) laptop",
+        "This long line comes before a list without any ending\n\nA new paragraph",
+        "| a table row that is quite long | and has two cells |\n| next | row |",
+        "## A Markdown heading that is longer than forty characters\nThe text below it",
+        "Short title\nThe text below it",
+    ],
+)
+def test_lines_broken_by_the_writer_stay(text: str) -> None:
+    assert join_wrapped_lines(text) == text
+
+
+def test_a_capital_after_a_hyphen_keeps_it() -> None:
+    text = "The people who lived there then are known as Anglo-\nSaxons today."
+    assert join_wrapped_lines(text).endswith("known as Anglo-Saxons today.")
