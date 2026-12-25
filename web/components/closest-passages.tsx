@@ -16,10 +16,12 @@ export function ClosestPassages({ traceId, onOpen }: { traceId: string; onOpen: 
     queryKey: ["closest", traceId],
     queryFn: async () => {
       const trace = await getTrace(traceId);
-      return fromTrace(trace, null)
-        .candidates.slice(0, SHOWN)
+      const { overview, candidates } = fromTrace(trace, null);
+      const passages = candidates
+        .slice(0, SHOWN)
         .map((c) => ({ ...c, at: trace.chunks[c.chunkId] }))
         .filter((c) => c.at);
+      return { overview, passages };
     },
     enabled: open,
     staleTime: Infinity,
@@ -36,10 +38,13 @@ export function ClosestPassages({ traceId, onOpen }: { traceId: string; onOpen: 
       </button>
       {open && q.isPending && <p role="status" className="mt-2 text-muted">Loading the passages...</p>}
       {open && q.isError && <p role="alert" className="mt-2">The passages could not be loaded.</p>}
-      {open && q.data?.length === 0 && <p className="mt-2 text-muted">The search found no passage.</p>}
-      {open && q.data && q.data.length > 0 && (
+      {open && q.data?.passages.length === 0 && <p className="mt-2 text-muted">The search found no passage.</p>}
+      {open && q.data?.overview && (
+        <p className="mt-2 text-muted">An overview is not a search. These are the first passages it read.</p>
+      )}
+      {open && q.data && q.data.passages.length > 0 && (
         <ol className="mt-2 divide-y divide-line rounded-2xl border border-line">
-          {q.data.map((c) => (
+          {q.data.passages.map((c) => (
             <li key={c.chunkId}>
               <button
                 type="button"

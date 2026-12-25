@@ -60,7 +60,7 @@ _LEAD_INS = (
 _INDIRECT = (
     "your name|ur name|what your name is|what is your name|who you are|who are you|who are u"
     "|who r u|what you can do|what can you do|what can u do|what you do"
-    "|about yourself|about you|about urself|something about yourself|how to use this|how to use you"
+    "|about yourself|about you|about urself|something about yourself|how to use you"
 )
 
 # (kind, reply language, phrases). Kind None: an extra word, allowed only after a phrase.
@@ -126,8 +126,8 @@ _PHRASES: tuple[tuple[Kind | None, ReplyLanguage, list[str]], ...] = (
                 "who are you|who are u|who r u|who r you|what are you|what are u|what r u"
                 "|what is your name|whats your name|your name|what is ur name|whats ur name|ur name"
                 "|what can you do|what can u do|what do you do|what do u do|help"
-                "|introduce yourself|about yourself|about you|how to use this|how do i use this"
-                "|how does this work|how do you work|what is this app"
+                "|introduce yourself|about yourself|about you"
+                "|how do you work|what is this app"
             ),
             *_forms(_LEAD_INS, _INDIRECT),
         ],

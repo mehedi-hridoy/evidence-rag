@@ -8,6 +8,7 @@ counts only if every word of it is listed, so "summarise the refund policy" is s
 import re
 import unicodedata
 from collections.abc import Sequence
+from itertools import accumulate
 
 _WORDS = (
     # what to do
@@ -46,6 +47,13 @@ _ABOUT = re.compile(
     r"|মূল (?:বিষয়|বিষয়গুলো|কথা|কথাগুলো)|প্রধান (?:বিষয়|বিষয়গুলো)"
     r"|(?:ফাইলে|ফাইলটি|নথিতে|নথিটিতে|নথিটি|ডকুমেন্টে|পিডিএফে|এখানে|এটি|এটা) (?:কী|কি) (?:আছে|নিয়ে|লেখা)"
 )
+# "what does it say about X" asks for one thing, even when X is a listed word ("about it", "about
+# leave" with a leave.pdf). "An overview about this" and "tell me about this" do not.
+_ABOUT_ONE_THING = re.compile(
+    r"(?<!overview )(?<!summary )(?<!summarise )(?<!summarize )(?<!explain )(?<!describe )(?<!me )"
+    r"(?<!us )\babout (?!(?:please|pls|plz|briefly|quickly|now|just|and|in|can|could|give|tell"
+    r"|summar\w*)\b)"
+)
 # "summerize", "summery", "sumarise", "summarrize".
 _MISSPELT = re.compile(r"^sum+[aeiou]?r+([iye]\w*)$")
 _ALL = re.compile(r"\b(?:documents|docs|pdfs|files|all)\b|(?:^| )সব(?: |$)")
@@ -83,6 +91,8 @@ def match_overview(text: str, filenames: Sequence[str]) -> tuple[int, ...] | Non
     if not words or not all(w in _LISTED for w in words):
         return None
     message = " ".join(words)
+    if _ABOUT_ONE_THING.search(message):
+        return None
     if not (_SUMMARY_N.search(message) or _ABOUT_N.search(message)):
         return None
     if not filenames:
@@ -97,7 +107,9 @@ def spread(token_counts: Sequence[int], budget: int) -> list[int]:
 
     All of them when they fit. At least one, so a single passage over the budget is still read."""
     n = len(token_counts)
-    for size in range(n, 1, -1):
+    # No choice can hold more passages than the shortest ones would, so start there.
+    most = sum(total <= budget for total in accumulate(sorted(token_counts)))
+    for size in range(most, 1, -1):
         picked = [round(i * (n - 1) / (size - 1)) for i in range(size)]
         if sum(token_counts[i] for i in picked) <= budget:
             return picked

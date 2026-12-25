@@ -19,6 +19,9 @@ FILES = ["Jr Engineer_CV.pdf", "lease-2024.pdf", "notes.md"]
         "what's in this file",
         "Give me the key points",
         "explain this pdf",
+        "what is this pdf about please",
+        "give me an overview about this document",
+        "can you tell me about this document, a short summary",
         "tl;dr summary",
         "এই নথির সারাংশ দাও",
         "এই ফাইলে কী আছে?",
@@ -37,6 +40,10 @@ def test_overview_requests_are_about_the_newest_document(text: str) -> None:
         "Summarize the refund policy",
         "What is this clause about?",
         "what does the document say about parking",
+        "What does the document say about it?",
+        "what does the document say about this",
+        "what does this file say about that",
+        "what is in this document about it",
         "what is the main idea of chapter three",
         "How long is it?",
         "explain path parameters",
@@ -61,6 +68,12 @@ def test_a_named_file_and_all_files() -> None:
     assert match_overview("summarise this", []) == ()
 
 
+def test_a_file_name_after_about_is_the_subject_of_a_question() -> None:
+    files = ["leave.pdf", "handbook.pdf"]
+    assert match_overview("what does the handbook say about leave", files) is None
+    assert match_overview("what is the handbook about", files) == (1,)
+
+
 def test_spread() -> None:
     assert spread([100] * 4, 1000) == [0, 1, 2, 3]
     assert spread([100] * 9, 300) == [0, 4, 8]
@@ -68,3 +81,4 @@ def test_spread() -> None:
     assert spread([5000], 100) == [0]
     assert spread([5000, 5000], 100) == [0]
     assert spread([], 100) == []
+    assert spread([10, 500, 10], 30) == [0, 2]

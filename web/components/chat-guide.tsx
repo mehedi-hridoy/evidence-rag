@@ -1,6 +1,7 @@
 import { Check, Minus } from "lucide-react";
 
-export const STARTERS = ["Summarise this document", "What are the key points?"];
+export const SUMMARISE = "Summarise this document";
+export const STARTERS = [SUMMARISE, "What are the key points?"];
 
 const CAN = [
   "Find one fact in a long document and open the place it came from",

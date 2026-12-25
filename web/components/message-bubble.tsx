@@ -16,6 +16,7 @@ import { listGenerations } from "@/lib/api";
 import { fromApiMessage, isAbstain, type ChatMessage, type Source } from "@/lib/chat-model";
 import { citingSentences } from "@/lib/evidence";
 import { langAttr } from "@/lib/lang";
+import { SUMMARISE } from "@/components/chat-guide";
 import { ClosestPassages } from "@/components/closest-passages";
 import { traceHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -133,7 +134,6 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-export const SUMMARISE = "Summarise this document";
 const chip =
   "rounded-full border border-line px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-500";
 
@@ -221,6 +221,9 @@ export const MessageBubble = memo(function MessageBubble({
         <p className="mt-2 text-sm text-muted">
           This overview read passages spread from start to end, not every page.
         </p>
+      )}
+      {view.finishReason === "length" && (
+        <p className="mt-2 text-sm text-muted">This answer reached its length limit and stops early.</p>
       )}
       {view.unsupported.length > 0 && (
         <details data-testid="unsupported" className="mt-2 text-sm text-muted">

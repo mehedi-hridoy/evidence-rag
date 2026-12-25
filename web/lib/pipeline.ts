@@ -1,6 +1,6 @@
 /**
- * What happened to one question, step by step (ADR-0057). Pure. Built from the live event stream
- * or from a stored trace; every value comes from the server.
+ * What happened to one question, step by step (ADR-0057). Pure. Built from a stored
+ * trace; every value comes from the server.
  */
 import type { ApiGeneration } from "./api";
 import type { TraceHit, TraceView } from "./workbench-api";

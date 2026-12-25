@@ -33,7 +33,6 @@ export const useSimilarities = (p: Pipeline) =>
     queryFn: () => getSimilarities(p.buildId!, p.query!),
     enabled: p.buildId !== null && p.query !== null && !isFixedReply(p),
     staleTime: Infinity,
-    placeholderData: (previous) => previous,
   });
 
 const REDUCED = "(prefers-reduced-motion: reduce)";

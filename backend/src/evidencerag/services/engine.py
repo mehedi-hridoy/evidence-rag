@@ -341,7 +341,10 @@ async def answer_question(
     if final is None or final.finish_reason is None:
         raise EngineError("LLM stream ended without a finish reason")
     text = "".join(parts)
-    finish_reason = OVERVIEW_PARTIAL if partial else final.finish_reason
+    # A cut-off answer stays "length": that matters more than what was read.
+    finish_reason = final.finish_reason
+    if partial and finish_reason != "length":
+        finish_reason = OVERVIEW_PARTIAL
     yield Answered(
         text=text,
         finish_reason=finish_reason,

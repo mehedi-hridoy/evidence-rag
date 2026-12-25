@@ -25,7 +25,7 @@ it("plays every step, starts over, and stops on a chosen one", () => {
   expect([...document.querySelectorAll("[data-on]")].map((e) => e.getAttribute("data-part"))).toEqual(["write", "check", "checker"]);
   fireEvent.click(screen.getByRole("button", { name: "Play" }));
   act(() => void vi.advanceTimersByTime(3200));
-  expect(current()).toContain("Show it with its sources");
+  expect(current()).toContain("Open the sources");
 });
 
 it("does not move with reduced motion", () => {
