@@ -56,7 +56,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (!res.ok) {
     const error = await toError(res);
-    if (res.status === 401) notifyUnauthorized(error.code);
+    if (res.status === 401) notifyUnauthorized(error.code, error.message);
     error.retryAfter = Number(res.headers.get("Retry-After")) || undefined;
     throw error;
   }
@@ -129,6 +129,17 @@ export function uploadDocuments(collectionId: string, files: File[]) {
 
 /** Public demo: everything of this visitor is gone at once. */
 export const deleteMyData = () => request<void>("/my-data", { method: "DELETE" });
+
+/** Public demo: optional sign-in with Google. */
+export const getLogin = () => request<{ account: boolean }>("/login");
+export const loginWithGoogle = (credential: string, secret: string) =>
+  request<{ account: boolean }>("/login", {
+    method: "POST",
+    // Named here: on the welcome page the secret is not stored yet.
+    headers: { "Content-Type": "application/json", "X-Visitor": secret },
+    body: JSON.stringify({ credential }),
+  });
+export const logout = () => request<void>("/login", { method: "DELETE" });
 
 // ---- index builds (POST -> 202, GET -> {items} newest first) ----
 
@@ -263,7 +274,7 @@ export async function streamGeneration(
   } catch (err) {
     if (err instanceof SseHttpError) {
       const error = envelopeError(err.status, err.body);
-      if (err.status === 401) notifyUnauthorized(error.code);
+      if (err.status === 401) notifyUnauthorized(error.code, error.message);
       throw error;
     }
     throw new ApiError(0, "network_error", "Lost connection to the API server", true);

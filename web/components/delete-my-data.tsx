@@ -3,8 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { deleteMyData } from "@/lib/api";
-import { COLLECTION_KEY, writeStored } from "@/lib/use-stored";
-import { clearVisitor } from "@/lib/visitor";
+import { forgetVisitor } from "@/lib/forget";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 /** Demo only: erases everything of this visitor, then `onDeleted` goes back to the welcome page. */
@@ -15,10 +14,8 @@ export function DeleteMyData({ onDeleted }: { onDeleted: () => void }) {
   const erase = useMutation({
     mutationFn: deleteMyData,
     onSuccess: () => {
-      clearVisitor();
-      writeStored(COLLECTION_KEY, "");
       onDeleted();
-      qc.clear();
+      forgetVisitor(qc);
     },
   });
   return (

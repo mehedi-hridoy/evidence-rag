@@ -3,10 +3,12 @@ import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
+import httpx
 import psycopg
 from fastapi import Depends, FastAPI
 from psycopg_pool import PoolTimeout
 
+from evidencerag.adapters.auth.google import GoogleSignIn
 from evidencerag.adapters.embedders.factory import make_embedder_pair
 from evidencerag.adapters.llm.factory import make_llm_clients
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
@@ -47,6 +49,7 @@ from evidencerag.interfaces.api.routers import (
     generations,
     health,
     index_builds,
+    login,
     my_data,
     pipeline_configs,
     runs,
@@ -76,11 +79,13 @@ def create_app(
     *,
     llm: LLMClient | None = None,
     query_embedder: Embedder | None = None,
+    google_transport: httpx.BaseTransport | None = None,
 ) -> FastAPI:
     """Run with ONE uvicorn worker: live generations are in memory (ADR-0031 §9).
 
     ``llm`` and ``query_embedder`` are test overrides; ``query_embedder`` replaces the one
-    embedder instance shared by index builds and chat queries.
+    embedder instance shared by index builds and chat queries. ``google_transport`` lets tests
+    answer for Google.
     """
     settings = settings or Settings()
     if settings.llm_provider == "openai" and not settings.llm_api_key.get_secret_value():
@@ -232,6 +237,8 @@ def create_app(
                     await asyncio.wait([warmup], timeout=1.0)
                 await index_builds.shutdown()
         finally:
+            if app.state.google is not None:
+                app.state.google.close()
             for http_llm in http_llms:
                 await http_llm.aclose()
             await pool.close()
@@ -265,6 +272,10 @@ def create_app(
         parser_registry.build_parsers(parse_settings) if parsers is None else parsers
     )
     app.state.parse_queue = ParseQueue()
+    client_id = settings.google_client_id.strip()
+    app.state.google = (
+        GoogleSignIn(client_id, transport=google_transport) if settings.demo and client_id else None
+    )
     register_error_handlers(app)
     # Last added is outermost: request IDs and logs cover the size-limit rejections too.
     if settings.demo:  # refused from the declared length, before the body is read
@@ -318,4 +329,5 @@ def create_app(
     app.include_router(traces.router, prefix="/api/v1")
     app.include_router(pipeline_configs.router, prefix="/api/v1")
     app.include_router(my_data.router, prefix="/api/v1")
+    app.include_router(login.router, prefix="/api/v1")
     return app

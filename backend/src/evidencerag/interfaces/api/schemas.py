@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, Field, SecretStr, StringConstraints
 
 from evidencerag.core.language import Language
 
@@ -689,3 +689,12 @@ class EvaluationSummaryOut(BaseModel):
     budget: int
     theta: float
     test_sets: list[TestSetOut]
+
+
+class LoginIn(BaseModel):
+    # The ID token Google's button gave the page. SecretStr: never printed.
+    credential: SecretStr = Field(min_length=1, max_length=8192)
+
+
+class LoginOut(BaseModel):
+    account: bool

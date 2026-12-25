@@ -15,10 +15,17 @@ async def alive() -> dict[str, str]:
 
 
 @router.get("/health")
-async def health(request: Request) -> dict[str, str | bool]:
+async def health(request: Request) -> dict[str, str | bool | None]:
     try:
         await ping(request.app.state.pool, request.app.state.settings.db_timeout_s)
     except (PoolTimeout, psycopg.OperationalError) as exc:
         raise ServiceUnavailable("Database is unreachable") from exc
     demo: bool = request.app.state.settings.demo
-    return {"status": "ok", "database": "ok", "demo": demo}
+    google = request.app.state.google
+    return {
+        "status": "ok",
+        "database": "ok",
+        "demo": demo,
+        # Public by design: the page needs it to draw Google's button.
+        "google_client_id": None if google is None else google.client_id,
+    }

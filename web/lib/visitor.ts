@@ -8,6 +8,8 @@ const SECRET = /^[0-9a-f]{64}$/;
 let demo = false;
 /** Used when storage is blocked: the secret then lasts for this page load only. */
 let memory: string | null = null;
+/** Made for the welcome page's sign-in, and kept only once the visitor goes in. */
+let pending: string | null = null;
 
 /** Set from GET /health. While off, no header is sent. */
 export function setDemoMode(on: boolean): void {
@@ -21,6 +23,7 @@ export function isDemo(): boolean {
 /** Forget the secret: the next one opens a new, empty space. */
 export function clearVisitor(): void {
   memory = null;
+  pending = null;
   try {
     window.localStorage.removeItem(STORAGE_KEY);
   } catch {
@@ -38,12 +41,22 @@ export function getVisitor(): string | null {
   return memory;
 }
 
+function newSecret(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** The secret a sign-in is tied to before the visitor is in. It is not stored. */
+export function pendingVisitor(): string {
+  return getVisitor() ?? (pending ??= newSecret());
+}
+
 /** The existing secret, else a new one. */
 export function createVisitor(): string {
   const existing = getVisitor();
   if (existing) return existing;
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  const secret = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  const secret = pending ?? newSecret();
+  pending = null;
   try {
     window.localStorage.setItem(STORAGE_KEY, secret);
   } catch {
