@@ -19,6 +19,7 @@ import anyio.to_thread
 import psycopg.errors
 
 from evidencerag.adapters.parsers.limits import parse_within
+from evidencerag.adapters.parsers.pdf import ExtractorFailed
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool
@@ -108,6 +109,8 @@ async def _parse(
     except LegacyBangla as exc:
         raise LegacyBanglaEncoding(f"Could not parse {filename!r}: {exc}") from exc
     except ParseRejected as exc:
+        if isinstance(exc, ExtractorFailed):  # the worker cannot log: its output is discarded
+            logger.warning("pdftotext failed (%d byte file): %s", len(data), exc.reason)
         raise ParseFailed(f"Could not parse {filename!r}: {exc}") from exc
     except ValueError as exc:  # parser contract: bad input raises ValueError
         raise ParseFailed(f"Could not parse {filename!r}") from exc

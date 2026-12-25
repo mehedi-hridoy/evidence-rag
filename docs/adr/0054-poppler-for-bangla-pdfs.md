@@ -17,7 +17,7 @@ pdfplumber (pdfminer.six) garbles Unicode Bangla: vowel signs come out reordered
 
 ## Decision
 
-Option 4, only for PDFs whose pdfplumber text contains Bengali-block characters. pdfplumber still does the page limit, encryption and legacy-font checks, and its output for other PDFs is unchanged. `pdftotext -raw` runs without a shell, reads the file from an unnamed temporary file, has a time and output limit, inherits the parse worker's memory ceiling (ADR-0051) and dies with the worker. If it is missing or fails, the upload is rejected; garbled text is never stored.
+Option 4, page by page: only a page whose pdfplumber text contains Bengali-block characters takes Poppler's text. Every other page, including English and table pages of a mixed document, keeps pdfplumber's text. pdfplumber still does the page limit, encryption and legacy-font checks. `pdftotext -raw` runs without a shell, reads the file from an unnamed temporary file, has a time and output limit, inherits the parse worker's memory ceiling (ADR-0051) gets only `PATH` and a UTF-8 locale as environment, and dies with the worker. The server logs why it failed, without document content. If it is missing or fails, the upload is rejected; garbled text is never stored.
 
 Licensing: Poppler is GPL. It is executed as a separate program and is not linked, so the project code stays MIT. The image ships it as the unmodified distribution package `poppler-utils`.
 

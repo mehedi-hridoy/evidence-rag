@@ -70,6 +70,67 @@ def test_page_numbers_survive_a_blank_page() -> None:
     assert doc.text[doc.sections[1].start : doc.sections[1].end] == EXPECTED
 
 
+def test_only_bangla_pages_take_the_tools_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    writer = PdfWriter()
+    writer.append(PdfReader(io.BytesIO(ENGLISH)))
+    writer.append(PdfReader(io.BytesIO(BANGLA)))
+    buf = io.BytesIO()
+    writer.write(buf)
+    english = pdf.parse(ENGLISH)
+
+    doc = pdf.parse(buf.getvalue())
+    assert doc.text == f"{english.text}\n\n{EXPECTED}"
+    assert [s.heading_path for s in doc.sections] == [("Page 1",), ("Page 2",)]
+
+    fake = _fake_tool(tmp_path, "printf 'other\\fবাংলা\\f'")
+    monkeypatch.setattr(pdf, "_PDFTOTEXT", fake)
+    assert pdf.parse(buf.getvalue()).text == f"{english.text}\n\nবাংলা"
+
+
+def test_the_tool_does_not_see_the_servers_secrets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("EVIDENCERAG_DATABASE_URL", "postgresql://u:secret@db/x")
+    monkeypatch.setattr(pdf, "_PDFTOTEXT", _fake_tool(tmp_path, "exec env"))
+    env = pdf._pdftotext(b"", 10_000).decode()
+    assert "LC_ALL=C.UTF-8" in env
+    assert "secret" not in env and "EVIDENCERAG" not in env
+
+
+def _with_missing_tool(data: bytes) -> ParsedDocument:
+    """Runs in the worker, which is reused, so the module is put back."""
+    original, pdf._PDFTOTEXT = pdf._PDFTOTEXT, "/nonexistent/pdftotext"
+    try:
+        return pdf.parse(data)
+    finally:
+        pdf._PDFTOTEXT = original
+
+
+def test_the_reason_for_a_failure_is_logged_by_the_server(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with pytest.raises(ParseFailed, match="Bangla text extractor is missing or failed"):
+        anyio.run(ingest._parse, "a.pdf", BANGLA, _with_missing_tool, ParseQueue())
+    assert "could not run: FileNotFoundError" in caplog.text
+    assert "ছ" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("script", "reason"),
+    [("exit 3", "exit code 3"), ("exec sleep 30", "timed out after 0.5 s")],
+)
+def test_the_failure_reason_is_recorded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, script: str, reason: str
+) -> None:
+    monkeypatch.setattr(pdf, "_PDFTOTEXT", _fake_tool(tmp_path, script))
+    monkeypatch.setattr(pdf, "_POPPLER_TIMEOUT_S", 0.5)
+    with pytest.raises(pdf.ExtractorFailed) as caught:
+        pdf.parse(BANGLA)
+    assert caught.value.reason == reason
+
+
 @pytest.mark.parametrize(
     "script",
     [

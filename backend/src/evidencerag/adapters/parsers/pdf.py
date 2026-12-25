@@ -4,9 +4,9 @@
 section with heading path ``("Page N",)`` (N is the 1-based page number). Scanned
 (image-only) PDFs have no text layer and are rejected.
 
-pdfminer reorders Bengali vowel signs and drops letters, so a PDF with Bengali characters has its
-text re-extracted with Poppler's ``pdftotext -raw``, run as a separate program (ADR-0054). If that
-fails the file is rejected: garbled text is never returned.
+pdfminer reorders Bengali vowel signs and drops letters, so each page with Bengali characters has
+its text re-extracted with Poppler's ``pdftotext -raw``, run as a separate program (ADR-0054). If
+that fails the file is rejected: garbled text is never returned.
 """
 
 import ctypes
@@ -46,6 +46,15 @@ def _normalise(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
+class ExtractorFailed(ParseRejected):
+    """``pdftotext`` could not be used. ``reason`` is for the server log and never holds document
+    content. The parse worker's own output is discarded, so the parent process logs it."""
+
+    def __init__(self, message: str, reason: str = "") -> None:
+        super().__init__(message)  # ``args`` rebuilds the exception; ``reason`` follows as state
+        self.reason = reason
+
+
 def _die_with_parent() -> None:
     """The ingest service kills a late or abandoned parse worker; its child must go too."""
     if _LIBC is not None:
@@ -56,6 +65,9 @@ def _pdftotext(data: bytes, max_bytes: int) -> bytes:
     """``pdftotext -raw`` output, read up to ``max_bytes + 1``. The child inherits the parse
     worker's memory ceiling."""
     deadline = time.monotonic() + _POPPLER_TIMEOUT_S
+    timed_out = f"timed out after {_POPPLER_TIMEOUT_S:g} s"
+    # Nothing of the server's environment (API key, database password) reaches the child.
+    env = {"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C.UTF-8"}
     output = bytearray()
     try:
         # An unnamed, owner-only file as stdin: nothing to clean up and no pipe deadlock.
@@ -68,6 +80,7 @@ def _pdftotext(data: bytes, max_bytes: int) -> bytes:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,
                 preexec_fn=_die_with_parent,
+                env=env,
             ) as process:
                 try:
                     assert process.stdout is not None
@@ -76,42 +89,48 @@ def _pdftotext(data: bytes, max_bytes: int) -> bytes:
                         while len(output) <= max_bytes:
                             left = deadline - time.monotonic()
                             if left <= 0 or not selector.select(left):
-                                raise ParseRejected(_NO_BANGLA)
+                                raise ExtractorFailed(_NO_BANGLA, timed_out)
                             chunk = os.read(process.stdout.fileno(), 65536)
                             if not chunk:
                                 break
                             output += chunk
                     complete = len(output) <= max_bytes
                     if complete and process.wait(max(0.0, deadline - time.monotonic())) != 0:
-                        raise ParseRejected(_NO_BANGLA)
+                        raise ExtractorFailed(_NO_BANGLA, f"exit code {process.returncode}")
                 finally:
                     process.kill()  # no-op once it has exited
-    except (OSError, subprocess.SubprocessError) as exc:
-        raise ParseRejected(_NO_BANGLA) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise ExtractorFailed(_NO_BANGLA, timed_out) from exc
+    except (OSError, subprocess.SubprocessError) as exc:  # not installed, not executable, ...
+        raise ExtractorFailed(_NO_BANGLA, f"could not run: {type(exc).__name__}") from exc
     return bytes(output)
 
 
-def _too_long(max_chars: int) -> ParseRejected:
-    return ParseRejected(
-        f"PDF has more than {max_chars:,} characters of text; split it and upload the parts"
-    )
+def _too_long_message(max_chars: int) -> str:
+    return f"PDF has more than {max_chars:,} characters of text; split it and upload the parts"
 
 
-def _bangla_pages(data: bytes, count: int, max_chars: int) -> list[tuple[int, str]]:
-    """The non-empty pages of a ``count``-page PDF as ``(page number, text)``, via Poppler."""
+def _with_bangla_pages(
+    data: bytes, pages: list[tuple[int, str]], count: int, max_chars: int
+) -> list[tuple[int, str]]:
+    """``pages`` of a ``count``-page PDF, with the text of each Bengali page taken from Poppler."""
     max_bytes = 4 * max_chars + 64 * 1024  # UTF-8 plus page breaks and dropped whitespace
     output = _pdftotext(data, max_bytes)
     if len(output) > max_bytes:
-        raise _too_long(max_chars)
+        raise ExtractorFailed(_too_long_message(max_chars), f"more than {max_bytes} output bytes")
     raw = output.decode("utf-8", errors="replace").split("\f")
     if len(raw) != count + 1:  # every page ends in a form feed; anything else shifts numbers
-        raise ParseRejected(_NO_BANGLA)
-    pages = [(n, text) for n, page in enumerate(raw[:count], start=1) if (text := _normalise(page))]
-    if sum(len(text) for _, text in pages) > max_chars:
-        raise _too_long(max_chars)
-    if not any(_BENGALI.search(text) for _, text in pages):
-        raise ParseRejected(_NO_BANGLA)
-    return pages
+        raise ExtractorFailed(_NO_BANGLA, f"{len(raw) - 1} pages in the output, expected {count}")
+    merged: list[tuple[int, str]] = []
+    for number, text in pages:
+        if _BENGALI.search(text):
+            text = _normalise(raw[number - 1])
+            if not _BENGALI.search(text):
+                raise ExtractorFailed(_NO_BANGLA, f"no Bangla in the output for page {number}")
+        merged.append((number, text))
+    if sum(len(text) for _, text in merged) > max_chars:
+        raise ParseRejected(_too_long_message(max_chars))
+    return merged
 
 
 def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024) -> ParsedDocument:
@@ -135,7 +154,7 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
                 if page_text:
                     total += len(page_text)
                     if total > max_chars:
-                        raise _too_long(max_chars)
+                        raise ParseRejected(_too_long_message(max_chars))
                     pages.append((number, page_text))
     except ParseRejected:  # includes LegacyBangla
         raise
@@ -151,7 +170,7 @@ def parse(data: bytes, *, max_pages: int = 500, max_chars: int = 4 * 1024 * 1024
             "(there is no OCR)"
         )
     if any(_BENGALI.search(t) for _, t in pages):
-        pages = _bangla_pages(data, count, max_chars)
+        pages = _with_bangla_pages(data, pages, count, max_chars)
 
     check_text("\n".join(t for _, t in pages))  # whole document, not per page
     parts: list[str] = []
