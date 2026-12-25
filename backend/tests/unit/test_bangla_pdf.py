@@ -176,7 +176,7 @@ def _with_tool(data: bytes) -> ParsedDocument:
 def _alive(pid: int) -> bool:
     try:
         stat = Path(f"/proc/{pid}/stat").read_text()
-    except FileNotFoundError:
+    except (FileNotFoundError, ProcessLookupError):  # gone, maybe between open and read
         return False
     return stat.rsplit(")", 1)[1].split()[0] != "Z"
 
