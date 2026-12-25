@@ -4,7 +4,7 @@ Evidence-grounded RAG: FastAPI + Postgres/pgvector backend (`backend/`), docs in
 
 ## Hard rules
 
-- **Core logic is written by the user** (PRD §3 rule 3): chunking, BM25, vector search reference, RRF, metrics, statistics, span resolution, claim/citation logic, run executor, run comparison, conversation orchestrator, streaming event pipeline, parsers. Agents scaffold these (signatures, failing tests, brief) and review them; they never implement them.
+- **Core logic gets the closest look** (changed 2026-12-12): chunking, BM25, vector search reference, RRF, metrics, statistics, span resolution, claim/citation logic, run executor, run comparison, conversation orchestrator, streaming event pipeline, parsers. The first plan was that the user writes these by hand (PRD §3 rule 3). Agents now write them too, with tests first and a tech-lead review. This line applies where the PRD or an agent file still says otherwise.
 - ADR before any significant decision (`docs/adr/`, see `.claude/skills/architecture`). Never edit an accepted ADR; supersede it.
 - Layers: `domain <- core <- adapters <- services <- interfaces`; `core` has no I/O. Plain SQL (psycopg 3), no ORM, no RAG frameworks.
 - Branches (ADR-0022): `dev` (default) -> `qa` -> `main` (production). Work branches come from `dev` and PR into `dev`. Promotions are merge commits, never squash. Promoting to `main` needs the user's go-ahead.
@@ -28,7 +28,7 @@ Subagents cannot call each other; the main session runs the pipeline and passes 
 1. **product-manager** - issue exists with acceptance criteria and `Owner:`.
 2. **tech-lead** (design) - brief, plus ADR if needed. Skip for trivial changes.
 3. **qa-engineer** (plan) - test list and fixtures.
-4. **senior-engineer** - build or scaffold; the user writes core parts.
+4. **senior-engineer** - build, with tests; core parts get tests first.
 5. **qa-engineer** (break it, only for API, schema or concurrency changes) then **tech-lead** (review). On Request changes, the engineer fixes all findings at once and the tech-lead re-checks only the must-fix items (one round).
 6. **devops-engineer** - commit, push, PR into `dev`, then merge once CI is green and `lead-approved`.
 
