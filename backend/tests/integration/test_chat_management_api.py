@@ -208,13 +208,15 @@ def test_new_routes_require_the_access_key(migrated_db_url: str) -> None:
         assert client.get("/conversations", params={"q": "a"}).status_code == 401
 
 
-def test_0012_applies_on_a_database_with_chats(empty_db_url: str, tmp_path: Path) -> None:
+def test_0012_and_0013_apply_on_a_database_with_chats(empty_db_url: str, tmp_path: Path) -> None:
     for path in DEFAULT_DIR.glob("*.sql"):
         if path.name < "0012":
             shutil.copy(path, tmp_path / path.name)
     run_migrations(empty_db_url, tmp_path)
-    coll = seed_index(empty_db_url)
+    # Plain SQL: today's code expects the newest columns.
     with psycopg.connect(empty_db_url) as conn:
+        coll = conn.execute("INSERT INTO collections (name) VALUES ('c') RETURNING id").fetchone()
+        assert coll is not None
         config = conn.execute(
             "INSERT INTO pipeline_configs (name, body, config_hash)"
             " VALUES ('m', '{}', 'h') RETURNING id"
@@ -222,7 +224,51 @@ def test_0012_applies_on_a_database_with_chats(empty_db_url: str, tmp_path: Path
         assert config is not None
         conn.execute(
             "INSERT INTO conversations (collection_id, pipeline_config_id) VALUES (%s, %s)",
-            (coll, config[0]),
+            (coll[0], config[0]),
         )
     run_migrations(empty_db_url)
     assert rows(empty_db_url, "SELECT deleted_at FROM conversations") == [(None,)]
+    assert rows(empty_db_url, "SELECT deleted_at FROM collections") == [(None,)]
+
+
+def test_remove_collection_with_contents_hides_it_and_its_chats(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    with running(migrated_db_url) as srv:
+        client = srv.client()
+        other = client.post("/collections", json={"name": "other"}).json()["id"]
+        conv = new_conversation(client, coll)
+        trace = _trace_of(migrated_db_url, _turn(client, migrated_db_url, conv)["generation_id"])
+        counts = "SELECT (SELECT count(*) FROM documents), (SELECT count(*) FROM chunks)"
+        before = rows(migrated_db_url, counts)
+
+        refused = client.delete(f"/collections/{coll}")  # the default still refuses
+        assert _code(refused) == (409, "collection_not_empty")
+        assert _ids(client) == [conv]
+
+        r = client.delete(f"/collections/{coll}", params={"with_contents": "true"})
+        assert (r.status_code, r.content) == (204, b"")
+
+        assert [c["id"] for c in client.get("/collections").json()["items"]] == [other]
+        assert _ids(client) == []
+        gone = (404, "collection_not_found")
+        assert _code(client.delete(f"/collections/{coll}?with_contents=true")) == gone
+        assert _code(client.delete(f"/collections/{coll}")) == gone
+        assert _code(client.patch(f"/collections/{coll}", json={"name": "x"})) == gone
+        assert _code(client.get(f"/collections/{coll}/documents")) == gone
+        files = {"files": ("a.md", b"text", "text/markdown")}
+        assert _code(client.post(f"/collections/{coll}/documents", files=files)) == gone
+        assert _code(client.post(f"/collections/{coll}/index-builds")) == gone
+        assert _code(client.post("/conversations", json={"collection_id": str(coll)})) == gone
+
+        assert rows(migrated_db_url, counts) == before
+        assert client.get(f"/traces/{trace}").status_code == 200
+
+
+def test_remove_collection_stops_a_running_answer(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    with running(migrated_db_url, llm_fake_delay_s=0.3) as srv:
+        client = srv.client()
+        gid = str(send(client, new_conversation(client, coll)).json()["generation_id"])
+        time.sleep(0.8)
+        assert client.delete(f"/collections/{coll}?with_contents=true").status_code == 204
+        assert wait_status(migrated_db_url, gid, {"cancelled"}) == "cancelled"

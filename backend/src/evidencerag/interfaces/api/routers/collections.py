@@ -21,6 +21,7 @@ from evidencerag.interfaces.api.schemas import (
     sanitize_filename,
 )
 from evidencerag.services import collections as collections_service
+from evidencerag.services import conversations as conversations_service
 from evidencerag.services import documents as documents_service
 from evidencerag.services.ingest import UPLOAD_DEADLINE_S, IncomingFile, ingest_documents
 from evidencerag.services.parse_queue import lane_for
@@ -80,8 +81,16 @@ async def rename_collection(
 
 
 @router.delete("/collections/{collection_id}", status_code=204)
-async def delete_collection(collection_id: UUID, request: Request) -> Response:
-    await collections_service.delete_collection(request.app.state.pool, collection_id)
+async def delete_collection(
+    collection_id: UUID, request: Request, with_contents: bool = False
+) -> Response:
+    """Without ``with_contents`` only an empty collection is deleted (409 otherwise). With it the
+    collection, its documents and its chats are removed from the app (ADR-0056)."""
+    state = request.app.state
+    if with_contents:
+        await conversations_service.remove_collection(state.pool, state.registry, collection_id)
+    else:
+        await collections_service.delete_collection(state.pool, collection_id)
     return Response(status_code=204)
 
 

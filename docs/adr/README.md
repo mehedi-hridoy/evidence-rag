@@ -42,3 +42,4 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0053: The Chat Context Budget Is a Deployment Setting](0053-chat-context-budget-is-a-deployment-setting.md)
 - [ADR-0054: Poppler Extracts the Text of Bangla PDFs](0054-poppler-for-bangla-pdfs.md)
 - [ADR-0055: Claims Are Also Checked Against Single Sentences; Windows Skip Headings](0055-claim-windows-skip-headings.md)
+- [ADR-0056: A Collection Can Be Removed With Its Contents](0056-collections-can-be-removed-with-contents.md)
