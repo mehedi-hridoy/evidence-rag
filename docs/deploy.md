@@ -12,7 +12,10 @@ db and llm run in Docker, api and web on the host (the api's torch models and th
 fit in a small Docker VM). Needs Docker, uv and Node 20.9 or newer. Set the model up once with
 `evidencerag llm setup` (the script prints the exact command if it is missing). Values in the
 environment or `backend/.env` win over the script's defaults and `deploy/llm/local.env`; set
-`EVIDENCERAG_LLM_BASE_URL` to use another OpenAI-compatible endpoint.
+`EVIDENCERAG_LLM_BASE_URL` to use another OpenAI-compatible endpoint (an API key without a URL
+means OpenAI). The script stops before an unbacked-up Postgres image change
+(`EVIDENCERAG_DB_UPGRADE_OK=1` continues) and before migrating a remote database
+(`EVIDENCERAG_ALLOW_REMOTE_DB=1`).
 
 ## Docker only
 
@@ -49,7 +52,9 @@ rebuild web after changing it).
   runs with `HF_HUB_OFFLINE=1`; nothing downloads at runtime. Check offline loading with
   `docker run --rm --network none --entrypoint python <image> -m evidencerag.adapters.model_cache check`.
 - LLM: in `backend/.env` set `EVIDENCERAG_LLM_PROVIDER=openai`, `EVIDENCERAG_LLM_API_KEY=...`,
-  and optionally `EVIDENCERAG_LLM_BASE_URL` / `EVIDENCERAG_LLM_MODEL`.
+  and optionally `EVIDENCERAG_LLM_BASE_URL` / `EVIDENCERAG_LLM_MODEL`. A hosted LLM through
+  `--profile app` also needs `EVIDENCERAG_LLM_REASONING_EFFORT=` (empty): the default `none` is
+  for the local runtime and hosted providers may reject it.
 
 ## Smoke test
 

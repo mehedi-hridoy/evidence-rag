@@ -193,7 +193,9 @@ def run_migrations(
                 raise MigrationError(
                     f"Applied migration version(s) {missing} have no file in {directory}. "
                     "This code is older than the database: rebuild the image "
-                    "(docker compose up -d --build) or update the checkout."
+                    "(docker compose --profile app up -d --build; "
+                    "for production see docs/deploy.md) "
+                    "or update the checkout."
                 )
 
             max_applied = max(applied, default=0)

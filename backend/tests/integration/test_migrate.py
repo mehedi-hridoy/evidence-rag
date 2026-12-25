@@ -228,7 +228,10 @@ def test_applied_migration_with_missing_file_is_rejected(empty_db_url: str, tmp_
     run_migrations(empty_db_url, tmp_path)
     gone.unlink()
 
-    with pytest.raises(MigrationError, match=r"\[2\].*older than the database.*--build"):
+    with pytest.raises(
+        MigrationError,
+        match=r"\[2\].*older than the database.*--profile app up -d --build.*docs/deploy.md",
+    ):
         run_migrations(empty_db_url, tmp_path)
 
 

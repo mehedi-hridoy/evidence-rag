@@ -73,7 +73,8 @@ const action =
 
 /**
  * Shown until the first token. A local model can take a minute, so it moves and counts instead of
- * looking frozen. `passages` comes from `retrieval.completed`; the counter is hidden from screen readers so it is not announced every second.
+ * looking frozen. `passages` comes from `retrieval.completed`; the counter is hidden from screen
+ * readers so it is not announced every second.
  */
 function Waiting({ passages }: { passages: number }) {
   const [seconds, setSeconds] = useState(0);
@@ -82,10 +83,10 @@ function Waiting({ passages }: { passages: number }) {
     return () => clearInterval(id);
   }, []);
   return (
-    <div className="text-muted">
-      <p role="status" className="flex items-center gap-2">
-        <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-current" />
-        <span className="animate-pulse">
+    <div role="status" className="text-muted">
+      <p className="flex items-center gap-2">
+        <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-current motion-reduce:animate-none" />
+        <span className="animate-pulse motion-reduce:animate-none">
           {passages > 0
             ? `Reading ${passages} ${passages === 1 ? "passage" : "passages"}...`
             : "Searching your documents..."}

@@ -16,24 +16,69 @@ die() {
   exit 1
 }
 
-# Export KEY=VALUE lines of a file, keeping any value that is already set.
-load_env() {
-  local file=$1 line key value
-  [[ -f $file ]] || return 0
-  while IFS= read -r line || [[ -n $line ]]; do
-    line=${line%$'\r'}
-    [[ $line =~ ^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$ ]] || continue
-    key=${BASH_REMATCH[2]}
-    value=${BASH_REMATCH[3]}
-    if [[ $value =~ ^\"([^\"]*)\" || $value =~ ^\'([^\']*)\' ]]; then
-      value=${BASH_REMATCH[1]}
+# Decode the backslash escapes python-dotenv knows inside quotes; others stay as written.
+unescape() {
+  local text=$1 quote=$2 out="" i c n
+  for ((i = 0; i < ${#text}; i++)); do
+    c=${text:i:1}
+    n=${text:i+1:1}
+    if [[ $c == \\ && ($n == \\ || $n == \') ]]; then
+      out+=$n
+      i=$((i + 1))
+    elif [[ $c == \\ && $quote == \" && -n $n && '"abfnrtv' == *"$n"* ]]; then
+      if [[ $n == \" ]]; then out+=$n; else printf -v c '%b' "\\$n" && out+=$c; fi
+      i=$((i + 1))
     else
-      [[ $value == \#* ]] && value=""
-      value=${value%%[[:space:]]#*}
-      value=${value%"${value##*[![:space:]]}"}
+      out+=$c
     fi
-    [[ -v $key ]] || export "$key=$value"
-  done <"$file"
+  done
+  printf '%s.' "$out" # the dot keeps trailing newlines through $(...)
+}
+
+# Export the keys of an env file that are not already set, reading it as python-dotenv does (the
+# last duplicate wins). Forms this parser cannot match stop the script, naming only the key.
+load_env() {
+  local _file=$1 _line _key _value _rest _quote _first=1
+  local -A _vals=()
+  local _assign='^[[:space:]]*(export[[:space:]]+)?([^=#[:space:]]+)[[:space:]]*(=(.*))?$'
+  local _double='^"(([^"\]|\\.)*)"(.*)$' _single="^'(([^'\\]|\\\\.)*)'(.*)\$"
+  [[ -f $_file ]] || return 0
+  while IFS= read -r _line || [[ -n $_line ]]; do
+    if ((_first)); then _line=${_line#$'\xef\xbb\xbf'} _first=0; fi
+    _line=${_line%$'\r'}
+    [[ $_line =~ $_assign ]] || continue
+    _key=${BASH_REMATCH[2]}
+    _rest=${BASH_REMATCH[4]}
+    if [[ -z ${BASH_REMATCH[3]} ]]; then # a bare KEY has no value
+      [[ ! $_key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || unset "_vals[$_key]"
+      continue
+    fi
+    [[ $_key =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || die "$_file: unsupported key name: $_key"
+    _value=${_rest#"${_rest%%[![:space:]]*}"}
+    if [[ $_value != "$_rest" && $_value == \#* ]]; then
+      _value=""
+    elif [[ $_value == [\"\']* ]]; then
+      _quote=${_value:0:1}
+      if [[ $_quote == \" ]]; then
+        [[ $_value =~ $_double ]] || die "$_file: cannot parse the quoted value of $_key"
+      else
+        [[ $_value =~ $_single ]] || die "$_file: cannot parse the quoted value of $_key"
+      fi
+      _value=${BASH_REMATCH[1]}
+      [[ ${BASH_REMATCH[3]} =~ ^([[:space:]]*#.*)?[[:space:]]*$ ]] ||
+        die "$_file: unexpected text after the quoted value of $_key"
+      _value=$(unescape "$_value" "$_quote")
+      _value=${_value%.}
+    else
+      _value=${_value%%[[:space:]]#*}
+      _value=${_value%"${_value##*[![:space:]]}"}
+    fi
+    [[ $_value != *'${'* ]] || die "$_file: \${...} expansion is not supported here (key $_key)"
+    _vals[$_key]=$_value
+  done <"$_file"
+  for _key in "${!_vals[@]}"; do
+    [[ -v $_key ]] || export "$_key=${_vals[$_key]}"
+  done
 }
 
 # True when the LLM is the Ollama container of this repo. "llm" is its name inside compose.
@@ -45,6 +90,11 @@ configure() {
   load_env "$ROOT/backend/.env"
   export EVIDENCERAG_DATABASE_URL="${EVIDENCERAG_DATABASE_URL-postgresql://evidencerag:evidencerag@localhost:5434/evidencerag}"
   export EVIDENCERAG_EMBEDDER="${EVIDENCERAG_EMBEDDER-e5}"
+  # A real key without a URL means the hosted default. "ollama" is local.env's placeholder key.
+  if [[ ! -v EVIDENCERAG_LLM_BASE_URL && -n ${EVIDENCERAG_LLM_API_KEY-} &&
+    ${EVIDENCERAG_LLM_API_KEY-} != ollama ]]; then
+    export EVIDENCERAG_LLM_BASE_URL="https://api.openai.com/v1"
+  fi
   if [[ -v EVIDENCERAG_LLM_BASE_URL ]] && ! is_local_llm_url "$EVIDENCERAG_LLM_BASE_URL"; then
     # Another endpoint: none of the Ollama settings apply to it.
     export EVIDENCERAG_LLM_PROVIDER="${EVIDENCERAG_LLM_PROVIDER-openai}"
@@ -118,6 +168,60 @@ check_model() {
   cd $ROOT/backend && uv run evidencerag llm setup --only $model"
 }
 
+# The hosts libpq would connect to, comma-separated; never the credentials.
+db_hosts() {
+  (cd "$ROOT/backend" && uv run --no-sync python -c '
+import os
+from psycopg.conninfo import conninfo_to_dict
+
+c = conninfo_to_dict(os.environ["EVIDENCERAG_DATABASE_URL"])
+host = c.get("hostaddr") or c.get("host") or os.environ.get("PGHOSTADDR") or os.environ.get("PGHOST")
+service = c.get("service") or os.environ.get("PGSERVICE")
+print("service" if service and not host else host or "localhost")
+' 2>/dev/null)
+}
+
+is_local_db_host() {
+  local host hosts
+  IFS=, read -ra hosts <<<"$1"
+  for host in "${hosts[@]}"; do
+    [[ -z $host || $host == localhost || $host == 127.0.0.1 || $host == ::1 || $host == /* ]] ||
+      return 1
+  done
+}
+
+check_db_target() {
+  local hosts
+  hosts=$(db_hosts) || die "EVIDENCERAG_DATABASE_URL cannot be parsed."
+  say "Database host: $hosts"
+  is_local_db_host "$hosts" || [[ ${EVIDENCERAG_ALLOW_REMOTE_DB-} == 1 ]] ||
+    die "the database is not on this machine. Migrations would change it. To allow that, run with EVIDENCERAG_ALLOW_REMOTE_DB=1."
+}
+
+# compose recreates the db container when the pinned image changes: ask for a backup first.
+check_db_image() {
+  local current wanted
+  current=$(docker inspect -f '{{.Config.Image}}' evidencerag-db 2>/dev/null) || return 0
+  wanted=$(docker compose config --images db)
+  [[ $current != "$wanted" && ${EVIDENCERAG_DB_UPGRADE_OK-} != 1 ]] || return 0
+  die "the database container runs $current but this checkout pins $wanted.
+Back it up first (docs/deploy.md, \"Upgrading the Postgres image\"):
+  docker compose start db
+  docker compose exec -T db pg_dump -U evidencerag -Fc evidencerag > ~/evidencerag-before-18.7.dump
+Then upgrade (keeps the volume):
+  EVIDENCERAG_DB_UPGRADE_OK=1 scripts/start.sh
+And afterwards, in another terminal:
+  docker compose exec db psql -U evidencerag -d evidencerag -c 'ALTER EXTENSION vector UPDATE'"
+}
+
+check_llm_port() {
+  if port_busy 11434 && [[ -z $(docker port evidencerag-llm 11434 2>/dev/null) ]]; then
+    die "port 11434 is held by something other than the evidencerag-llm container (often a host Ollama or a hand-started container). Stop it (see: ss -ltnp 'sport = :11434') and run this again."
+  fi
+}
+
+both_alive() { kill -0 "$1" 2>/dev/null && kill -0 "$2" 2>/dev/null; }
+
 cleanup() {
   local pid i
   trap - EXIT
@@ -146,8 +250,8 @@ wait_for_port() {
 }
 
 main() {
-  ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 3))) ||
-    die "bash 4.3 or newer is required."
+  ((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4))) ||
+    die "bash 4.4 or newer is required."
   command -v docker >/dev/null || die "docker is not installed or not on PATH."
   command -v uv >/dev/null || die "uv is not installed (https://docs.astral.sh/uv/)."
   require_free_port 8000
@@ -163,14 +267,19 @@ main() {
   cd "$ROOT"
   configure
 
+  check_db_image
   local services=(db)
-  if uses_local_llm; then services+=(llm); fi
+  if uses_local_llm; then
+    check_llm_port
+    services+=(llm)
+  fi
   say "Starting ${services[*]} (Docker)"
   docker compose up -d --wait "${services[@]}"
   if uses_local_llm; then check_model; fi
 
   say "Installing backend dependencies"
   (cd backend && uv sync --extra model)
+  check_db_target
   say "Applying database migrations"
   (cd backend && uv run --no-sync evidencerag migrate)
 
@@ -208,6 +317,7 @@ main() {
 
   wait_for_port 8000 "$api" api
   wait_for_port 3000 "$web" web
+  both_alive "$api" "$web" || die "api or web exited during start-up (see the log above)."
 
   echo
   say "Ready: http://localhost:3000   (api: http://127.0.0.1:8000/api/v1/health)"
@@ -218,7 +328,7 @@ main() {
   fi
   say "Press Ctrl-C to stop api and web. db and llm keep running (docker compose stop db llm)."
 
-  wait -n "${PIDS[@]}" || true
+  while both_alive "$api" "$web"; do sleep 1; done
   die "api or web stopped unexpectedly (see the log above)."
 }
 
