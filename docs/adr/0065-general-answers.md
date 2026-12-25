@@ -1,6 +1,6 @@
 # ADR-0065: Messages That Are Not About the Files Get a General Answer
 
-- Status: Proposed
+- Status: Accepted (2026-12-25)
 - Date: 2026-12-25
 - Relates to: ADR-0050 (fixed replies), ADR-0062 (second look)
 
