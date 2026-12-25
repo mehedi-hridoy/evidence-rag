@@ -4,9 +4,10 @@ import Link from "next/link";
 import { PanelLeft, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { newChatPath } from "@/lib/routes";
-import { SIDEBAR_KEY, useStored } from "@/lib/use-stored";
+import { SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, useStored } from "@/lib/use-stored";
 import { cn } from "@/lib/utils";
 import { AppSidebar } from "@/components/app-sidebar";
+import { ResizeHandle, usePanelWidth } from "@/components/resize-handle";
 import { SearchDialog } from "@/components/search-dialog";
 
 const iconButton =
@@ -28,6 +29,7 @@ export function AppShell({
 }) {
   const [stored, setStored] = useStored(SIDEBAR_KEY);
   const collapsed = stored === "1";
+  const width = usePanelWidth(SIDEBAR_WIDTH_KEY, { min: 200, max: 480, initial: 260 });
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);
@@ -80,8 +82,9 @@ export function AppShell({
         tabIndex={-1}
         data-open={drawer}
         data-collapsed={collapsed}
+        style={{ "--panel": `${width.width}px` } as React.CSSProperties}
         className={cn(
-          "w-[260px] shrink-0 bg-sidebar outline-none",
+          "relative w-[260px] shrink-0 bg-sidebar outline-none md:w-(--panel)",
           "max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:transition-[translate,visibility] max-md:duration-200",
           // `invisible` also takes the closed drawer out of the tab order.
           !drawer && "max-md:invisible max-md:-translate-x-full",
@@ -96,6 +99,13 @@ export function AppShell({
             if (drawer) setDrawer(false);
             else setStored("1");
           }}
+        />
+        <ResizeHandle
+          panel={width}
+          side="left"
+          label="Resize sidebar"
+          controls="app-sidebar"
+          className="absolute inset-y-0 -right-1 mx-0 max-md:hidden"
         />
       </aside>
       {search && (

@@ -3,6 +3,8 @@ import { useCallback, useSyncExternalStore } from "react";
 const CHANGE = "evidencerag:stored";
 
 export const SIDEBAR_KEY = "evidencerag.sidebarCollapsed";
+export const SIDEBAR_WIDTH_KEY = "evidencerag.sidebarWidth";
+export const SOURCE_WIDTH_KEY = "evidencerag.sourceWidth";
 export const COLLECTION_KEY = "evidencerag.lastCollection";
 
 /** localStorage can be blocked (private mode, sandboxed frames): then nothing is remembered. */
