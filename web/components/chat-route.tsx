@@ -157,6 +157,16 @@ export function ChatRoute() {
         <div className="h-20 animate-pulse rounded-lg bg-hover" />
       </div>
     );
+  } else if (!isNew && !justCreated && !collectionId && conv.isError && "status" in conv.error && conv.error.status === 404) {
+    // Trying again cannot help: it was deleted, or the link is another person's.
+    main = (
+      <div role="alert" className="m-auto flex flex-col items-center gap-2 p-4 text-sm">
+        <p>This chat is not here. It was deleted, or it belongs to someone else.</p>
+        <Link href={`/chat/${NEW_CHAT}`} className="underline">
+          New chat
+        </Link>
+      </div>
+    );
   } else if (!isNew && !justCreated && conv.isError && !collectionId) {
     main = (
       <div role="alert" className="m-auto flex flex-col items-center gap-2 p-4 text-sm">
