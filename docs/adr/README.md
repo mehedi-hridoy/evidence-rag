@@ -52,3 +52,4 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0063: Search Again in the Language of the Documents](0063-search-again-in-the-language-of-the-documents.md)
 - [ADR-0064: Join Printed Lines Before Checking Claims](0064-join-printed-lines-before-checking-claims.md)
 - [ADR-0065: Messages That Are Not About the Files Get a General Answer](0065-general-answers.md)
+- [ADR-0066: A Backup Model for Chat](0066-a-backup-model-for-chat.md)

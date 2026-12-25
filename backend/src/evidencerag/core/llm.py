@@ -29,6 +29,7 @@ class Delta:
     usage: Usage | None = None
     cost_usd: float | None = None
     cache_hit: bool = False
+    model: str | None = None  # set when another model than the requested one answered
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +71,10 @@ class LLMBadRequestError(LLMError):
 
     code = "llm_bad_request"
     retryable = False
+
+
+class LLMAccessError(LLMBadRequestError):
+    """401, 403 or 404: the key or the model is refused, not this request."""
 
 
 class LLMClient(Protocol):

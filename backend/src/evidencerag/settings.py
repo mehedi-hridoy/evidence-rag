@@ -35,13 +35,33 @@ class Settings(BaseSettings):
     # Empty falls back to the base URL.
     llm_runtime_id: str = ""
 
-    @field_validator("llm_reasoning_effort", mode="before")
+    @field_validator("llm_reasoning_effort", "llm_backup_reasoning_effort", mode="before")
     @classmethod
     def _blank_effort_is_unset(cls, v: object) -> object:
         # Env vars arrive as strings: "" (or "null") is how a deployment turns the field off.
         if isinstance(v, str) and v.strip().lower() in {"", "null"}:
             return None
         return v
+
+    # A second provider for chat when the first is rate-limited or down (ADR-0066). All three or
+    # none. Evaluation never uses it.
+    llm_backup_base_url: str = ""
+    llm_backup_api_key: SecretStr = SecretStr("")
+    llm_backup_model: str = ""
+    llm_backup_reasoning_effort: str | None = None  # None: the field is not sent
+
+    @model_validator(mode="after")
+    def _backup_is_complete(self) -> "Settings":
+        given = [
+            bool(self.llm_backup_base_url),
+            bool(self.llm_backup_api_key.get_secret_value()),
+            bool(self.llm_backup_model),
+        ]
+        if any(given) and not all(given):
+            raise ValueError(
+                "set all of EVIDENCERAG_LLM_BACKUP_BASE_URL, _API_KEY and _MODEL, or none"
+            )
+        return self
 
     llm_price_in_per_mtok: float | None = None
     llm_price_out_per_mtok: float | None = None

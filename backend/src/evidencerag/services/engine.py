@@ -181,7 +181,7 @@ async def _rewrite(
             )
         call = RewriteCall(
             prompt_hash=prompt_hash(config.model, prompt),
-            model=config.model,
+            model=completion.model,
             usage=completion.usage,
             cost_usd=completion.cost_usd,
             ms=_ms(started),
@@ -779,6 +779,7 @@ async def _generate(
     text = ""
     sent = 0 if hold_refusal else -1  # -1: nothing is held back
     final = None
+    model = config.model
     looping = False
     stream = deps.llm.stream(
         list(prepared.messages),
@@ -789,6 +790,7 @@ async def _generate(
     )
     try:
         async for delta in stream:
+            model = delta.model or model
             if delta.text:
                 if first_token_ms is None:
                     first_token_ms = _ms(started)
@@ -820,7 +822,7 @@ async def _generate(
         cost_usd=None if final is None else final.cost_usd,
         cache_hit=final is not None and final.cache_hit,
         generate=GenerateStage(
-            model=config.model,
+            model=model,
             finish_reason=finish_reason,
             output_chars=len(text),
             first_token_ms=first_token_ms,

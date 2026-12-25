@@ -61,7 +61,7 @@ class LlmVerifier:
         usage = done.usage
         call = LlmCallRecord(
             stage="verify",
-            model=self._model,
+            model=done.model,
             prompt_hash=sha256_hex(
                 canonical_json(
                     {

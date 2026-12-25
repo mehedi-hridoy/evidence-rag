@@ -55,6 +55,8 @@ rebuild web after changing it).
   and optionally `EVIDENCERAG_LLM_BASE_URL` / `EVIDENCERAG_LLM_MODEL`. A hosted LLM through
   `--profile app` also needs `EVIDENCERAG_LLM_REASONING_EFFORT=` (empty): the default `none` is
   for the local runtime and hosted providers may reject it.
+- Backup LLM for chat (optional, ADR-0066): set `EVIDENCERAG_LLM_BACKUP_BASE_URL`, `_API_KEY` and
+  `_MODEL` to use a second provider when the first is rate-limited or down.
 
 ## Smoke test
 
