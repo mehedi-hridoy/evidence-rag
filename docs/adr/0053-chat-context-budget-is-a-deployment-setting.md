@@ -35,6 +35,8 @@ Option 3. `EVIDENCERAG_CHAT_BUDGET_TOKENS` (2000) and `EVIDENCERAG_CHAT_MAX_OUTP
 
 The local profile's global message rate goes from 2 to 6 per minute (`EVIDENCERAG_RATE_LIMIT_MESSAGES_GLOBAL_PER_MIN`), because 2 refused a second quick message from anyone. `EVIDENCERAG_MAX_CONCURRENT_GENERATIONS` stays 2.
 
+The local profile and the production compose file set the claim-check limit (`EVIDENCERAG_VERIFIER_TIMEOUT_S`) to 5 s instead of 10. The check runs before `message.completed`, so it holds the Send button. Past the limit the answer is shown unchecked; long Bangla answers will often reach it.
+
 ## Consequences (trade-offs accepted)
 - The local profile recalls less, most on corpus B, and cuts answers off at 300 tokens.
 - With default values the config body and `config_hash` do not change. Other values create a new `chat-default` row.
