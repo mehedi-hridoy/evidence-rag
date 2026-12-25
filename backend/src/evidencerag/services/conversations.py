@@ -15,6 +15,7 @@ from uuid import UUID
 
 import psycopg.errors
 
+from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import conversations as repo
 from evidencerag.adapters.storage import generations as gen_repo
@@ -33,6 +34,7 @@ from evidencerag.core.events import (
     VerificationCompleted,
 )
 from evidencerag.core.llm import LLMError
+from evidencerag.core.overview import match_overview
 from evidencerag.core.small_talk import SMALL_TALK, match_small_talk
 from evidencerag.core.verification import apply_verdicts, verdict_json
 from evidencerag.domain.answer import LLM_SEED, attempt_seed
@@ -592,6 +594,8 @@ async def run_generation(
                 history = await messages_repo.history(
                     conn, conversation_id, before_seq=user_seq, limit=config.history_max_turns
                 )
+                documents = await chunks_repo.documents_of_build(conn, build.id)
+            about = match_overview(question, [name for _, name in documents])
             async with deadline:
                 events = answer_question(
                     deps,
@@ -601,6 +605,7 @@ async def run_generation(
                     question=question,
                     history=history,
                     seed=seed,
+                    overview_of=[documents[i][0] for i in about] if about else None,
                 )
                 try:
                     async for ev in events:

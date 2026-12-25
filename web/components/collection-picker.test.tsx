@@ -12,6 +12,7 @@ const col = (id: string, name: string, indexed = true): Collection => ({
   name,
   created_at: "",
   document_count: 1,
+  test_data: false,
   active_build_id: indexed ? "b" : null,
 });
 

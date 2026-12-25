@@ -15,6 +15,7 @@ import {
   renameCollection,
   uploadDocuments,
 } from "@/lib/api";
+import { ownCollections } from "@/lib/collections";
 import { ACCEPT, batches, checkFiles } from "@/lib/files";
 import { newChatHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
@@ -81,6 +82,7 @@ export function CollectionsManager({
   const fileInput = useRef<HTMLInputElement>(null);
 
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
+  const own = collections.data && ownCollections(collections.data.items);
   const documents = useQuery({
     queryKey: ["documents", selectedId],
     queryFn: () => listDocuments(selectedId as string),
@@ -150,7 +152,7 @@ export function CollectionsManager({
     .map((m) => m.error)
     .find((e) => e && !isNotFound(e));
 
-  const current = collections.data?.items.find((c) => c.id === selectedId);
+  const current = own?.find((c) => c.id === selectedId);
   const query = filter.cid === selectedId ? filter.text : "";
   const all = documents.data?.items ?? [];
   const needle = query.trim().toLocaleLowerCase();
@@ -204,12 +206,12 @@ export function CollectionsManager({
             </button>
           </p>
         )}
-        {collections.data?.items.length === 0 && (
+        {own?.length === 0 && (
           <p className="px-2 text-sm text-muted">No collections yet. Create one above.</p>
         )}
 
         <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto max-md:max-h-56">
-          {collections.data?.items.map((c) => (
+          {own?.map((c) => (
             <li
               key={c.id}
               className={cn(

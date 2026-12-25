@@ -14,28 +14,30 @@ test("results dashboard renders without console errors", async ({ page, consoleE
   expect(consoleErrors).toEqual([]);
 });
 
-test("a question can be followed live, then replayed from its stored steps", async ({ page, consoleErrors }) => {
-  const name = `live-${Date.now()}`;
-  await seedIndexedCollection(page, name);
+test("the system diagram explains both paths and can be paused", async ({ page, consoleErrors }) => {
   await page.goto("/workbench");
+  await expect(page.getByRole("heading", { name: "When you ask a question" })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Check every sentence" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Collection:/ })).toHaveCount(0);
+  await page.getByRole("button", { name: "Pause" }).click();
+  await page.getByRole("button", { name: /Write the answer/ }).click();
+  await expect(page.locator('[aria-current="step"]')).toContainText("Write the answer");
+  await page.getByRole("button", { name: "Play" }).click();
+  expect(consoleErrors).toEqual([]);
+});
+
+test("an answer in a chat can be replayed from its trace", async ({ page, consoleErrors }) => {
+  const name = `replay-${Date.now()}`;
+  await seedIndexedCollection(page, name);
+  await page.goto("/chat/new");
   await page.getByRole("button", { name: /^Collection:/ }).click();
   await page.getByRole("dialog").getByRole("button", { name }).click();
   await ask(page, "What is the refund window?");
-
-  const steps = page.getByRole("main").getByRole("list").filter({ has: page.getByRole("heading", { name: "Search the documents" }) });
-  await expect(steps.getByText(/Compared the question with all \d+ passages/)).toBeVisible({ timeout: 30_000 });
-  await expect(steps.locator('li[data-state="done"]')).toHaveCount(4, { timeout: 30_000 });
-  await expect(page.getByRole("img", { name: /were given to the model/ })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Continue in chat" })).toBeVisible();
-
-  // A citation points out its passage, in the list as well.
-  await steps.getByRole("button", { name: "c1", exact: true }).first().click();
-  await expect(steps.locator('button[aria-pressed="true"]').first()).toBeVisible();
-
-  await page.getByRole("link", { name: "All recorded data" }).click();
+  await page.getByRole("link", { name: "Trace" }).click({ timeout: 30_000 });
   await expect(page).toHaveURL(/\/workbench\/traces\//);
   await expect(page.getByRole("button", { name: "Replay" })).toBeEnabled({ timeout: 15_000 });
   await expect(page.locator('li[data-state="done"]')).toHaveCount(4);
+  await expect(page.getByRole("img", { name: /were given to the model/ })).toBeVisible();
   expect(consoleErrors).toEqual([]);
 });
 

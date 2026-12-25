@@ -16,9 +16,9 @@ class CollectionPage:
     next_after: UUID | None  # pass back as `after` for the next page; None on the last page
 
 
-async def create_collection(pool: Pool, name: str) -> Collection:
+async def create_collection(pool: Pool, name: str, *, test_data: bool = False) -> Collection:
     async with pool.connection() as conn:
-        return await repo.insert(conn, name)
+        return await repo.insert(conn, name, test_data=test_data)
 
 
 async def rename_collection(pool: Pool, collection_id: UUID, name: str) -> Collection:

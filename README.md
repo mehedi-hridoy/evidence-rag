@@ -32,7 +32,9 @@ Chat app (Next.js, `web/`)
 - Rename, delete and search chats; attach files from the composer.
 - Links from chat answers to their traces.
 
-Workbench (`/workbench`: runs, run detail, compare, traces, configs)
+How it works (`/workbench`): an animated diagram of the whole system.
+
+Test results (`/workbench/results`, with run detail, comparison and trace pages)
 - Resumable evaluation run executor (CLI), with per-item traces and stored metrics.
 - Retrieval metrics at equal token budgets: Recall@B, Hit@B, MRR@10, budget fill.
 - Run comparison: per-question wins/losses/ties, 95% paired bootstrap interval, exact McNemar on Hit@B (ADR-0036).
@@ -190,7 +192,7 @@ The full requirements are in [docs/PRD.md](docs/PRD.md).
 CLI (from `backend/`, see `uv run evidencerag --help`):
 
 ```bash
-uv run evidencerag ingest <folder> --collection <name>      # load a folder of .md files
+uv run evidencerag ingest <folder> --collection <name> --test-set   # documents of a test set, hidden in the app
 uv run evidencerag build --collection <name>     # immutable index build
 uv run evidencerag config show <config.yml>      # validate a pipeline config and print its hash
 uv run evidencerag run --golden golden/<corpus>/v1.jsonl --config <config.yml> --build <id>
@@ -198,7 +200,7 @@ uv run evidencerag metrics <run-id> --golden golden/<corpus>/v1.jsonl
 ```
 
 Runs default to the dev split; the test split needs `--allow-test` and is for milestone gates.
-Runs are resumable (`--resume`). Then open `/workbench` to browse runs, compare two runs
+Runs are resumable (`--resume`). Then open `/workbench/results` to browse runs, compare two runs
 (paired bootstrap interval and McNemar, ADR-0036), and inspect any trace stage by stage.
 Comparison and trace views are read-only in the UI; runs are started from the CLI.
 

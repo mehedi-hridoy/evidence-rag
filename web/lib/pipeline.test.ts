@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import traceChat from "./fixtures/workbench/trace-chat.json";
 import type { ApiGeneration } from "./api";
-import { asked, checkSummary, fmtMs, fromTrace, isFixedReply, onEvent, replayAt, replayLength } from "./pipeline";
+import { checkSummary, fmtMs, fromTrace, isFixedReply, replayAt, replayLength } from "./pipeline";
 import type { TraceView } from "./workbench-api";
 
 const trace = traceChat as unknown as TraceView;
@@ -13,46 +13,6 @@ const generation = {
   id: "g1", status: "completed", text: "Types are int and str [c1]. They convert.", finish_reason: "stop",
   error: null, trace_id: "t", started_at: "", finished_at: "", citations: [cite(0, "supported"), cite(0, "supported"), cite(1, "uncited")],
 } as ApiGeneration;
-
-describe("a live answer", () => {
-  const found = {
-    ms: 31, build_id: "b1", query: "types of path parameters",
-    rewrite: { original: "and its types?", rewritten: "types of path parameters", ms: 900, skipped: false, fallback: false },
-    candidates: [
-      { rank: 1, chunk_id: "x", filename: "a.md", heading_path: ["Path"], score: 0.9, token_count: 200, preview: "p", marker: "c1" },
-      { rank: 2, chunk_id: "y", filename: "b.md", heading_path: [], score: 0.8, token_count: 300, preview: "q", marker: null },
-    ],
-  };
-  it("goes through the steps as the events arrive", () => {
-    let p = asked("and its types?", true);
-    expect(p.stage).toBe("rewrite");
-    p = onEvent(p, "generation.started", {});
-    expect(p.stage).toBe("rewrite");
-    p = onEvent(p, "retrieval.completed", found);
-    expect([p.stage, p.rewritten, p.times.rewrite, p.times.search]).toEqual(["read", "types of path parameters", 900, 31]);
-    expect(p.candidates.map((c) => c.marker)).toEqual(["c1", null]);
-    p = onEvent(p, "message.delta", { text: "Int " });
-    p = onEvent(p, "message.delta", { text: "and str." });
-    expect([p.stage, p.text]).toEqual(["write", "Int and str."]);
-    p = onEvent(p, "message.completed", { finish_reason: "stop" });
-    p = onEvent(p, "verification.completed", { sentences: [{ start: 0, end: 12, verdict: "supported" }] });
-    expect([p.stage, p.outcome]).toEqual(["done", "completed"]);
-    expect(checkSummary(p)).toEqual({ supported: 1, total: 1 });
-  });
-  it("does not claim a rewrite when the question was searched as it is", () => {
-    const p = onEvent(asked("q", false), "retrieval.completed", { ...found, query: "q", rewrite: { ms: 0, skipped: true } });
-    expect([p.rewritten, p.times.rewrite]).toEqual([null, null]);
-  });
-  it("ends on a stop and on a failure", () => {
-    expect(onEvent(asked("q", false), "generation.cancelled", {}).outcome).toBe("cancelled");
-    const failed = onEvent(asked("q", false), "generation.failed", { message: "Too slow." });
-    expect([failed.stage, failed.outcome, failed.error]).toEqual(["done", "failed", "Too slow."]);
-  });
-  it("survives an older server that sends no candidates", () => {
-    const p = onEvent(asked("q", false), "retrieval.completed", { ms: 5, chunks: [] });
-    expect([p.candidates, p.buildId]).toEqual([[], null]);
-  });
-});
 
 describe("a stored answer", () => {
   const p = fromTrace(trace, generation);

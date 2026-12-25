@@ -79,15 +79,19 @@ def backfill_language(
 INGEST_BATCH = 50
 
 
-async def _find_or_create_collection(pool: Pool, name: str, *, create: bool) -> Collection | None:
+async def _find_or_create_collection(
+    pool: Pool, name: str, *, create: bool, test_data: bool = False
+) -> Collection | None:
     async with pool.connection() as conn:
         found = await collections_repo.get_by_name(conn, name)
     if found is not None or not create:
         return found
-    return await collections_service.create_collection(pool, name)
+    return await collections_service.create_collection(pool, name, test_data=test_data)
 
 
-async def _ingest(folder: Path, name: str, settings: Settings) -> tuple[Collection, int, int]:
+async def _ingest(
+    folder: Path, name: str, settings: Settings, *, test_set: bool = False
+) -> tuple[Collection, int, int]:
     parsers = parser_registry.PARSERS
     suffixes = set(parsers.keys())
     files = sorted(
@@ -106,7 +110,7 @@ async def _ingest(folder: Path, name: str, settings: Settings) -> tuple[Collecti
     pool = create_pool(settings.database_url)
     await pool.open(wait=True)
     try:
-        collection = await _find_or_create_collection(pool, name, create=True)
+        collection = await _find_or_create_collection(pool, name, create=True, test_data=test_set)
         assert collection is not None
         created = duplicate = 0
         for i in range(0, len(incoming), INGEST_BATCH):
@@ -129,10 +133,15 @@ def ingest(
     collection: Annotated[
         str, typer.Option("--collection", help="Collection name (created if new).")
     ],
+    test_set: Annotated[
+        bool, typer.Option("--test-set", help="A new collection is test data, hidden in the app.")
+    ] = False,
 ) -> None:
     """Upload every .md, .txt and .pdf file under FOLDER into a collection."""
     try:
-        coll, created, duplicate = asyncio.run(_ingest(folder, collection, Settings()))
+        coll, created, duplicate = asyncio.run(
+            _ingest(folder, collection, Settings(), test_set=test_set)
+        )
     except ServiceError as exc:
         typer.echo(f"error: {exc.message}", err=True)
         raise typer.Exit(1) from exc

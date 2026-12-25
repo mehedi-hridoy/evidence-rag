@@ -90,6 +90,9 @@ async def list_page(
     ts, last_id = after if after is not None else (None, None)
     query = (
         "SELECT " + _COLS + " FROM conversations WHERE deleted_at IS NULL"
+        # Chats about a test set are not a person's chats (ADR-0058).
+        " AND NOT EXISTS (SELECT 1 FROM collections t"
+        " WHERE t.id = conversations.collection_id AND t.test_data)"
         " AND (%s::timestamptz IS NULL OR (last_activity_at, id) < (%s::timestamptz, %s::uuid))"
         " AND (%s::uuid IS NULL OR collection_id = %s)"
     )

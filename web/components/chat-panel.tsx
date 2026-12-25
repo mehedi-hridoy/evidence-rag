@@ -4,11 +4,12 @@ import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Collection } from "@/lib/api";
 import type { AttachStep } from "@/lib/attach-flow";
-import { collectionName, isSupported } from "@/lib/files";
+import { ACCEPT, collectionName, isSupported } from "@/lib/files";
 import { mayTakeFocus } from "@/lib/focus";
 import { useAttachments } from "@/lib/use-attachments";
 import { useConversation } from "@/lib/use-chat";
 import { AttachmentChips } from "@/components/attachment-chips";
+import { ChatGuide, STARTERS } from "@/components/chat-guide";
 import { CollectionPicker } from "@/components/collection-picker";
 import { Composer } from "@/components/composer";
 import { Thread, type ActiveSource } from "@/components/message-bubble";
@@ -175,8 +176,7 @@ export function ChatPanel({
     if (focusAsk > 0 && mayTakeFocus()) section.current?.querySelector("textarea")?.focus();
   }, [focusAsk]);
 
-  const sendFiles = async () => {
-    const sent = text;
+  const sendFiles = async (sent: string) => {
     const running = attach.run(target);
     // Sending from now on, before the first step reports itself.
     attach.setStep((s) => s ?? (target ? "uploading" : "creating"));
@@ -199,10 +199,10 @@ export function ChatPanel({
     setText((now) => (now === sent ? "" : now));
   };
 
-  const submit = () => {
+  const submit = () => ask(text);
+  const ask = (sent: string) => {
     if (busy) return;
-    if (attached) return void sendFiles();
-    const sent = text;
+    if (attached) return void sendFiles(sent);
     attach.dismiss();
     toBottom();
     void chat.send(sent).then((ok) => {
@@ -241,8 +241,39 @@ export function ChatPanel({
             What would you like to know?
           </h2>
           <p className="mt-2 text-center text-base text-muted">
-            Answers come from your documents. Select a citation to open the passage it refers to.
+            Add a PDF, Markdown or text file (up to 20 MB) and ask about it. Every answer links to the
+            passage it came from.
           </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {!indexed && !attached && !loading && (
+              <label className="cursor-pointer rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-neutral-500">
+                Add a document
+                <input
+                  type="file"
+                  multiple
+                  accept={ACCEPT}
+                  className="sr-only"
+                  disabled={busy}
+                  onChange={(e) => {
+                    addFiles(Array.from(e.target.files ?? []));
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+            {(indexed || attached) &&
+              STARTERS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  className="rounded-full border border-line px-4 py-2 text-sm hover:bg-hover disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-500"
+                  disabled={busy}
+                  onClick={() => ask(q)}
+                >
+                  {q}
+                </button>
+              ))}
+          </div>
         </div>
       ) : (
         <div
@@ -276,6 +307,7 @@ export function ChatPanel({
               onOpenSource={onOpenSource}
               onRegenerate={(id) => void chat.regenerate(id)}
               regenerateDisabled={busy}
+              onAsk={ask}
             />
           </div>
         </div>
@@ -391,7 +423,11 @@ export function ChatPanel({
           }
         />
       </div>
-      {empty && <div className="flex-[3]" />}
+      {empty && (
+        <div className="flex-[3]">
+          <ChatGuide />
+        </div>
+      )}
     </section>
   );
 }

@@ -120,6 +120,28 @@ async def count_without_embedding(conn: Conn, build_id: UUID, *, model: str, rev
     return int(row[0]) if row else 0
 
 
+async def documents_of_build(conn: Conn, build_id: UUID) -> list[tuple[DocumentId, str]]:
+    """``(id, filename)`` of the documents that have passages in the build, newest first."""
+    cur = await conn.execute(
+        "SELECT d.id, d.filename FROM documents d"
+        " WHERE d.id IN (SELECT document_id FROM chunks WHERE build_id = %s) ORDER BY d.id DESC",
+        (build_id,),
+    )
+    return [(DocumentId(r[0]), r[1]) for r in await cur.fetchall()]
+
+
+async def in_reading_order(
+    conn: Conn, build_id: UUID, document_ids: Sequence[UUID]
+) -> list[tuple[ChunkId, int]]:
+    """``(id, token_count)`` of the documents' passages, document by document."""
+    cur = await conn.execute(
+        "SELECT id, token_count FROM chunks WHERE build_id = %s AND document_id = ANY(%s)"
+        " ORDER BY document_id, ord",
+        (build_id, list(document_ids)),
+    )
+    return [(ChunkId(r[0]), r[1]) for r in await cur.fetchall()]
+
+
 async def load_context(conn: Conn, hits: Sequence[Hit]) -> list[ContextChunk]:
     """Chunks for ranked hits, in hit order, labelled ``c1..cK`` by position (ADR-0032 §5).
 

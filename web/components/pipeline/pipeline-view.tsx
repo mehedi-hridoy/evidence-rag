@@ -153,8 +153,8 @@ export function PipelineView({ p }: { p: Pipeline }) {
   const wrote = p.text !== "";
   const { times } = p;
   return (
-    <div className="grid gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,11fr)_minmax(0,10fr)]">
-      <figure className="mx-auto w-full max-w-xl lg:sticky lg:top-0 lg:self-start">
+    <div className={cn("grid gap-x-10 gap-y-6", !p.overview && "lg:grid-cols-[minmax(0,11fr)_minmax(0,10fr)]")}>
+      {!p.overview && <figure className="mx-auto w-full max-w-xl lg:sticky lg:top-0 lg:self-start">
         <PassageMap
           map={map.data}
           candidates={map.isPlaceholderData ? NO_CANDIDATES : p.candidates}
@@ -183,7 +183,7 @@ export function PipelineView({ p }: { p: Pipeline }) {
           </p>
           {map.isError && <p role="alert">The map could not be loaded. The steps still show what happened.</p>}
         </figcaption>
-      </figure>
+      </figure>}
 
       <div className="min-w-0">
       <ol>
@@ -200,13 +200,15 @@ export function PipelineView({ p }: { p: Pipeline }) {
             )}
           </Step>
         )}
-        <Step title="Search the documents" state={nothingRecorded ? "ended" : state(1)} ms={times.search}>
+        <Step title={p.overview ? "Read across the document" : "Search the documents"} state={nothingRecorded ? "ended" : state(1)} ms={times.search}>
           {nothingRecorded ? (
             <p className="text-muted">It ended here, before a search result was recorded.</p>
           ) : at < 2 ? (
             <p className="text-muted">Comparing the question with every passage.</p>
           ) : p.candidates.length === 0 ? (
             <p>No passage was found.</p>
+          ) : p.overview ? (
+            <p>This was about the whole document, so passages were taken evenly from start to end instead of searched.</p>
           ) : (
             <p>
               {total ? `Compared the question with all ${total.toLocaleString("en")} passages` : "Compared the question with every passage"}{" "}
@@ -219,7 +221,7 @@ export function PipelineView({ p }: { p: Pipeline }) {
           {chosen.length > 0 ? (
             <>
               <p>
-                {chosen.length} of the {p.candidates.length} fit in the space there is (
+                {p.overview ? `${chosen.length} passages` : `${chosen.length} of the ${p.candidates.length} fit in the space there is`} (
                 {tokens.toLocaleString("en")} tokens).
               </p>
               <Chosen chosen={chosen} active={marker} onPoint={toggle} />
