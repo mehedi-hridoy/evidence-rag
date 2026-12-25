@@ -1,6 +1,6 @@
 # ADR-0066: A Backup Model for Chat
 
-- Status: Proposed
+- Status: Accepted (2026-12-25)
 - Date: 2026-12-25
 - Relates to: ADR-0041 (model runtime), ADR-0053 (deployment settings)
 
