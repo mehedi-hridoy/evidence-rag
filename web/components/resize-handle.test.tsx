@@ -1,18 +1,28 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { ResizeHandle, usePanelWidth } from "./resize-handle";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CHAT_MIN, useSidebarWidth, useSourceWidth } from "@/lib/panels";
+import { SIDEBAR_WIDTH_KEY, SOURCE_WIDTH_KEY } from "@/lib/use-stored";
+import { ResizeHandle } from "./resize-handle";
 
 beforeEach(() => {
   window.localStorage.clear();
+  window.innerWidth = 1920;
   // jsdom has no real pointer to capture.
   Element.prototype.setPointerCapture = () => {};
 });
 afterEach(cleanup);
 
-function Panel({ side }: { side: "left" | "right" }) {
-  const panel = usePanelWidth("w", { min: 200, max: 480, initial: 260 });
-  return <ResizeHandle panel={panel} side={side} label="Resize" controls="x" />;
+function resizeWindow(width: number) {
+  window.innerWidth = width;
+  window.dispatchEvent(new Event("resize"));
+}
+
+function Sidebar() {
+  return <ResizeHandle panel={useSidebarWidth()} side="left" label="Resize" controls="x" />;
+}
+function Source() {
+  return <ResizeHandle panel={useSourceWidth()} side="right" label="Resize" controls="x" />;
 }
 const handle = () => screen.getByRole("separator", { name: "Resize" });
 const now = () => Number(handle().getAttribute("aria-valuenow"));
@@ -24,7 +34,7 @@ function drag(from: number, to: number) {
 
 describe("ResizeHandle", () => {
   it("drags within the limits, stops on release and resets on double click", () => {
-    render(<Panel side="left" />);
+    render(<Sidebar />);
     drag(260, 300);
     expect(now()).toBe(300);
     fireEvent.pointerMove(handle(), { clientX: 400 });
@@ -38,13 +48,13 @@ describe("ResizeHandle", () => {
   });
 
   it("widens a right-hand panel when dragged left", () => {
-    render(<Panel side="right" />);
+    render(<Source />);
     drag(500, 460);
-    expect(now()).toBe(300);
+    expect(now()).toBe(456);
   });
 
   it("resizes from the keyboard", () => {
-    render(<Panel side="left" />);
+    render(<Sidebar />);
     fireEvent.keyDown(handle(), { key: "ArrowRight" });
     expect(now()).toBe(276);
     fireEvent.keyDown(handle(), { key: "End" });
@@ -54,14 +64,51 @@ describe("ResizeHandle", () => {
   });
 
   it("remembers the width and ignores a broken stored value", () => {
-    const first = render(<Panel side="left" />);
+    const first = render(<Sidebar />);
     drag(260, 330);
     first.unmount();
-    const second = render(<Panel side="left" />);
+    const second = render(<Sidebar />);
     expect(now()).toBe(330);
     second.unmount();
-    window.localStorage.setItem("w", "abc");
-    render(<Panel side="left" />);
+    window.localStorage.setItem(SIDEBAR_WIDTH_KEY, "abc");
+    render(<Sidebar />);
     expect(now()).toBe(260);
+  });
+
+  it("leaves room for the chat with both panels at their widest, and says the real width", () => {
+    window.localStorage.setItem(SIDEBAR_WIDTH_KEY, "480");
+    window.localStorage.setItem(SOURCE_WIDTH_KEY, "800");
+    for (const win of [1024, 1280, 1440, 1920]) {
+      resizeWindow(win);
+      const a = render(<Sidebar />);
+      const sidebar = now();
+      a.unmount();
+      const b = render(<Source />);
+      expect(win - sidebar - now()).toBeGreaterThanOrEqual(CHAT_MIN);
+      expect(now()).toBeLessThanOrEqual(Number(handle().getAttribute("aria-valuemax")));
+      b.unmount();
+    }
+  });
+
+  it("gets the chosen width back when the window grows again", () => {
+    window.localStorage.setItem(SOURCE_WIDTH_KEY, "800");
+    render(<Source />);
+    act(() => resizeWindow(1024));
+    expect(now()).toBe(404);
+    act(() => resizeWindow(1920));
+    expect(now()).toBe(800);
+  });
+
+  it("still resizes when localStorage is blocked", () => {
+    const blocked = () => {
+      throw new Error("blocked");
+    };
+    const get = vi.spyOn(Storage.prototype, "getItem").mockImplementation(blocked);
+    const set = vi.spyOn(Storage.prototype, "setItem").mockImplementation(blocked);
+    render(<Sidebar />);
+    drag(260, 300);
+    expect(now()).toBe(300);
+    get.mockRestore();
+    set.mockRestore();
   });
 });

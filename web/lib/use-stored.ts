@@ -7,12 +7,14 @@ export const SIDEBAR_WIDTH_KEY = "evidencerag.sidebarWidth";
 export const SOURCE_WIDTH_KEY = "evidencerag.sourceWidth";
 export const COLLECTION_KEY = "evidencerag.lastCollection";
 
-/** localStorage can be blocked (private mode, sandboxed frames): then nothing is remembered. */
+/** localStorage can be blocked (private mode, sandboxed frames): then this lasts until a reload. */
+const fallback = new Map<string, string>();
+
 export function readStored(key: string): string | null {
   try {
     return window.localStorage.getItem(key);
   } catch {
-    return null;
+    return fallback.get(key) ?? null;
   }
 }
 
@@ -20,7 +22,7 @@ export function writeStored(key: string, value: string): void {
   try {
     window.localStorage.setItem(key, value);
   } catch {
-    return;
+    fallback.set(key, value);
   }
   window.dispatchEvent(new Event(CHANGE));
 }

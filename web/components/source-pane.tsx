@@ -7,8 +7,8 @@ import { getPassage } from "@/lib/api";
 import type { Source } from "@/lib/chat-model";
 import { evidenceSpans } from "@/lib/evidence";
 import { detectLang } from "@/lib/lang";
-import { SOURCE_WIDTH_KEY } from "@/lib/use-stored";
-import { ResizeHandle, usePanelWidth } from "@/components/resize-handle";
+import { useSourceWidth } from "@/lib/panels";
+import { ResizeHandle } from "@/components/resize-handle";
 
 /**
  * The whole cited passage, tinted, with the sentences closest to the answer marked more strongly, or
@@ -62,7 +62,7 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
   });
   const path = source.heading_path?.length ? source.heading_path.join(" > ") : null;
   const pane = useRef<HTMLElement>(null);
-  const width = usePanelWidth(SOURCE_WIDTH_KEY, { min: 300, max: 800, initial: 416 });
+  const width = useSourceWidth();
   const close = useRef<HTMLButtonElement>(null);
   const opener = useRef<HTMLElement | null>(null);
 
@@ -132,7 +132,7 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
         style={{ "--panel": `${width.width}px` } as React.CSSProperties}
         ref={pane}
         aria-label="Source"
-        className="source-pane flex shrink-0 lg:w-(--panel) lg:max-w-[60vw] flex-col gap-3 overflow-y-auto bg-sidebar p-4 text-sm max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:max-w-md max-lg:shadow-2xl"
+        className="source-pane flex shrink-0 lg:w-(--panel) flex-col gap-3 overflow-y-auto bg-sidebar p-4 text-sm max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:max-w-md max-lg:shadow-2xl"
       >
         <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex items-start justify-between gap-2 bg-sidebar px-4 pt-4 pb-2">
           <div className="min-w-0">

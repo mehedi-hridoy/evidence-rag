@@ -95,9 +95,12 @@ export function ChatRoute() {
   });
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
   const items = collections.data?.items ?? [];
+  // A link or Back can name a collection that was deleted since. Judged only on a fresh, whole list.
+  const whole = collections.isSuccess && !collections.isFetching && !collections.data.next_cursor;
+  const linked = whole && !items.some((c) => c.id === qCollection) ? null : qCollection;
   const newId =
     (picked?.mount === mount ? picked.id : null) ??
-    qCollection ??
+    linked ??
     defaultCollection(items, lastUsed.id);
   const collectionId = isNew
     ? newId
@@ -174,7 +177,7 @@ export function ChatRoute() {
             ? {
                 collections: items,
                 selectedId: collectionId,
-                chosen: picked?.mount === mount || qCollection !== null,
+                chosen: picked?.mount === mount || linked !== null,
                 onSelect: (id) => {
                   setPicked({ mount, id });
                   writeStored(COLLECTION_KEY, id);

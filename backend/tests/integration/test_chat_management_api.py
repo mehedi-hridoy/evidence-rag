@@ -260,6 +260,9 @@ def test_remove_collection_with_contents_hides_it_and_its_chats(migrated_db_url:
         assert _code(client.post(f"/collections/{coll}/index-builds")) == gone
         assert _code(client.post("/conversations", json={"collection_id": str(coll)})) == gone
 
+        doc = scalar(migrated_db_url, "SELECT id FROM documents LIMIT 1")
+        assert _code(client.delete(f"/collections/{coll}/documents/{doc}")) == gone
+
         assert rows(migrated_db_url, counts) == before
         assert client.get(f"/traces/{trace}").status_code == 200
 

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -80,6 +80,18 @@ describe("ChatRoute", () => {
     expect(probe.mounts).toBe(2);
     expect(probe.props.at(-1)!.conversationId).toBe("conv-9");
     expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("ignores a linked collection that no longer exists", async () => {
+    nav.search = "collection=gone";
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <ChatRoute />
+      </QueryClientProvider>,
+    );
+    const last = () => probe.props.at(-1)! as { collectionId: string; newChat: { chosen: boolean } };
+    await waitFor(() => expect(last().collectionId).toBe("c1"));
+    expect(last().newChat.chosen).toBe(false);
   });
 
   it("New chat after a created conversation mounts an empty thread", async () => {

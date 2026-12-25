@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { PanelLeft, SquarePen } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { useSidebarWidth } from "@/lib/panels";
 import { newChatPath } from "@/lib/routes";
-import { SIDEBAR_KEY, SIDEBAR_WIDTH_KEY, useStored } from "@/lib/use-stored";
+import { SIDEBAR_KEY, useStored } from "@/lib/use-stored";
 import { cn } from "@/lib/utils";
 import { AppSidebar } from "@/components/app-sidebar";
-import { ResizeHandle, usePanelWidth } from "@/components/resize-handle";
+import { ResizeHandle } from "@/components/resize-handle";
 import { SearchDialog } from "@/components/search-dialog";
 
 const iconButton =
@@ -29,7 +30,7 @@ export function AppShell({
 }) {
   const [stored, setStored] = useStored(SIDEBAR_KEY);
   const collapsed = stored === "1";
-  const width = usePanelWidth(SIDEBAR_WIDTH_KEY, { min: 200, max: 480, initial: 260 });
+  const width = useSidebarWidth();
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
   const opener = useRef<HTMLButtonElement>(null);

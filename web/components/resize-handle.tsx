@@ -1,19 +1,10 @@
 "use client";
 
 import { useRef } from "react";
-import { useStored } from "@/lib/use-stored";
+import type { PanelWidth } from "@/lib/panels";
 import { cn } from "@/lib/utils";
 
 const STEP = 16;
-
-/** A remembered panel width in px. `set` clamps to the limits; `reset` goes back to the default. */
-export function usePanelWidth(key: string, { min, max, initial }: { min: number; max: number; initial: number }) {
-  const [stored, setStored] = useStored(key);
-  const clamp = (n: number) => Math.round(Math.min(max, Math.max(min, n)));
-  const parsed = Number(stored);
-  const width = stored && Number.isFinite(parsed) ? clamp(parsed) : initial;
-  return { width, min, max, set: (n: number) => setStored(String(clamp(n))), reset: () => setStored(String(initial)) };
-}
 
 /**
  * The draggable edge of a side panel. `side` is where the panel sits, so dragging away from it
@@ -26,7 +17,7 @@ export function ResizeHandle({
   controls,
   className,
 }: {
-  panel: ReturnType<typeof usePanelWidth>;
+  panel: PanelWidth;
   side: "left" | "right";
   label: string;
   controls: string;
