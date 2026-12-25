@@ -169,7 +169,7 @@ With `EVIDENCERAG_DEMO=true` strangers can share one instance ([ADR-0069](adr/00
 | Part | State |
 |---|---|
 | Private space for each visitor without sign-up; shared read-only samples; every route closed unless listed | done |
-| Daily limits, small uploads, deletion after about a week | in progress, [#255](https://github.com/mehedi-hridoy/evidence-rag/issues/255) |
+| Daily limits, small uploads, deletion after about a week | done, [#257](https://github.com/mehedi-hridoy/evidence-rag/pull/257) |
 | Optional Google login to keep a space longer | planned |
 | Free hosting: Vercel, Render, Neon and Google's Gemini | planned, [#250](https://github.com/mehedi-hridoy/evidence-rag/issues/250) |
 

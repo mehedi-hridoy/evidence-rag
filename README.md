@@ -121,6 +121,8 @@ Data model, stream events, layers and failure cases: [docs/architecture.md](docs
 
 ![The "Test results" page: graded answers on two test sets, and how much of the needed text each kind of search found](docs/images/test-results.png)
 
+The screenshot shows search with room for 1,000 tokens, which the local app uses; the table below uses 2,000.
+
 **Retrieval.** The share of the needed text that was found (recall) with room for 2,000 tokens. Each row is
 compared with the first on the same questions; "no clear difference" means that the 95% interval includes zero.
 
@@ -133,8 +135,8 @@ compared with the first on the same questions; "no clear difference" means that 
 | By meaning, split at headings | 0.966, no clear difference | 0.872, better but fragile |
 
 **What did not work:** the English reranker made the bilingual set much worse, and keyword search and fusion
-brought no clear gain. The one apparent win rests on 4 questions and disappears with 48 more tokens of room, so
-the default stayed.
+brought no clear gain. Splitting at headings did better on Wikipedia with 1,000 and with 2,000 tokens of room, but
+each win rests on 4 questions and is gone at 2,048 and 4,000, so the default stayed for now.
 
 **Answers** of the local 4B model with 1,000 tokens of room: 26 of 29 fully right on the FastAPI docs and 26
 of 43 on Wikipedia. All 13 questions without an answer in the documents were refused, and so were 7 that had
@@ -150,7 +152,8 @@ Method, intervals and failures: [search on Wikipedia](docs/experiments/2026-12-2
 
 You need Docker, [uv](https://docs.astral.sh/uv/) and Node 20.9 or newer.
 
-**With real answers, on your computer.** Downloads a language model of about 2.7 GB once.
+**With real answers, on your computer.** Plan for about 13 GB of disk plus the Python packages, downloaded once,
+and at least 8 GB of memory (16 GB is comfortable).
 
 ```bash
 git clone https://github.com/mehedi-hridoy/evidence-rag.git && cd evidence-rag
@@ -164,12 +167,13 @@ Open http://localhost:3000. Ctrl-C stops the app; `docker compose stop db llm` s
 **Quick look, everything in Docker.** No model download, but the answers are placeholders from a fake model.
 
 ```bash
-docker compose --profile app up -d --build
+docker compose --profile app up -d --build web
 ```
 
 **With a hosted model.** Put `EVIDENCERAG_LLM_BASE_URL`, `EVIDENCERAG_LLM_API_KEY` and
-`EVIDENCERAG_LLM_MODEL` in `backend/.env` (ignored by git), then run `scripts/start.sh`. Your questions and the
-passages found then go to that provider.
+`EVIDENCERAG_LLM_MODEL` in `backend/.env` (ignored by git), then run `scripts/start.sh`. Add
+`EVIDENCERAG_GENERAL_BELOW=0.86` to get general answers to questions that are not about your files. Your questions
+and the passages found then go to that provider.
 
 All settings start with `EVIDENCERAG_` and are in
 [settings.py](backend/src/evidencerag/settings.py). Servers, TLS, access keys and upgrades:
@@ -189,16 +193,29 @@ With the app running, Swagger is at http://127.0.0.1:8000/docs. All paths start 
 
 ## Evaluate a change yourself
 
-Test runs start from the command line, can be interrupted and resumed, and appear under **Test results**.
-From `backend/`, with the database running and `uv sync --extra model` done once:
+Test runs start from the command line, can be interrupted and resumed, and appear under **Test results**. Start the
+database and install the models once:
 
 ```bash
+docker compose up -d --wait db
+cd backend
+cp -n .env.example .env
+uv sync --extra model
+uv run evidencerag migrate
 uv run evidencerag ingest ../corpus/bangladesh-wiki --collection wiki --test-set
-uv run evidencerag build --collection wiki
-uv run evidencerag run --golden ../golden/bangladesh-wiki/v1.jsonl --config ../configs/hybrid.yaml --build <build-id>
-uv run evidencerag metrics <run-id> --golden ../golden/bangladesh-wiki/v1.jsonl
+uv run evidencerag build --collection wiki     # prints the build id
 ```
 
+Then run the default search and the one you want to compare with it, on the same build:
+
+```bash
+G=../golden/bangladesh-wiki/v1.jsonl
+uv run evidencerag run --golden $G --config ../configs/baseline.yaml --build <build-id>
+uv run evidencerag run --golden $G --config ../configs/hybrid.yaml --build <build-id>
+uv run evidencerag metrics <run-id> --golden $G     # once for each run
+```
+
+**Test results** in the app then shows the difference with its interval.
 Comparisons use a paired bootstrap interval and an exact McNemar test
 ([ADR-0036](docs/adr/0036-run-comparison-statistics.md)). CI also fails if search quality on a small fixed set changes.
 
