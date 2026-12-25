@@ -23,6 +23,11 @@ _ROUTE_PROMPT = (
     "needed, what can be uploaded, how it works.\n"
     "Reply with one word: FILES or GENERAL."
 )
+_BARE_HINT = (
+    "\nThe message is only a name or topic, not a sentence. Choose GENERAL if it is a well-known "
+    "person, place, event or subject that has nothing to do with the titles. Choose FILES if it "
+    "could be a rule, a payment, a right or a detail in one of the files."
+)
 _GENERAL_PROMPT = (
     "You are EvidenceRAG, a helpful assistant. People add files (PDF, Markdown or text) and you "
     "answer questions about them with sources; you also answer general questions, for which no "
@@ -35,11 +40,14 @@ _GENERAL_PROMPT = (
 )
 
 
-def build_route_prompt(message: str, filenames: Sequence[str]) -> tuple[Message, ...]:
-    """Ask whether ``message`` is about the files, knowing only their titles."""
+def build_route_prompt(
+    message: str, filenames: Sequence[str], *, bare: bool = False
+) -> tuple[Message, ...]:
+    """Ask whether ``message`` is about the files, knowing only their titles. ``bare``: it is only
+    a name or topic, for which "if you are not sure, choose FILES" decides too much (ADR-0068)."""
     titles = "; ".join(file_title(name) for name in filenames[:MAX_TITLES])
     return (
-        Message(role="system", content=_ROUTE_PROMPT),
+        Message(role="system", content=_ROUTE_PROMPT + (_BARE_HINT if bare else "")),
         Message(role="user", content=f"File titles: {titles}\nMessage: {message}"),
     )
 
@@ -51,8 +59,10 @@ def is_general(output: str) -> bool:
 
 
 def is_bare_topic(text: str) -> bool:
-    """Only a name or topic ("sheikh hasina", "photosynthesis"), without a word that makes it a
-    question or a request. Such a message does not say whether it is about the files."""
+    """Probably only a name or topic ("sheikh hasina", "photosynthesis"). A guess from a word
+    list, so it may only change how the router is asked, never what is done."""
+    if text.rstrip().endswith("?") or is_banglish(text):
+        return False
     words = tokenize(text)
     return (
         0 < len(words) <= MAX_TOPIC_WORDS

@@ -42,7 +42,7 @@ def test_the_general_prompt_keeps_the_conversation() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["sheikh hasina", "Sheikh Hasina?", "photosynthesis", "শেখ হাসিনা", "large language models"],
+    ["sheikh hasina", "photosynthesis", "শেখ হাসিনা", "large language models"],
 )
 def test_a_name_or_topic_alone_is_bare(text: str) -> None:
     assert is_bare_topic(text)
@@ -54,6 +54,8 @@ def test_a_name_or_topic_alone_is_bare(text: str) -> None:
         "",
         "can I keep a dog in the flat?",
         "who founded it",
+        "pets allowed?",
+        "কুকুর রাখা যাবে?",
         "my salary",
         "explain photosynthesis",
         "শেখ হাসিনা কে",
@@ -63,3 +65,11 @@ def test_a_name_or_topic_alone_is_bare(text: str) -> None:
 )
 def test_questions_and_requests_are_not_bare(text: str) -> None:
     assert not is_bare_topic(text)
+
+
+def test_only_a_bare_topic_adds_the_hint() -> None:
+    plain = build_route_prompt("sheikh hasina", ["lease.pdf"])
+    hinted = build_route_prompt("sheikh hasina", ["lease.pdf"], bare=True)
+    assert hinted[0].content.startswith(plain[0].content)
+    assert "well-known" in hinted[0].content[len(plain[0].content) :]
+    assert hinted[1] == plain[1]
