@@ -62,7 +62,12 @@ def test_reads_the_newest_document_in_order_without_searching(migrated_db_url: s
 
 
 def test_a_long_document_is_read_from_start_to_end_and_says_so(migrated_db_url: str) -> None:
-    text = "\n\n".join(f"Paragraph {i} " + "word " * 60 for i in range(150)) + "The very end."
+    text = (
+        "\n\n".join(
+            f"Paragraph {i} " + " ".join(f"w{i}x{n}" for n in range(45)) for i in range(150)
+        )
+        + "The very end."
+    )
     coll = seed_index(migrated_db_url, docs=[text], chunker=fat_chunker(330, 80))
     llm = RecordingLLM()
     got = _summary(migrated_db_url, coll, llm)

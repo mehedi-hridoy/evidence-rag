@@ -9,7 +9,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage import documents as documents_repo
@@ -29,8 +29,14 @@ from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
 from evidencerag.core.llm import LLMClient, Message, Usage
 from evidencerag.core.overview import spread
+from evidencerag.core.retrieval.rrf import rrf
 from evidencerag.core.rewrite import build_rewrite_prompt, parse_rewrite
-from evidencerag.domain.answer import LLM_SEED
+from evidencerag.domain.answer import (
+    LLM_SEED,
+    could_be_abstention,
+    is_abstention,
+    is_looping,
+)
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.conversation import Turn
 from evidencerag.domain.ids import DocumentId
@@ -48,6 +54,7 @@ from evidencerag.domain.trace import (
     Trace,
     VerifyStage,
 )
+from evidencerag.domain.trace import Hit as TraceHit
 from evidencerag.domain.verification import Verifier
 from evidencerag.services.errors import ContextWindowExceeded, EngineError
 from evidencerag.services.lexical_index import LexicalIndexCache
@@ -230,11 +237,14 @@ async def answer_question(
     history: Sequence[Turn],
     seed: int = LLM_SEED,
     overview_of: OverviewOf | None = None,
+    second_look: bool = False,
 ) -> AsyncGenerator[EngineEvent, None]:
     """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions.
 
     ``seed`` is sent to the LLM and recorded in the trace; regenerates pass a distinct one.
-    ``overview_of``: read across a document or chapter instead of searching. Chat only."""
+    ``overview_of``: read across a document or chapter instead of searching. Chat only.
+    ``second_look``: before refusing, read the next passages once (ADR-0062). Chat only: then a
+    second ``Prepared`` replaces the first."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
     shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
              for t in history]  # fmt: skip
@@ -348,12 +358,133 @@ async def answer_question(
         )
         return
 
+    # Only a chat answer from plain search can look further; an overview has read its document.
+    can_look_further = second_look and not overview and config.retrieval.retriever == "vector"
+    first: Answered | None = None
+    async for event in _generate(
+        deps, config, prepared, max_output=max_output, seed=seed, partial=partial,
+        hold_refusal=can_look_further,
+    ):  # fmt: skip
+        if isinstance(event, Answered) and can_look_further and is_abstention(event.text):
+            first = event
+        else:
+            yield event
+    if first is None:
+        return
+
+    # ADR-0062: the refusal was held back, so nothing has been shown yet.
+    wider = await _look_further(deps, config, build, prepared, retrieved, question, kept)
+    if wider is None:
+        yield TextDelta(text=first.text)
+        yield first
+        return
+    yield wider
+    async for event in _generate(
+        deps, config, wider, max_output=max_output, seed=seed, partial=False, hold_refusal=False
+    ):
+        yield _with_first_call(event, first) if isinstance(event, Answered) else event
+
+
+def _with_first_call(answered: Answered, first: Answered) -> Answered:
+    """Count the tokens and cost of both model calls."""
+    usage = answered.usage
+    if usage is not None and first.usage is not None:
+        usage = Usage(
+            prompt_tokens=usage.prompt_tokens + first.usage.prompt_tokens,
+            completion_tokens=usage.completion_tokens + first.usage.completion_tokens,
+        )
+    cost = answered.cost_usd
+    if cost is not None and first.cost_usd is not None:
+        cost += first.cost_usd
+    return replace(answered, usage=usage, cost_usd=cost)
+
+
+async def _look_further(
+    deps: EngineDeps,
+    config: ChatConfig,
+    build: IndexBuild,
+    before: Prepared,
+    retrieved: Retrieved,
+    question: str,
+    history: list[Turn],
+) -> Prepared | None:
+    """The next passages the model has not seen, by meaning and by shared words together. None when
+    there are no others."""
+    t0 = time.perf_counter()
+    words = replace(
+        config.retrieval, retriever="bm25", bm25_k1=1.2, bm25_b=0.75, bm25_stopwords="none"
+    )
+    async with deps.pool.connection() as conn:
+        by_words = await retrieve(
+            conn,
+            build=build,
+            query=before.query,
+            config=words,
+            embedder=deps.query_embedder,
+            lexical=deps.lexical,
+        )
+        hits = rrf([retrieved.hits, by_words.hits], limit=2 * config.retrieval.k)
+        ranked = await chunks_repo.load_context(conn, hits)
+    seen = {c.chunk_id for c in before.chunks}
+    unseen = [c for c in ranked if c.chunk_id not in seen]
+    chosen = tuple(
+        replace(c, marker=f"c{n}")
+        for n, c in enumerate(select_within_budget(unseen, config.budget_tokens), start=1)
+    )
+    if not chosen:
+        return None
+    try:
+        kept = fit_history(
+            history,
+            chosen,
+            question,
+            num_ctx=deps.num_ctx,
+            reserve=max(GENERATION_RESERVE_TOKENS, config.max_output_tokens),
+        )
+    except ContextOverflow:
+        return None
+    messages = render_prompt(kept, chosen, question)
+    fused = RankingStage(
+        hits=tuple(TraceHit(chunk=h.chunk_id, rank=h.rank, score=h.score) for h in hits),
+        ms=_ms(t0),
+    )
+    return replace(
+        before,
+        bm25=by_words.bm25,
+        fused=fused,
+        retrieval_ms=before.retrieval_ms + _ms(t0),
+        context=replace(
+            before.context,
+            chunks=tuple(c.chunk_id for c in chosen),
+            tokens=sum(c.token_count for c in chosen),
+        ),
+        chunks=chosen,
+        candidates=tuple(ranked),
+        prompt_hash=prompt_hash(config.model, messages),
+        messages=messages,
+    )
+
+
+async def _generate(
+    deps: EngineDeps,
+    config: ChatConfig,
+    prepared: Prepared,
+    *,
+    max_output: int,
+    seed: int,
+    partial: bool,
+    hold_refusal: bool,
+) -> AsyncGenerator[TextDelta | Answered, None]:
+    """One model call. ``hold_refusal``: text is held back for as long as it could still be the
+    refusal phrase; a refusal is then only in ``Answered``."""
     started = time.perf_counter()
     first_token_ms: float | None = None
-    parts: list[str] = []
+    text = ""
+    sent = 0 if hold_refusal else -1  # -1: nothing is held back
     final = None
+    looping = False
     stream = deps.llm.stream(
-        list(messages),
+        list(prepared.messages),
         config.model,
         temperature=config.temperature,
         max_tokens=max_output,
@@ -364,25 +495,33 @@ async def answer_question(
             if delta.text:
                 if first_token_ms is None:
                     first_token_ms = _ms(started)
-                parts.append(delta.text)
-                yield TextDelta(text=delta.text)
+                text += delta.text
+                if sent < 0:
+                    yield TextDelta(text=delta.text)
+                elif not could_be_abstention(text):
+                    sent = -1
+                    yield TextDelta(text=text)
+                if is_looping(text):
+                    looping = True
+                    break
             if delta.finish_reason is not None:
                 final = delta
     finally:
         await stream.aclose()
-    if final is None or final.finish_reason is None:
+    if not looping and (final is None or final.finish_reason is None):
         raise EngineError("LLM stream ended without a finish reason")
-    text = "".join(parts)
+    if sent >= 0 and text and not is_abstention(text):  # only the start of the phrase
+        yield TextDelta(text=text)
     # A cut-off answer stays "length": that matters more than what was read.
-    finish_reason = final.finish_reason
+    finish_reason = "length" if looping else (final and final.finish_reason) or "stop"
     if partial and finish_reason != "length":
         finish_reason = OVERVIEW_PARTIAL
     yield Answered(
         text=text,
         finish_reason=finish_reason,
-        usage=final.usage,
-        cost_usd=final.cost_usd,
-        cache_hit=final.cache_hit,
+        usage=None if final is None else final.usage,
+        cost_usd=None if final is None else final.cost_usd,
+        cache_hit=final is not None and final.cache_hit,
         generate=GenerateStage(
             model=config.model,
             finish_reason=finish_reason,

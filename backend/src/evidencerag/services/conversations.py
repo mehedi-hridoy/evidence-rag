@@ -614,6 +614,7 @@ async def run_generation(
                     history=history,
                     seed=seed,
                     overview_of=about,
+                    second_look=True,
                 )
                 try:
                     async for ev in events:

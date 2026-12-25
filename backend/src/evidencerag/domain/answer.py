@@ -50,3 +50,23 @@ def is_abstention(text: str) -> bool:
     A phrase together with any other sentence is not an abstention.
     """
     return normalise_abstention(text) in _NORMALISED_PHRASES
+
+
+def could_be_abstention(text: str) -> bool:
+    """True while ``text``, the start of an answer, can still turn into an abstain phrase alone."""
+    start = normalise_abstention(text)
+    return any(phrase.startswith(start) for phrase in _NORMALISED_PHRASES)
+
+
+# A small model can fall into repeating itself until it runs out of room.
+_LOOP_WINDOW = 480
+_LOOP = re.compile(r"(\S.{7,78}?)\1{4,}$", re.DOTALL)
+
+
+def is_looping(text: str) -> bool:
+    """True when the end of ``text`` is the same 8 to 79 characters at least five times over.
+    Rows of dashes or dots do not count."""
+    if len(text) < 40:
+        return False
+    m = _LOOP.search(text[-_LOOP_WINDOW:])
+    return m is not None and sum(ch.isalnum() for ch in m[1]) >= 4
