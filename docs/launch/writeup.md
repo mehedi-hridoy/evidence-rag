@@ -100,6 +100,18 @@ by reading the answers, and all 8 unanswerable ones refused. The prompt was tune
 questions, so the result is optimistic. They use short prepared passages, so this is not a measure of
 the whole system.
 
+Answer quality of the local profile, dev split, one run per corpus, graded by a second local model
+(Gemma) and **not yet checked by a person**:
+
+| | FastAPI docs | Wikipedia, English and Bangla |
+|---|---|---|
+| Fully correct, answerable questions | 26 of 29 [0.74, 0.96] | 26 of 43 [0.46, 0.74] |
+| Unanswerable questions refused | 6 of 6 | 7 of 7 |
+| Answerable questions refused | 2 of 29 | 5 of 43 |
+
+On Wikipedia, 13 of the 17 answers that fell short had none of the gold evidence in the context. With
+all of it there, 23 of 26 were correct. Search at a small budget is the main limit, not the model.
+
 Reports with setup, commands and limits: [docs/experiments](../experiments/README.md).
 
 ## Limitations
@@ -108,9 +120,10 @@ Reports with setup, commands and limits: [docs/experiments](../experiments/READM
   (ADR-0043).
 - The sets are small, so intervals are wide. Many "no detectable difference" verdicts are expected,
   and they do not show that two retrievers are equal.
-- End-to-end answer quality has not been measured on the golden sets. The code for it exists; the
-  runs have not been done.
-- The sentence check misses some wrong claims and flags some correct ones.
+- Answer grades come from an AI judge that has not been compared with human labels, so they are
+  provisional. Follow-up questions are not measured.
+- The sentence check misses some wrong claims and flags some correct ones. On the FastAPI run it
+  accepted 21 of 55 claims while the judge called every answer faithful; at least one of them is off.
 - The local chat profile uses a 1,000-token budget to keep a laptop CPU usable, which lowers recall to
   0.879 (FastAPI) and 0.616 (Wikipedia). In three test questions, one run each, the first word took
   14 to 19 seconds (ADR-0053).
@@ -120,8 +133,8 @@ Reports with setup, commands and limits: [docs/experiments](../experiments/READM
 
 ## What's next
 
-Human review of the golden sets, hand-labelled claims for the sentence check (#145), answer-level
-runs, and a public deployment.
+Human review of the golden sets, human labels to check the
+answer judge, hand-labelled claims for the sentence check (#145), and a public deployment.
 
 ## Try it
 
