@@ -3,8 +3,8 @@
 Per claim: no citation marker -> ``uncited``; entailed by any cited chunk -> ``supported``;
 else entailed by another retrieved chunk -> ``misattributed``; else ``unsupported``.
 
-A chunk is scored by sentence windows and as a whole, the highest score winning; a window score
-counts only from ``WINDOW_MIN_SCORE`` up (ADR-0052).
+A chunk is scored by single sentences, by sentence windows and as a whole, the highest score
+winning; a sentence or window score counts only from ``WINDOW_MIN_SCORE`` up (ADR-0052, ADR-0055).
 """
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
@@ -12,7 +12,12 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from evidencerag.core.claims import parse_citations, resolve, split_sentences, strip_markers
-from evidencerag.core.passage_windows import passage_windows, rank_windows
+from evidencerag.core.passage_windows import (
+    SENTENCES_PER_WINDOW,
+    STRIDE,
+    passage_windows,
+    rank_windows,
+)
 from evidencerag.domain.answer import is_abstention
 from evidencerag.domain.conversation import Citation
 from evidencerag.domain.ids import ChunkId
@@ -30,7 +35,9 @@ class Thresholds:
 
 DEFAULT_THRESHOLDS = Thresholds()
 
-# windows scored per claim, over all the chunks searched; whole chunks come on top (ADR-0052)
+# sentences and windows scored per claim, over all the chunks searched; whole chunks come on top
+# (ADR-0052, ADR-0055)
+SENTENCE_CAP = 2
 CITED_WINDOW_CAP = 6
 OTHER_WINDOW_CAP = 4
 # many short premises give a wrong claim many chances to pass, so a window must be surer
@@ -105,12 +112,24 @@ def _premises(
     claim: str, ids: Sequence[ChunkId], chunks_by_id: Mapping[ChunkId, str], cap: int
 ) -> Iterator[tuple[ChunkId, str, float]]:
     """What to score, cheapest and likeliest first, as ``(chunk, premise, lowest score that
-    counts)``: up to ``cap`` windows of the chunks in ``ids``, ranked by words shared with the
-    claim, then every whole chunk."""
+    counts)``: up to ``SENTENCE_CAP`` sentences and then up to ``cap`` windows of the chunks in
+    ``ids``, each ranked by words shared with the claim, then every whole chunk."""
     present = [(cid, chunks_by_id[cid]) for cid in ids if cid in chunks_by_id]
-    windows = [(cid, w) for cid, text in present for w in passage_windows(text)]
-    for i in rank_windows(claim, [w for _, w in windows])[:cap]:
-        yield (*windows[i], WINDOW_MIN_SCORE)
+    seen: set[tuple[ChunkId, str]] = set()  # a one-sentence section is a sentence and a window
+    for size, stride, limit in (
+        (1, 1, SENTENCE_CAP),
+        (SENTENCES_PER_WINDOW, STRIDE, cap),
+    ):
+        windows = [
+            (cid, w)
+            for cid, text in present
+            for w in passage_windows(text, size=size, stride=stride)
+            if size > 1 or any(ch.isalpha() for ch in w)  # a list's "2." is no evidence alone
+        ]
+        for i in rank_windows(claim, [w for _, w in windows])[:limit]:
+            if windows[i] not in seen:
+                seen.add(windows[i])
+                yield (*windows[i], WINDOW_MIN_SCORE)
     for cid, text in present:
         yield cid, text, 0.0
 
