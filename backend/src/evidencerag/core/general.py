@@ -1,0 +1,57 @@
+"""Messages that are not about the documents (ADR-0065). Pure. Agent-written core (waiver)."""
+
+from collections.abc import Sequence
+
+from evidencerag.core.context import file_title
+from evidencerag.core.language import is_banglish
+from evidencerag.core.llm import Message
+from evidencerag.domain.conversation import Turn
+
+GENERAL = "general"  # finish_reason of an answer from the model's own knowledge
+MAX_TITLES = 20
+
+_ROUTE_PROMPT = (
+    "A person is chatting with an assistant that can read their files. Decide what their message "
+    "needs.\n"
+    "FILES: it asks about something the files could contain, given their titles, or about a "
+    "person, thing or event that seems to be in them. If you are not sure, choose FILES.\n"
+    "GENERAL: it is general knowledge that has nothing to do with the titles, everyday talk, a "
+    "writing or maths task, or a question about using the assistant itself: whether a file is "
+    "needed, what can be uploaded, how it works.\n"
+    "Reply with one word: FILES or GENERAL."
+)
+_GENERAL_PROMPT = (
+    "You are EvidenceRAG, a helpful assistant. People add files (PDF, Markdown or text) and you "
+    "answer questions about them with sources; you also answer general questions, for which no "
+    "file is needed. This message is not about their files, so answer it from your own knowledge. "
+    "Never say that you need a file for it. Reply in at most four short sentences, or do the "
+    "writing task you are given, in the language of the message. Only state facts you are certain "
+    "of. If you are not certain, or it is about today's news, prices or weather, say so."
+)
+
+
+def build_route_prompt(message: str, filenames: Sequence[str]) -> tuple[Message, ...]:
+    """Ask whether ``message`` is about the files, knowing only their titles."""
+    titles = "; ".join(file_title(name) for name in filenames[:MAX_TITLES])
+    return (
+        Message(role="system", content=_ROUTE_PROMPT),
+        Message(role="user", content=f"File titles: {titles}\nMessage: {message}"),
+    )
+
+
+def is_general(output: str) -> bool:
+    """The router's verdict. Anything but a plain GENERAL means the files are searched."""
+    return output.strip().strip("\"'*.").upper() == "GENERAL"
+
+
+def build_general_prompt(message: str, history: Sequence[Turn]) -> tuple[Message, ...]:
+    script = (
+        " The message is Bangla typed in Latin letters: reply in Bangla, in Bangla script."
+        if is_banglish(message)
+        else ""
+    )
+    return (
+        Message(role="system", content=_GENERAL_PROMPT + script),
+        *(Message(role=t.role, content=t.text) for t in history),
+        Message(role="user", content=message),
+    )

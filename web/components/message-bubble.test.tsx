@@ -271,6 +271,11 @@ describe("when nothing was found", () => {
     fireEvent.click(await screen.findByRole("button", { name: /lease.pdf, Page 4/ }));
     expect(onOpen.mock.lastCall?.[1]).toMatchObject({ document_id: "d1", start_char: 5, end_char: 50 });
   });
+  it("says when an answer did not come from the documents", () => {
+    show(msg("a", 1, "Paris.", { finishReason: "general" }));
+    expect(screen.getByText(/not from your documents/)).toBeTruthy();
+    expect(screen.queryByText("Not found in your documents")).toBeNull();
+  });
   it("says when an overview did not read every page", () => {
     show(msg("a", 1, "It is a lease.", { finishReason: "overview_partial" }));
     expect(screen.getByText(/not every page/)).toBeTruthy();

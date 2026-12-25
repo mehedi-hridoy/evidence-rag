@@ -140,6 +140,14 @@ export function PipelineView({ p }: { p: Pipeline }) {
     return <p className="text-muted">This was a greeting or similar, so it got a fixed reply. Nothing was searched and no model ran.</p>;
   }
 
+  if (p.finishReason === "general") {
+    return (
+      <p className="text-muted">
+        This message was not about your documents, so no passages were used. The model answered from what it already knows.
+      </p>
+    );
+  }
+
   const order = ["rewrite", "search", "read", "write", "done"];
   const at = order.indexOf(p.stage);
   const state = (from: number, to = from): State => (at > to ? "done" : at >= from ? "active" : "waiting");

@@ -28,6 +28,12 @@ from evidencerag.core.context import (
 )
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
+from evidencerag.core.general import (
+    GENERAL,
+    build_general_prompt,
+    build_route_prompt,
+    is_general,
+)
 from evidencerag.core.language import is_banglish, text_language
 from evidencerag.core.llm import LLMClient, LLMError, Message, Usage
 from evidencerag.core.overview import spread
@@ -82,6 +88,9 @@ class EngineDeps:
     verifier: Verifier | None = None  # ANS-4: None skips verification
     multilingual_verifier: Verifier | None = None  # for Bangla answers or contexts (#145)
     verify_timeout_s: float = 10.0
+    # ADR-0065: below this best similarity, chat asks the model if a message is about the files at
+    # all. None: every message is. The value belongs to the embedder.
+    general_below: float | None = None
     num_ctx: int = 8192  # the LLM context window (ADR-0041); history is trimmed to fit it
 
 
@@ -196,6 +205,8 @@ OVERVIEW_WINDOW_SHARE = 1 / 3
 TRANSLATE_TIMEOUT_S = 40.0
 # The last chance before a refusal reads a little more than the first look.
 SECOND_LOOK_FACTOR = 1.5
+ROUTE_TIMEOUT_S = 15.0
+GENERAL_HISTORY = 4  # turns shown to the model for a message that is not about the files
 TRANSLATE_FROM = 5  # passages that show which language the documents are in
 
 
@@ -251,6 +262,7 @@ async def answer_question(
     overview_of: OverviewOf | None = None,
     chat_rules: bool = False,
     several_files: bool = False,
+    filenames: Sequence[str] = (),
 ) -> AsyncGenerator[EngineEvent, None]:
     """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions.
 
@@ -259,7 +271,8 @@ async def answer_question(
     ``chat_rules``: for chat, never for evaluation. Before refusing, read the next passages once: a
     second ``Prepared`` then replaces the first. End an answer that repeats itself (both ADR-0062).
     Translate a question typed in Latin-letter Bangla, and with ``several_files`` name the file of
-    each passage (both ADR-0063)."""
+    each passage (both ADR-0063). With ``filenames``, a message that is not about the files is
+    answered from the model's own knowledge, without passages (ADR-0065)."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
     shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
              for t in history]  # fmt: skip
@@ -299,6 +312,15 @@ async def answer_question(
                 ranked = await chunks_repo.load_context(conn, retrieved.hits)
             except LookupError as exc:
                 raise EngineError(str(exc)) from exc
+        if chat_rules and await _is_general(deps, config, query, retrieved, filenames):
+            async with aclosing(
+                _answer_generally(
+                    deps, config, retrieved, rewrite, rewrite_call, question, query, kept, seed, t0
+                )
+            ) as general:
+                async for piece in general:
+                    yield piece
+            return
         if chat_rules and is_banglish(query):
             # Search finds little for it; the passages found still tell the documents' language.
             t1 = time.perf_counter()
@@ -473,6 +495,90 @@ def _with_first_call(answered: Answered, first: Answered) -> Answered:
     if cost is not None and first.cost_usd is not None:
         cost += first.cost_usd
     return replace(answered, usage=usage, cost_usd=cost)
+
+
+async def _is_general(
+    deps: EngineDeps,
+    config: ChatConfig,
+    query: str,
+    retrieved: Retrieved,
+    filenames: Sequence[str],
+) -> bool:
+    """Whether the message has nothing to do with the files. A good match is never put in doubt,
+    and any failure means the files are searched."""
+    if deps.general_below is None or not filenames or retrieved.vector is None:
+        return False
+    if max((h.score for h in retrieved.vector.hits), default=0.0) >= deps.general_below:
+        return False
+    try:
+        async with asyncio.timeout(ROUTE_TIMEOUT_S):
+            done = await deps.llm.complete(
+                list(build_route_prompt(query, filenames)),
+                config.model,
+                temperature=0.0,
+                max_tokens=4,
+            )
+    except Exception:  # anything provider-side
+        logger.warning("routing failed; searching the files", exc_info=True)
+        return False
+    return is_general(done.text)
+
+
+async def _answer_generally(
+    deps: EngineDeps,
+    config: ChatConfig,
+    retrieved: Retrieved,
+    rewrite: RewriteStage | None,
+    rewrite_call: RewriteCall | None,
+    question: str,
+    query: str,
+    history: list[Turn],
+    seed: int,
+    started: float,
+) -> AsyncGenerator[EngineEvent, None]:
+    """No passages reach the model or the page: the trace keeps only what was looked at."""
+    messages = build_general_prompt(question, history[-GENERAL_HISTORY:])
+    prepared = Prepared(
+        vector=retrieved.vector,
+        bm25=retrieved.bm25,
+        fused=retrieved.fused,
+        rewrite=rewrite,
+        rewrite_call=rewrite_call,
+        rerank=None,
+        retrieval_ms=_ms(started),
+        context=ContextStage(
+            chunks=(),
+            history_turns=len(messages) - 2,
+            dropped_turns=len(history) - (len(messages) - 2),
+            tokens=0,
+        ),
+        chunks=(),
+        candidates=(),
+        query=query,
+        prompt_hash=prompt_hash(config.model, messages),
+        model=config.model,
+        messages=messages,
+    )
+    yield prepared
+    async with aclosing(
+        _generate(
+            deps,
+            config,
+            prepared,
+            max_output=config.max_output_tokens,
+            seed=seed,
+            partial=False,
+            hold_refusal=False,
+            stop_loops=True,
+        )
+    ) as events:
+        async for event in events:
+            if isinstance(event, Answered):
+                # Always said, even of a cut-off answer: it did not come from the files.
+                generate = replace(event.generate, finish_reason=GENERAL)
+                yield replace(event, finish_reason=GENERAL, generate=generate)
+            else:
+                yield event
 
 
 async def _translate(

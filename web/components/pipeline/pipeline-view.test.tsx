@@ -114,6 +114,11 @@ describe("PipelineView", () => {
     show({ ...done, text: "", sentences: [] });
     expect(screen.getAllByText(/The chat was removed/)).toHaveLength(2);
   });
+  it("says that a general answer used no passages", () => {
+    show({ ...done, finishReason: "general" });
+    expect(screen.getByText(/no passages were used/)).toBeTruthy();
+    expect(screen.queryByRole("img")).toBeNull();
+  });
   it("explains a fixed reply instead of showing steps", () => {
     show({ ...done, finishReason: "small_talk" });
     expect(screen.getByText(/fixed reply/)).toBeTruthy();

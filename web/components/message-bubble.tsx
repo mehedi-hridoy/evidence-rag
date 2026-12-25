@@ -217,6 +217,9 @@ export const MessageBubble = memo(function MessageBubble({
           </div>
         </div>
       )}
+      {view.finishReason === "general" && (
+        <p className="mt-2 text-sm text-muted">General answer, not from your documents. It can be wrong.</p>
+      )}
       {view.finishReason === "overview_partial" && (
         <p className="mt-2 text-sm text-muted">
           This overview read passages spread from start to end, not every page.
