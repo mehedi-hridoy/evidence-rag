@@ -8,10 +8,10 @@ import { patiently } from "@/lib/attach-flow";
 import {
   ApiError,
   createCollection,
-  deleteCollection,
   deleteDocument,
   listCollections,
   listDocuments,
+  removeCollection,
   renameCollection,
   uploadDocuments,
 } from "@/lib/api";
@@ -117,11 +117,12 @@ export function CollectionsManager({
     },
   });
   const remove = useMutation({
-    mutationFn: deleteCollection,
+    mutationFn: removeCollection,
     onSettled: () => setPending(null),
     onSuccess: (_d, id) => {
       if (id === selectedId) onSelect(null);
-      return refresh();
+      // Its chats went with it.
+      return Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["conversations"] })]);
     },
     onError: (e, id) => {
       if (!isNotFound(e)) return;
@@ -371,7 +372,7 @@ export function CollectionsManager({
           title={`Delete ${pending.kind} "${pending.name}"?`}
           description={
             pending.kind === "collection"
-              ? "The collection must be empty. This cannot be undone."
+              ? "Its documents and all its chats are removed from the app too. You cannot undo this here."
               : "The document is removed from the collection. Rebuild the index afterwards."
           }
           busy={remove.isPending || removeDoc.isPending}

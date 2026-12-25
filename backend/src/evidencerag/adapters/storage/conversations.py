@@ -122,6 +122,21 @@ async def soft_delete(conn: Conn, conversation_id: UUID) -> bool:
     return cur.rowcount == 1
 
 
+async def soft_delete_in_collection(conn: Conn, collection_id: UUID) -> list[UUID]:
+    """Delete every chat of a collection; returns the generations still running in them."""
+    await conn.execute(
+        "UPDATE conversations SET deleted_at = NOW()"
+        " WHERE collection_id = %s AND deleted_at IS NULL",
+        (collection_id,),
+    )
+    cur = await conn.execute(
+        "SELECT g.id FROM generations g JOIN conversations c ON c.id = g.conversation_id"
+        " WHERE c.collection_id = %s AND g.status = 'streaming'",
+        (collection_id,),
+    )
+    return [UUID(str(row[0])) for row in await cur.fetchall()]
+
+
 async def lock(conn: Conn, conversation_id: UUID) -> Conversation | None:
     """Row lock (``FOR UPDATE``) serialising sends to one conversation (ADR-0030 rule 1)."""
     cur = await conn.execute(

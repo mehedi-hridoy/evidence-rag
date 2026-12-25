@@ -105,8 +105,12 @@ export const renameCollection = (id: string, name: string) =>
     `/collections/${id}`,
     json("PATCH", { name }),
   );
+/** Deletes only an empty collection (409 otherwise). */
 export const deleteCollection = (id: string) =>
   request<void>(`/collections/${id}`, { method: "DELETE" });
+/** Removes a collection with its documents and chats from the app. */
+export const removeCollection = (id: string) =>
+  request<void>(`/collections/${id}?with_contents=true`, { method: "DELETE" });
 export const deleteDocument = (collectionId: string, documentId: string) =>
   request<void>(`/collections/${collectionId}/documents/${documentId}`, { method: "DELETE" });
 export function uploadDocuments(collectionId: string, files: File[]) {

@@ -32,7 +32,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Collection */
+        /**
+         * Delete Collection
+         * @description Without ``with_contents`` only an empty collection is deleted (409 otherwise). With it the
+         *     collection, its documents and its chats are removed from the app (ADR-0056).
+         */
         delete: operations["delete_collection_api_v1_collections__collection_id__delete"];
         options?: never;
         head?: never;
@@ -1598,7 +1602,9 @@ export interface operations {
     };
     delete_collection_api_v1_collections__collection_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                with_contents?: boolean;
+            };
             header?: never;
             path: {
                 collection_id: string;

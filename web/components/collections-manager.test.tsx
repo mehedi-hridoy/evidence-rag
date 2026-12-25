@@ -43,7 +43,7 @@ function setup(over: (c: Call) => Response | undefined = () => undefined, select
       return res({ id: "c1", name: items[0].name, created_at: "" });
     }
     if (call.method === "DELETE") {
-      if (path === "/collections/c1") items = [];
+      if (path.startsWith("/collections/c1?")) items = [];
       return res(null, 204);
     }
     return res({});
@@ -91,7 +91,7 @@ describe("CollectionsManager", () => {
     expect(screen.getByRole("alertdialog")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(onSelect).toHaveBeenCalledWith(null));
-    expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/collections/c1");
+    expect(calls.find((c) => c.method === "DELETE")?.path).toBe("/collections/c1?with_contents=true");
     await screen.findByText(/No collections yet/);
   });
 
@@ -115,6 +115,12 @@ describe("CollectionsManager", () => {
     expect(onSelect).toHaveBeenCalledWith(null);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(calls.filter((c) => c.path.startsWith("/collections?")).length).toBeGreaterThan(1);
+  });
+
+  it("says that documents and chats go with the collection", async () => {
+    setup();
+    fireEvent.click(await screen.findByLabelText("Delete Alpha"));
+    expect(screen.getByRole("alertdialog").textContent).toMatch(/documents and all its chats/);
   });
 
   it("a non-404 delete error (409) is shown as an alert", async () => {
