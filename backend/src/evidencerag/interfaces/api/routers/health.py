@@ -8,6 +8,12 @@ from evidencerag.interfaces.api.errors import ServiceUnavailable
 router = APIRouter()
 
 
+@router.get("/alive")
+async def alive() -> dict[str, str]:
+    """The process answers. No database: a caller every few minutes must not keep it awake."""
+    return {"status": "ok"}
+
+
 @router.get("/health")
 async def health(request: Request) -> dict[str, str | bool]:
     try:

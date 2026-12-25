@@ -180,8 +180,10 @@ def create_app(
                 )
                 app.state.passage_cap = PassageCap(
                     max_passages=settings.demo_max_passages_per_file,
+                    day_limit=min(settings.demo_limit_passages),
                     chunker=chunker,
                     tokenizer=tokenizer,
+                    embedder=embedder,
                 )
             chat_setup = ChatSetup(pool, settings)
             app.state.chat_setup = chat_setup

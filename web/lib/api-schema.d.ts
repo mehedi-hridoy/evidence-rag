@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/alive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alive
+         * @description The process answers. No database: a caller every few minutes must not keep it awake.
+         */
+        get: operations["alive_api_v1_alive_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collections": {
         parameters: {
             query?: never;
@@ -947,6 +967,11 @@ export interface components {
              * @description Why a failed build failed, for people.
              */
             error?: string | null;
+            /**
+             * Error Code
+             * @description daily_limit: retrying now is useless.
+             */
+            error_code?: ("daily_limit" | "failed") | null;
             /** Finished At */
             finished_at: string | null;
             /**
@@ -1744,6 +1769,28 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    alive_api_v1_alive_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
     list_collections_api_v1_collections_get: {
         parameters: {
             query?: {

@@ -13,17 +13,19 @@ from typing import Any
 import psycopg
 import pytest
 from chat_helpers import rows, running, scalar, seed_index, send, wait_status
-from fakes import make_pdf
+from fakes import make_pdf, slow_parser
 from fastapi.testclient import TestClient
 
+from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import purge as purge_repo
 from evidencerag.adapters.storage.db import Pool, create_pool
 from evidencerag.domain.visitor import Visitor
 from evidencerag.interfaces.api.app import create_app
 from evidencerag.services import sweep as sweep_service
-from evidencerag.services.errors import DailyLimit, RateLimited
+from evidencerag.services.errors import DailyLimit, RateLimited, UploadAbandoned
+from evidencerag.services.ingest import IncomingFile, ingest_documents
 from evidencerag.services.pacing import PassagePacer
-from evidencerag.services.quota import Kind, Quota, limit_message
+from evidencerag.services.quota import Kind, Meter, Quota, limit_message
 from evidencerag.settings import Settings
 
 pytestmark = pytest.mark.integration
@@ -339,10 +341,10 @@ def test_files_are_counted_and_duplicates_and_refusals_are_free(migrated_db_url:
         ok(upload(c, coll, words(10, "two")))
         assert used(migrated_db_url, "files") == 2
         refused = upload(c, coll, words(10, "three"))
-        assert refused.status_code == 429
+        assert refused.status_code == 429  # refused before it is read
         assert "today's 2 files" in refused.json()["error"]["message"]
         assert scalar(migrated_db_url, "SELECT count(*) FROM documents") == 2
-        ok(upload(c, coll, words(10, "one")))
+        assert used(migrated_db_url, "files") == 2
 
 
 def test_too_long_uploads_store_and_cost_nothing(migrated_db_url: str) -> None:
@@ -382,6 +384,19 @@ def test_too_long_uploads_store_and_cost_nothing(migrated_db_url: str) -> None:
         ok(upload(c, coll, words(96)))  # exactly 3 passages
 
 
+def test_a_slow_duplicate_or_too_long_file_is_counted(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with demo_client(migrated_db_url, demo_max_passages_per_file=3) as c:
+        coll = collection(c)
+        ok(upload(c, coll, words(10, "one")))
+        monkeypatch.setattr("evidencerag.services.ingest.FREE_READ_S", 0.0)
+        ok(upload(c, coll, words(10, "one")))
+        assert used(migrated_db_url, "files") == 2
+        assert upload(c, coll, words(97)).status_code == 413
+        assert used(migrated_db_url, "files") == 3
+
+
 def test_build_charges_only_new_passages_and_a_refused_build_says_why(
     migrated_db_url: str,
 ) -> None:
@@ -389,12 +404,12 @@ def test_build_charges_only_new_passages_and_a_refused_build_says_why(
         coll = collection(c)
         ok(upload(c, coll, words(64, "one")))  # 2 passages
         done = build(c, coll)
-        assert (done["status"], done["error"]) == ("ready", None)
+        assert (done["status"], done["error"], done["error_code"]) == ("ready", None, None)
         assert used(migrated_db_url, "passages") == 2
         second = ok(upload(c, coll, words(64, "two")))["documents"][0]["id"]
         vectors = scalar(migrated_db_url, "SELECT count(*) FROM embeddings")
         refused = build(c, coll)
-        assert refused["status"] == "failed"
+        assert (refused["status"], refused["error_code"]) == ("failed", "daily_limit")
         assert refused["error"].startswith(
             "This needs 2 passages of new text, and only 1 are left of your 3"
         )
@@ -418,7 +433,7 @@ def test_other_build_failures_say_something_plain(migrated_db_url: str) -> None:
 
         c.app.state.index_builds._embedder.embed_passages = boom  # type: ignore[attr-defined]
         got = build(c, coll)
-        assert got["status"] == "failed"
+        assert (got["status"], got["error_code"]) == ("failed", "failed")
         assert got["error"] == (
             "The files could not be prepared for questions. Try again in a few minutes."
         )
@@ -459,6 +474,136 @@ def test_demo_build_embeds_in_batches_of_twenty(migrated_db_url: str) -> None:
         jobs._embedder.embed_passages = spy
         assert build(c, coll)["status"] == "ready"
     assert sizes == [20, 20, 5]
+
+
+def test_a_collection_that_no_day_could_build_is_refused_at_upload(migrated_db_url: str) -> None:
+    with demo_client(migrated_db_url, demo_limit_passages=[3, 10, 10]) as c:
+        coll = collection(c)
+        ok(upload(c, coll, words(64, "one")))
+        refused = upload(c, coll, words(64, "two"))  # 4 passages without vectors
+        assert refused.status_code == 413
+        assert refused.json()["error"] == {
+            "code": "too_long_for_demo",
+            "message": "These files make 4 passages and the demo takes 3 a day. Remove a file"
+            " from this collection, or start a new chat with fewer files.",
+            "retryable": False,
+        }
+        assert scalar(migrated_db_url, "SELECT count(*) FROM documents") == 1
+        assert used(migrated_db_url, "files") == 1
+        ok(upload(c, coll, words(32, "tri")))  # exactly 3
+        assert build(c, coll)["status"] == "ready"
+        ok(upload(c, coll, words(96, "four")))  # those three have vectors now: 3 more fit
+
+
+def test_build_over_the_whole_day_says_remove_a_file_and_no_hours(migrated_db_url: str) -> None:
+    with demo_client(migrated_db_url, demo_limit_passages=[3, 10, 10]) as c:
+        coll = collection(c)
+        ok(upload(c, coll, words(64, "one")))
+        c.app.state.passage_cap = None  # type: ignore[attr-defined]  # as two uploads at once would
+        ok(upload(c, coll, words(64, "two")))
+        got = build(c, coll)
+        assert got["error_code"] == "daily_limit"
+        assert got["error"] == (
+            "These files make 4 passages and the demo takes 3 a day. Remove a file from this"
+            " collection, or start a new chat with fewer files."
+        )
+
+
+def test_a_passage_of_endless_spaces_is_refused(migrated_db_url: str) -> None:
+    with demo_client(migrated_db_url) as c:
+        coll = collection(c)
+        refused = upload(c, coll, "hello" + " " * 9000 + "there")
+        assert refused.status_code == 413
+        assert "more than 8,000 characters" in refused.json()["error"]["message"]
+        assert used(migrated_db_url, "files") == 0
+
+
+def test_a_read_that_times_out_counts_the_file(migrated_db_url: str) -> None:
+    with demo_client(migrated_db_url, demo_parse_timeout_s=0.001) as c:
+        coll = collection(c)
+        pdf = [("files", ("p.pdf", make_pdf(["one page"]), "application/pdf"))]
+        got = c.post(f"/api/v1/collections/{coll}/documents", files=pdf, headers=A)
+        assert got.status_code == 422, got.text
+        assert used(migrated_db_url, "files") == 1
+        assert used(migrated_db_url, "files", "owner") == 1
+
+
+def test_an_abandoned_read_counts_the_file(migrated_db_url: str) -> None:
+    visitor = who("v:" + "0" * 64)
+    quota = Quota({"files": (5, 5, 5)}, questions_per_min=1)
+
+    async def gone() -> None:
+        await asyncio.sleep(0.2)
+
+    async def work(pool: Pool) -> None:
+        async with pool.connection() as conn, conn.transaction():
+            coll = await collections_repo.insert(conn, "c", owner=visitor.owner)
+        with pytest.raises(UploadAbandoned):
+            await ingest_documents(
+                pool,
+                {".pdf": slow_parser},
+                coll.id,
+                [IncomingFile(filename="a.pdf", data=b"%PDF-")],
+                abandoned=gone,
+                meter=Meter(quota, visitor),
+            )
+
+    with pool_for(migrated_db_url) as run:
+        run(work)
+    assert used(migrated_db_url, "files") == 1
+
+
+def test_give_back_stays_on_the_charged_day_and_never_goes_below_zero(
+    migrated_db_url: str,
+) -> None:
+    now = [NOON]
+    quota = Quota({"files": (9, 9, 9)}, questions_per_min=1, clock=lambda: now[0])
+
+    async def work(pool: Pool) -> None:
+        async with pool.connection() as conn, conn.transaction():
+            receipt = await quota.charge(conn, who("a"), "files")
+        assert receipt is not None
+        now[0] = NOON + timedelta(days=1)
+        async with pool.connection() as conn, conn.transaction():
+            await quota.charge(conn, who("a"), "files")
+            await quota.refund(conn, receipt, 5)
+
+    with pool_for(migrated_db_url) as run:
+        run(work)
+    assert rows(migrated_db_url, "SELECT used FROM usage WHERE scope = 'site' ORDER BY day") == [
+        (0,),
+        (1,),
+    ]
+
+
+def test_five_questions_in_any_minute() -> None:
+    now = [0.0]
+    quota = Quota({}, questions_per_min=5, monotonic=lambda: now[0])
+    for t in (0, 1, 2, 3, 4):
+        now[0] = t
+        quota._take_a_place_in_the_minute()
+    for t in (5, 30, 59.9):
+        now[0] = t
+        with pytest.raises(RateLimited):
+            quota._take_a_place_in_the_minute()
+    now[0] = 60.0  # the first one is a minute old
+    quota._take_a_place_in_the_minute()
+    with pytest.raises(RateLimited) as refused:
+        quota._take_a_place_in_the_minute()
+    assert refused.value.retry_after_s == 1
+
+
+@pytest.mark.parametrize("demo", [True, False])
+def test_alive_answers_without_a_database(demo: bool, capsys: pytest.CaptureFixture[str]) -> None:
+    settings = {**(DEMO if demo else {}), "access_keys": "k" * 20}
+    app = create_app(
+        Settings(database_url="postgresql://x:x@localhost:1/x", db_timeout_s=0.2, **settings)
+    )
+    with TestClient(app) as c:
+        capsys.readouterr()
+        for _ in range(3):
+            assert ok(c.get("/api/v1/alive")) == {"status": "ok"}
+    assert '"path": "/api/v1/alive"' not in capsys.readouterr().out
 
 
 # --- erasing -------------------------------------------------------------------------------

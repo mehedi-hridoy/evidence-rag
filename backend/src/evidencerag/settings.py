@@ -133,6 +133,8 @@ class Settings(BaseSettings):
     # Uploads (ADR-0069 §6): one file at a time.
     demo_max_file_bytes: int = Field(default=5 * 1024 * 1024, ge=1)
     demo_max_pdf_pages: int = Field(default=40, ge=1)
+    # A file that takes longer to read holds a reading lane for too long.
+    demo_parse_timeout_s: float = Field(default=90.0, gt=0)
     demo_max_passages_per_file: int = Field(default=60, ge=1)
     demo_embed_batch: int = Field(default=20, ge=1)
     demo_embed_passages_per_min: int = Field(default=60, ge=1)

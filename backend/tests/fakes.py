@@ -1,6 +1,7 @@
 import hashlib
 import io
 import random
+import time
 from collections.abc import Sequence
 
 from pypdf import PdfWriter
@@ -159,3 +160,9 @@ def make_dense_pdf(pages: int, *, lines: int = 50, pad_bytes: int = 0) -> bytes:
     buf = io.BytesIO()
     w.write(buf)
     return buf.getvalue()
+
+
+def slow_parser(data: bytes) -> ParsedDocument:
+    """Stands for a file that takes far too long to read (the worker gets killed)."""
+    time.sleep(60)
+    return fake_parser(data)

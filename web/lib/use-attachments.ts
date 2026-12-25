@@ -38,11 +38,16 @@ export function useAttachments() {
     const old = job.current;
     reset();
     if (!old) return;
-    void Promise.resolve(running.current).then(async () => {
+    const removal = Promise.resolve(running.current).then(async () => {
       if (!old.created || old.uploaded.size > 0 || !old.collectionId) return;
       // The API refuses to delete a collection that is not empty.
       await deleteCollection(old.collectionId).catch(() => {});
       await qc.invalidateQueries({ queryKey: ["collections"] });
+    });
+    // The next run waits for this, or it would see the empty one and take another name.
+    running.current = removal;
+    void removal.then(() => {
+      if (running.current === removal) running.current = null;
     });
   };
 

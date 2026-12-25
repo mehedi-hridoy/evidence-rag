@@ -15,6 +15,7 @@ HEADER = "X-Request-ID"
 # Client-supplied IDs end up in logs: allow only a short, safe charset.
 _VALID_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 log = structlog.get_logger("evidencerag.access")
+_ALIVE = "/api/v1/alive"
 
 
 def resolve_request_id(raw: str | None) -> str:
@@ -65,7 +66,9 @@ class RequestIdMiddleware:
             log.exception("unhandled error", **_fields(scope, 500, start))
             raise
         else:
-            log.info("request completed", **_fields(scope, status, start))
+            # A successful keep-awake call every few minutes would only fill the log.
+            if not (scope["path"] == _ALIVE and status == 200):
+                log.info("request completed", **_fields(scope, status, start))
         finally:
             clear_request_context()
 

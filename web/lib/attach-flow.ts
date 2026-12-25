@@ -93,10 +93,16 @@ export async function uploadGroup(collectionId: string, group: File[], signal: A
   }
 }
 
+/** Not in the generated schema yet. */
+type BuildError = {
+  error?: string | { message?: string } | null;
+  error_code?: "daily_limit" | "failed" | null;
+};
+
 /** What the server says about a failed build of the demo (a limit, say), if anything. */
 export function buildFailure(build: IndexBuild | undefined): string | null {
   if (!isDemo() || build?.status !== "failed") return null;
-  const { error } = build as { error?: string | { message?: string } | null };
+  const { error } = build as BuildError;
   return (typeof error === "string" ? error : error?.message) || null;
 }
 
@@ -190,7 +196,9 @@ async function waitUntilReady(build: IndexBuild, signal: AbortSignal): Promise<v
   }
   if (current.status !== "ready") {
     const message = buildFailure(current) ?? "Building the index failed.";
-    throw new ApiError(0, "index_build_failed", message, true);
+    // A build refused by a daily limit is final: no Retry is offered.
+    const limit = (current as BuildError).error_code === "daily_limit";
+    throw new ApiError(0, limit ? "daily_limit" : "index_build_failed", message, !limit);
   }
 }
 

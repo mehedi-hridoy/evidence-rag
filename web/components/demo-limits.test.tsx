@@ -136,13 +136,57 @@ describe("a refusal of the demo", () => {
     expect(made("POST /collections/c1/documents")).toHaveLength(1);
   });
 
-  it("shows the message of a failed build", async () => {
+  it.each([
+    ["daily_limit", LIMIT, false],
+    ["failed", "Building failed.", true],
+  ])("shows the message of a build that ended %s", async (code, message, retry) => {
     routes["POST /collections/c1/documents"] = () => json({ documents: [{ status: "created" }] });
-    routes["POST /collections/c1/index-builds"] = () => json({ id: "i", status: "failed", error: LIMIT });
+    routes["POST /collections/c1/index-builds"] = () =>
+      json({ id: "i", status: "failed", error: message, error_code: code });
     show(panel(), true);
     attach(file("a.md"));
     ask("Why?");
-    expect((await screen.findByRole("alert")).textContent).toContain(LIMIT);
+    expect((await screen.findByRole("alert")).textContent).toContain(message);
+    expect(screen.queryByRole("button", { name: "Retry" }) !== null).toBe(retry);
+  });
+
+  it("works with a shorter file after a refused one, in the same new chat", async () => {
+    let rows = [handbook];
+    let n = 0;
+    let finishDelete = () => {};
+    const create = () => {
+      const c = { ...handbook, id: `n${++n}`, name: "notes", active_build_id: null };
+      rows = [...rows, c];
+      return json(c);
+    };
+    routes["GET /collections"] = () => json({ items: rows, next_cursor: null });
+    routes["POST /collections"] = create;
+    routes["POST /collections/n1/documents"] = refuse(413, "too_long_for_demo", LONG);
+    routes["POST /collections/n2/documents"] = () => json({ documents: [{ status: "created" }] });
+    routes["POST /collections/n2/index-builds"] = () => json({ id: "i", status: "ready" });
+    routes["POST /conversations"] = () => json({ id: "v" });
+    // The delete answers late, after the next file is already being sent.
+    const server = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method !== "DELETE") return server(url, init);
+      await new Promise<void>((done) => (finishDelete = done));
+      rows = rows.filter((c) => !url.endsWith(`/${c.id}`));
+      return new Response(null, { status: 204 });
+    });
+    show(panel({ newChat: { collections: [], selectedId: null, chosen: false, onSelect: () => {} } }), true);
+    attach(file("notes.md", 9));
+    ask("Why?");
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Remove notes.md" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    attach(file("notes.md", 2));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(made("POST /collections")).toHaveLength(1); // waits for the empty one to go
+    finishDelete();
+    await waitFor(() => expect(made("POST /conversations/v/messages")).toHaveLength(1));
+    expect(rows.map((c) => c.id)).toEqual(["c1", "n2"]);
+    expect(JSON.parse(made("POST /collections")[1].init!.body as string)).toEqual({ name: "notes" });
   });
 });
 
@@ -187,6 +231,15 @@ describe("the Documents page", () => {
     expect(names("POST /collections/c1/documents")).toEqual([["a.md"]]);
   });
 
+  it("shows why a build was refused, with no Retry", async () => {
+    routes["GET /collections/c1/index-builds"] = () => json({ items: [{ id: "i", status: "failed" }] });
+    routes["GET /index-builds/i"] = () =>
+      json({ id: "i", status: "failed", error: LIMIT, error_code: "daily_limit" });
+    show(<CollectionsManager selectedId="c1" onSelect={() => {}} />, true);
+    expect((await screen.findByRole("alert")).textContent).toBe(LIMIT);
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  });
+
   it("shows a refused new collection", async () => {
     routes["POST /collections"] = refuse(429, "daily_limit", LIMIT);
     show(<CollectionsManager selectedId={null} onSelect={() => {}} />, true);
@@ -225,9 +278,11 @@ describe("Delete my data", () => {
     expect(screen.queryByRole("button", { name: "Delete my data" })).toBeNull();
   });
 
-  it("can be cancelled with the keyboard", async () => {
+  it("says what happens to the data, and can be cancelled with the keyboard", async () => {
     show(sidebar, true);
-    fireEvent.keyDown(await open(), { key: "Escape" });
+    const dialog = await open();
+    expect(dialog.textContent).toContain("disappear now and are erased from the server soon after");
+    fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(made("DELETE /my-data")).toHaveLength(0);
   });

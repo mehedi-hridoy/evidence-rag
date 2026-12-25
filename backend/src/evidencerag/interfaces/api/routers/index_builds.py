@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Query, Request
@@ -26,7 +26,16 @@ router = APIRouter()
 BUILD_FAILED = "The files could not be prepared for questions. Try again in a few minutes."
 
 
+def _error(build: IndexBuild) -> tuple[Literal["daily_limit", "failed"] | None, str | None]:
+    if build.status is not BuildStatus.FAILED:
+        return None, None
+    if build.error_message is None:
+        return "failed", BUILD_FAILED
+    return "daily_limit", build.error_message  # the only reason whose message is stored
+
+
 def _out(build: IndexBuild, *, active: bool) -> IndexBuildOut:
+    error_code, error = _error(build)
     return IndexBuildOut(
         id=build.id,
         collection_id=build.collection_id,
@@ -37,7 +46,8 @@ def _out(build: IndexBuild, *, active: bool) -> IndexBuildOut:
         active=active,
         created_at=build.created_at,
         finished_at=build.finished_at,
-        error=(build.error_message or BUILD_FAILED) if build.status is BuildStatus.FAILED else None,
+        error_code=error_code,
+        error=error,
     )
 
 

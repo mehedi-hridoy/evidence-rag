@@ -7,14 +7,15 @@ order owner, network, site, so charges cannot deadlock with each other or with o
 
 import math
 import time
+from collections import deque
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from evidencerag.adapters.storage import usage as repo
 from evidencerag.adapters.storage.usage import Conn
-from evidencerag.core.rate_limit import Rate, TokenBucketLimiter, retry_after_seconds
+from evidencerag.core.rate_limit import retry_after_seconds
 from evidencerag.domain.visitor import Visitor
 from evidencerag.services.errors import DailyLimit, RateLimited
 
@@ -43,6 +44,8 @@ def limit_message(
     kind: Kind, scope: Scope, *, limit: int, used: int, wanted: int, seconds: int
 ) -> str:
     what, again = _WORDS[kind]
+    if kind == "passages" and wanted > limit:  # no day will ever be enough
+        return too_many_passages(wanted, limit)
     back = f"You can {again} {_in(seconds)}."
     whose = {
         "owner": f"your {limit} {what} for today",
@@ -58,6 +61,23 @@ def limit_message(
     return f"The demo has used today's {limit} {what} for everyone together. {back}"
 
 
+def too_many_passages(wanted: int, limit: int) -> str:
+    return (
+        f"These files make {wanted} passages and the demo takes {limit} a day. Remove a file"
+        " from this collection, or start a new chat with fewer files."
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class Receipt:
+    """What one charge counted, so that the same rows can be given back."""
+
+    day: date
+    subjects: tuple[tuple[Scope, str], ...]
+    kind: Kind
+    n: int
+
+
 class Quota:
     """``limits``: per kind, the (owner, network, site) numbers for one Pacific day."""
 
@@ -67,19 +87,35 @@ class Quota:
         *,
         questions_per_min: int,
         clock: Callable[[], datetime] | None = None,
+        monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._limits = dict(limits)
-        self._minute = TokenBucketLimiter({"questions": Rate(questions_per_min)})
+        self._per_min = questions_per_min
+        self._accepted: deque[float] = deque()  # when, within the last 60 seconds
+        self._monotonic = monotonic
         self.clock = clock  # None: the database's clock
 
-    async def charge(self, conn: Conn, visitor: Visitor, kind: Kind, n: int = 1) -> None:
+    def _take_a_place_in_the_minute(self) -> None:
+        """At most ``questions_per_min`` in ANY 60 seconds (a token bucket would let almost
+        twice that through in its first minute)."""
+        now = self._monotonic()
+        while self._accepted and now - self._accepted[0] >= 60.0:
+            self._accepted.popleft()
+        if len(self._accepted) >= self._per_min:
+            seconds = retry_after_seconds(60.0 - (now - self._accepted[0]))
+            raise RateLimited(
+                f"The demo is busy. Ask again in {seconds} seconds.", retry_after_s=seconds
+            )
+        self._accepted.append(now)
+
+    async def charge(self, conn: Conn, visitor: Visitor, kind: Kind, n: int = 1) -> Receipt | None:
         """Count ``n`` on all three scopes, inside the caller's transaction.
 
         Raises DailyLimit or RateLimited; the caller's transaction must then roll back, which
         also undoes the scopes already counted.
         """
         if n <= 0:
-            return
+            return None
         day, seconds = await repo.pacific_day(conn, None if self.clock is None else self.clock())
         scopes: tuple[tuple[Scope, str], ...] = (
             ("owner", visitor.owner),
@@ -96,12 +132,15 @@ class Quota:
                     retry_after_s=seconds,
                 )
         if kind == "questions":  # only an accepted question takes one of the minute's places
-            wait = self._minute.acquire("*", "questions", time.monotonic())
-            if wait > 0:
-                seconds = retry_after_seconds(wait)
-                raise RateLimited(
-                    f"The demo is busy. Ask again in {seconds} seconds.", retry_after_s=seconds
-                )
+            self._take_a_place_in_the_minute()
+        return Receipt(day, scopes, kind, n)
+
+    async def refund(self, conn: Conn, receipt: Receipt, n: int) -> None:
+        """Give ``n`` of a charge back, to the day and subjects that were charged."""
+        for scope, subject in receipt.subjects:
+            await repo.take_back(
+                conn, day=receipt.day, scope=scope, subject=subject, kind=receipt.kind, n=n
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,5 +150,8 @@ class Meter:
     quota: Quota
     visitor: Visitor
 
-    async def charge(self, conn: Conn, kind: Kind, n: int = 1) -> None:
-        await self.quota.charge(conn, self.visitor, kind, n)
+    async def charge(self, conn: Conn, kind: Kind, n: int = 1) -> Receipt | None:
+        return await self.quota.charge(conn, self.visitor, kind, n)
+
+    async def refund(self, conn: Conn, receipt: Receipt, n: int) -> None:
+        await self.quota.refund(conn, receipt, n)

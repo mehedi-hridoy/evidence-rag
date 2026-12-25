@@ -48,6 +48,7 @@ class Access(Enum):
 
 # Route paths without the /api/v1 prefix.
 DEMO_ROUTES: Mapping[tuple[str, str], Access] = {
+    ("GET", "/alive"): Access.OPEN,
     ("GET", "/health"): Access.OPEN,
     ("DELETE", "/my-data"): Access.OWN,
     ("GET", "/collections"): Access.READ,

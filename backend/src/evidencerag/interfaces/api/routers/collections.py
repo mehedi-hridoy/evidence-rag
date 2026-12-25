@@ -149,6 +149,7 @@ async def upload_documents(
             abandoned=partial(_disconnected, request),
             deadline_s=UPLOAD_DEADLINE_S,
             memory_bytes=settings.parse_memory_mb * 1024 * 1024,
+            parse_timeout_s=settings.demo_parse_timeout_s if settings.demo else None,
             cap=request.app.state.passage_cap,
             meter=meter(request),
         )

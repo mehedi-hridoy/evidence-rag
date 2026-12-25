@@ -147,18 +147,40 @@ Uploads are one file at a time:
 |---|---|
 | `EVIDENCERAG_DEMO_MAX_FILE_BYTES` | `5242880` |
 | `EVIDENCERAG_DEMO_MAX_PDF_PAGES` | `40` |
+| `EVIDENCERAG_DEMO_PARSE_TIMEOUT_S` (reading one file) | `90` |
 | `EVIDENCERAG_DEMO_MAX_PASSAGES_PER_FILE` | `60` |
 | `EVIDENCERAG_DEMO_EMBED_BATCH` | `20` |
 | `EVIDENCERAG_DEMO_EMBED_PASSAGES_PER_MIN` | `60` |
 
 `EVIDENCERAG_PARSE_MEMORY_MB` (default `1024`, in every mode) caps each process that reads a
-PDF or a large text file. There can be two at once, so on a 512 MB server set `256`.
+PDF or a large text file. There can be two at once, so on a 512 MB server set `128`.
+
+A file is counted when reading starts. It is given back only if it turns out within 10
+seconds to be a duplicate or too long; a file that cannot be read, or an upload the visitor abandons, stays counted.
 
 A chat is deleted 7 days after its last message and a collection 7 days after its last upload,
 once no chat uses it (30 days for accounts). What a visitor deletes, and "Delete my data", goes
 at the next sweep. The sweep runs when the API starts and every hour while it is awake. Samples
-and your own data are never touched. A database provider's history or backups keep deleted rows
-until their own retention ends.
+and your own data are never touched. Vectors of a build that was cancelled stay up to 2 days.
+A database provider's history or backups keep deleted rows until their own retention ends.
+
+### On a free host (Render and Neon)
+
+- `EVIDENCERAG_WARMUP_ENABLED=false`: no model calls at every start.
+- Use a new, empty Neon database, and its **direct** connection string, not the pooled one (the
+  API keeps its own pool and holds session locks, which a transaction pooler breaks).
+- Health check path: `/api/v1/alive`. It answers without the database. `/api/v1/health` queries
+  it, so a check every few seconds would never let the free database sleep. A cron job may call
+  `/api/v1/alive` every 10 minutes to keep the host awake; the database still sleeps, apart from
+  the hourly sweep.
+
+### Before opening the demo
+
+Check the visitor's address is read correctly. Ask a question from two different internet
+connections (say home and a phone's mobile data): `SELECT DISTINCT subject FROM usage WHERE
+scope = 'network';` must show two rows. Then send a request with a forged header
+(`X-Forwarded-For: 203.0.113.9`): there must be no third row. One row for both means the proxy is
+missing from `EVIDENCERAG_TRUSTED_PROXIES`; a row with the forged address means it lists too much.
 
 ## Upgrading the Postgres image (18.2 to 18.7, #204)
 Same major version and same Debian release, so an existing `pgdata` volume starts on the new image without a dump and restore, and no reindex is needed. Take a backup first, outside the repo.

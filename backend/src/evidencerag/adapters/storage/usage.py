@@ -38,6 +38,15 @@ async def add(
     return await cur.fetchone() is not None
 
 
+async def take_back(conn: Conn, *, day: date, scope: str, subject: str, kind: str, n: int) -> None:
+    """Undo ``n`` of an earlier ``add``, never below 0."""
+    await conn.execute(
+        "UPDATE usage SET used = GREATEST(used - %s, 0)"
+        " WHERE day = %s AND scope = %s AND subject = %s AND kind = %s",
+        (n, day, scope, subject, kind),
+    )
+
+
 async def used(conn: Conn, *, day: date, scope: str, subject: str, kind: str) -> int:
     cur = await conn.execute(
         "SELECT used FROM usage WHERE day = %s AND scope = %s AND subject = %s AND kind = %s",

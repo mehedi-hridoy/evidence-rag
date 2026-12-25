@@ -99,6 +99,9 @@ class IndexBuildOut(BaseModel):
     created_at: datetime
     finished_at: datetime | None
     error: str | None = Field(default=None, description="Why a failed build failed, for people.")
+    error_code: Literal["daily_limit", "failed"] | None = Field(
+        default=None, description="daily_limit: retrying now is useless."
+    )
 
 
 class IndexBuildListOut(BaseModel):
