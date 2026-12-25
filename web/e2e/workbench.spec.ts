@@ -1,34 +1,42 @@
-import { expect, test } from "./helpers";
+import { ask, expect, seedIndexedCollection, test } from "./helpers";
 import type { GoldenDraft, TraceView } from "../lib/workbench-api";
 
-const PAGES: [string, string, RegExp][] = [
-  ["/workbench/runs", "Runs", /No runs yet|Created/],
-  ["/workbench/compare", "Compare", /Choose run A and run B/],
-  ["/workbench/configs", "Configs", /No configs yet|Hash/],
-];
-
-for (const [path, title, body] of PAGES) {
-  test(`workbench ${path} renders without console errors`, async ({ page, consoleErrors }) => {
-    await page.goto(path);
-    await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-    await expect(page.getByRole("main")).toContainText(body);
-    await expect(page.getByRole("status")).toHaveCount(0);
-    expect(consoleErrors).toEqual([]);
-  });
-}
-
-test("/workbench redirects to runs", async ({ page }) => {
-  await page.goto("/workbench");
-  await expect(page).toHaveURL(/\/workbench\/runs$/);
+test("old workbench addresses lead to the results dashboard", async ({ page }) => {
+  await page.goto("/workbench/runs");
+  await expect(page).toHaveURL(/\/workbench\/results$/);
 });
 
-test("empty states render when the api has no runs", async ({ page, request }) => {
-  const runs = await request.get("http://127.0.0.1:8000/api/v1/runs");
-  test.skip((await runs.json()).items.length > 0, "stack already has runs");
-  await page.goto("/workbench/runs");
-  await expect(page.getByText("No runs yet.")).toBeVisible();
-  await page.goto("/workbench/compare");
-  await expect(page.getByText("Choose run A and run B to compare.")).toBeVisible();
+test("results dashboard renders without console errors", async ({ page, consoleErrors }) => {
+  await page.goto("/workbench/results");
+  await expect(page.getByRole("heading", { level: 1, name: "Test results" })).toBeVisible();
+  await expect(page.getByRole("main")).toContainText(/No tests have been run yet|Which search finds the right text/);
+  await expect(page.getByRole("status")).toHaveCount(0);
+  expect(consoleErrors).toEqual([]);
+});
+
+test("a question can be followed live, then replayed from its stored steps", async ({ page, consoleErrors }) => {
+  const name = `live-${Date.now()}`;
+  await seedIndexedCollection(page, name);
+  await page.goto("/workbench");
+  await page.getByRole("button", { name: /^Collection:/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name }).click();
+  await ask(page, "What is the refund window?");
+
+  const steps = page.getByRole("main").getByRole("list").filter({ has: page.getByRole("heading", { name: "Search the documents" }) });
+  await expect(steps.getByText(/Compared the question with all \d+ passages/)).toBeVisible({ timeout: 30_000 });
+  await expect(steps.locator('li[data-state="done"]')).toHaveCount(4, { timeout: 30_000 });
+  await expect(page.getByRole("img", { name: /were given to the model/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Continue in chat" })).toBeVisible();
+
+  // A citation points out its passage, in the list as well.
+  await steps.getByRole("button", { name: "c1", exact: true }).first().click();
+  await expect(steps.locator('button[aria-pressed="true"]').first()).toBeVisible();
+
+  await page.getByRole("link", { name: "All recorded data" }).click();
+  await expect(page).toHaveURL(/\/workbench\/traces\//);
+  await expect(page.getByRole("button", { name: "Replay" })).toBeEnabled({ timeout: 15_000 });
+  await expect(page.locator('li[data-state="done"]')).toHaveCount(4);
+  expect(consoleErrors).toEqual([]);
 });
 
 test("unknown run and trace show an error notice, not a crash", async ({ page }) => {

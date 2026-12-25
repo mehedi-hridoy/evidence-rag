@@ -1,40 +1,22 @@
+import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { AppShell } from "@/components/app-shell";
-import { cn } from "@/lib/utils";
+import { RESULTS_PATH } from "@/lib/routes";
 import { ApiError, type Metric, type Verdict } from "@/lib/workbench-api";
 
-export function WorkbenchNav({ current }: { current: string }) {
-  const items = [
-    ["/workbench/runs", "Runs"],
-    ["/workbench/compare", "Compare"],
-    ["/workbench/configs", "Configs"],
-  ];
-  return (
-    <nav className="mb-5 flex gap-1 border-b border-line text-sm" aria-label="Workbench">
-      {items.map(([href, label]) => (
-        <Link
-          key={href}
-          href={href}
-          aria-current={current === href ? "page" : undefined}
-          className={cn(
-            "-mb-px border-b-2 px-3 py-2 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-neutral-500",
-            current === href ? "border-foreground font-medium" : "border-transparent text-muted hover:text-foreground",
-          )}
-        >
-          {label}
-        </Link>
-      ))}
-    </nav>
-  );
-}
-
-export function Page({ current, title, children }: { current: string; title: string; children: ReactNode }) {
+/** A detail page of the workbench, with the way back to the dashboard. */
+export function Page({ title, children }: { title: string; children: ReactNode }) {
   return (
     <AppShell title={title}>
       <div className="min-w-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-6xl px-4 pb-10">
-          <WorkbenchNav current={current} />
+          <Link
+            href={RESULTS_PATH}
+            className="-ml-1 mb-4 inline-flex items-center gap-1 rounded-lg px-1 py-1 text-sm text-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-neutral-500"
+          >
+            <ChevronLeft className="h-4 w-4" /> Test results
+          </Link>
           {children}
         </div>
       </div>

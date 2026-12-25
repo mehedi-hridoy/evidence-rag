@@ -4,8 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import { CompareView } from "@/components/workbench/compare-view";
-import { Empty, ErrorNotice, Loading, Page, fmtDate, metricLabel, SELECT } from "@/components/workbench/common";
-import { BUDGETS, THETAS, getComparison, listRuns } from "@/lib/workbench-api";
+import { Empty, ErrorNotice, Loading, Page, metricLabel, SELECT } from "@/components/workbench/common";
+import { BUDGETS, THETAS, getComparison } from "@/lib/workbench-api";
 
 const METRICS = ["recall_at_budget", "hit_at_budget", "mrr_at_k", "budget_fill"];
 
@@ -22,31 +22,15 @@ function CompareInner() {
     n.set(k, v);
     router.replace(`/workbench/compare?${n}`);
   };
-  const runs = useQuery({ queryKey: ["wb", "runs"], queryFn: () => listRuns() });
   const ready = Boolean(a && b);
   const cmp = useQuery({
     queryKey: ["wb", "compare", a, b, metric, budget, theta],
     queryFn: () => getComparison(a, b, { metric, budget, theta }),
     enabled: ready,
   });
-  const select = (label: string, key: string, value: string) => (
-    <label className="text-sm">
-      {label}{" "}
-      <select className={SELECT} value={value} onChange={(e) => set(key, e.target.value)}>
-        <option value="">Select...</option>
-        {runs.data?.items.map((r) => (
-          <option key={r.id} value={r.id}>
-            {fmtDate(r.created_at)} {r.config.name ?? r.config.hash.slice(0, 8)}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
   return (
-    <Page current="/workbench/compare" title="Compare runs">
+    <Page title="Compare two test runs">
       <div className="mb-4 flex flex-wrap gap-4">
-        {select("Run A", "a", a)}
-        {select("Run B", "b", b)}
         <label className="text-sm">
           Metric{" "}
           <select className={SELECT} value={metric} onChange={(e) => set("metric", e.target.value)}>
@@ -74,8 +58,7 @@ function CompareInner() {
           </select>
         </label>
       </div>
-      {runs.isError && <ErrorNotice error={runs.error} />}
-      {!ready && <Empty>Choose run A and run B to compare.</Empty>}
+      {!ready && <Empty>Pick a comparison on the test results page.</Empty>}
       {ready && cmp.isPending && <Loading what="comparison" />}
       {cmp.isError && <ErrorNotice error={cmp.error} />}
       {cmp.data && <CompareView data={cmp.data} />}

@@ -15,6 +15,14 @@
   /* Evidence: the citation chips and the highlight they open share this colour, nothing else does. */
   --evidence: #fdeeb5;
   --evidence-ink: #5c4300;
+  /* Charts: one blue ramp, dark to light. Bad is for wrong answers only. */
+  --viz: #257de0;
+  --viz-1: #0e3d7e;
+  --viz-2: #1b64be;
+  --viz-3: #338ced;
+  --viz-4: #84b9f3;
+  --viz-bad: #dc3c3d;
+  --viz-rest: #a3a3a3;
 }
 
 @theme inline {
@@ -29,6 +37,13 @@
   --color-line: var(--line);
   --color-evidence: var(--evidence);
   --color-evidence-ink: var(--evidence-ink);
+  --color-viz: var(--viz);
+  --color-viz-1: var(--viz-1);
+  --color-viz-2: var(--viz-2);
+  --color-viz-3: var(--viz-3);
+  --color-viz-4: var(--viz-4);
+  --color-viz-bad: var(--viz-bad);
+  --color-viz-rest: var(--viz-rest);
   --font-sans: var(--font-geist-sans), var(--font-noto-bengali);
   --font-mono: var(--font-geist-mono), var(--font-noto-bengali);
 }
@@ -46,6 +61,13 @@
     --line: #424242;
     --evidence: #55430f;
     --evidence-ink: #fbe08c;
+    --viz: #338ced;
+    --viz-1: #9dc8f7;
+    --viz-2: #519ced;
+    --viz-3: #2370cd;
+    --viz-4: #1757ac;
+    --viz-bad: #eb6263;
+    --viz-rest: #7a7a7a;
   }
 }
 

@@ -318,3 +318,87 @@ async def answer_items(
         if metric is not None:
             item.values[metric] = value
     return list(by_q.values())
+
+
+async def build_chunkers(conn: Conn, build_ids: Sequence[UUID]) -> dict[UUID, dict[str, Any]]:
+    cur = await conn.execute(
+        "SELECT id, chunker_config FROM index_builds WHERE id = ANY(%s)", (list(build_ids),)
+    )
+    return {r[0]: r[1] for r in await cur.fetchall()}
+
+
+@dataclass(frozen=True, slots=True)
+class GradedRow:
+    question_id: str
+    answerable: bool | None
+    abstained: bool | None  # None: answer metrics not computed yet
+    grades: dict[str, float | None]  # judge model -> correctness (0, 0.5 or 1)
+
+
+async def graded_rows(
+    conn: Conn,
+    run_id: UUID,
+    *,
+    answer_version: int,
+    answer_params_hash: str,
+    judge_metric: str,
+    judge_version: int,
+    rubric_version: int,
+) -> list[GradedRow]:
+    """Done items of an answer run with the stored refusal flag and the judges' grades."""
+    cur = await conn.execute(
+        "SELECT ri.question_id, ri.answerable, ab.value,"
+        " jsonb_object_agg(jc.params ->> 'judge_model', jc.value)"
+        "   FILTER (WHERE jc.trace_id IS NOT NULL)"
+        " FROM run_items ri"
+        " LEFT JOIN metric_values ab ON ab.trace_id = ri.trace_id AND ab.metric = 'abstained'"
+        "  AND ab.metric_version = %s AND ab.params_hash = %s"
+        " LEFT JOIN metric_values jc ON jc.trace_id = ri.trace_id AND jc.metric = %s"
+        "  AND jc.metric_version = %s AND (jc.params ->> 'rubric_version')::int = %s"
+        " WHERE ri.run_id = %s AND ri.status = 'done'"
+        " GROUP BY ri.question_id, ri.answerable, ab.value ORDER BY ri.question_id",
+        (answer_version, answer_params_hash, judge_metric, judge_version, rubric_version, run_id),
+    )
+    return [
+        GradedRow(r[0], r[1], None if r[2] is None else r[2] > 0, r[3] or {})
+        for r in await cur.fetchall()
+    ]
+
+
+@dataclass(frozen=True, slots=True)
+class StepTimes:
+    n: int
+    search_ms: float | None
+    first_word_ms: float | None
+    writing_ms: float | None
+    check_ms: float | None
+
+
+async def median_step_times(conn: Conn, run_id: UUID) -> StepTimes:
+    """Median time of each step over the run's answers. Replayed (cached) answers are left out:
+    their times say nothing about the model."""
+    cur = await conn.execute(
+        """
+SELECT count(*),
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY search),
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY first_token),
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY total - first_token),
+       percentile_cont(0.5) WITHIN GROUP (ORDER BY checking)
+FROM (
+  SELECT COALESCE((t.stages #>> '{vector,ms}')::float8, 0)
+       + COALESCE((t.stages #>> '{bm25,ms}')::float8, 0)
+       + COALESCE((t.stages #>> '{fused,ms}')::float8, 0)
+       + COALESCE((t.stages #>> '{reranked,ms}')::float8, 0) AS search,
+         (t.stages #>> '{generate,first_token_ms}')::float8 AS first_token,
+         (t.stages #>> '{generate,total_ms}')::float8 AS total,
+         (t.stages #>> '{verify,ms}')::float8 AS checking
+  FROM run_items ri JOIN traces t ON t.id = ri.trace_id
+  WHERE ri.run_id = %s AND ri.status = 'done' AND t.stages #>> '{generate,first_token_ms}' <> ''
+    AND NOT EXISTS (SELECT 1 FROM llm_calls c
+                    WHERE c.trace_id = t.id AND c.stage = 'generate' AND c.cache_hit)
+) s""",
+        (run_id,),
+    )
+    row = await cur.fetchone()
+    assert row is not None
+    return StepTimes(*row)

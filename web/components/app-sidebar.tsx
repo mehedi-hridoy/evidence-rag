@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { FileText, FlaskConical, PanelLeftClose, Search, SquarePen } from "lucide-react";
+import { ChartNoAxesColumn, FileText, PanelLeftClose, Search, SquarePen, Waypoints } from "lucide-react";
 import { listConversations } from "@/lib/api";
 import { groupByDate } from "@/lib/group-conversations";
-import { newChatPath } from "@/lib/routes";
+import { LIVE_PATH, RESULTS_PATH, newChatPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { ChatRow } from "@/components/chat-row";
 
@@ -104,8 +104,11 @@ export function AppSidebar({
         <Link href="/collections" className={row} onClick={onNavigate}>
           <FileText className="h-4 w-4" /> Documents
         </Link>
-        <Link href="/workbench" className={row} onClick={onNavigate}>
-          <FlaskConical className="h-4 w-4" /> Workbench
+        <Link href={LIVE_PATH} className={row} onClick={onNavigate}>
+          <Waypoints className="h-4 w-4" /> How it works
+        </Link>
+        <Link href={RESULTS_PATH} className={row} onClick={onNavigate}>
+          <ChartNoAxesColumn className="h-4 w-4" /> Test results
         </Link>
       </nav>
     </div>

@@ -27,7 +27,7 @@ export default function RunDetailPage() {
   const rows = items.data?.pages.flatMap((p) => p.items) ?? [];
   const d = run.data;
   return (
-    <Page current="/workbench/runs" title="Run">
+    <Page title="Test run">
       {run.isPending && <Loading what="run" />}
       {run.isError && <ErrorNotice error={run.error} />}
       {d && (
