@@ -1,5 +1,6 @@
 /** Google Identity Services, for the optional "Continue with Google" of the demo (ADR-0069). */
-export const GOOGLE_SCRIPT = "https://accounts.google.com/gsi/client";
+// hl: else the button is in the language of the visitor's country, not that of the page.
+export const GOOGLE_SCRIPT = "https://accounts.google.com/gsi/client?hl=en";
 
 export interface GoogleId {
   initialize(options: {

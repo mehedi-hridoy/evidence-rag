@@ -11,6 +11,7 @@ import { AccountControls } from "@/components/account-controls";
 import { ChatRow } from "@/components/chat-row";
 import { DeleteMyData } from "@/components/delete-my-data";
 import { useLeaveDemo } from "@/components/demo-gate";
+import { REPO } from "@/components/welcome";
 
 const row =
   "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500";
@@ -120,6 +121,14 @@ export function AppSidebar({
       </nav>
       {leaveDemo && (
         <>
+          <a
+            className="self-start rounded-lg px-2.5 py-2 text-xs text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500"
+            href={REPO}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Source code
+          </a>
           <AccountControls />
           <DeleteMyData onDeleted={leaveDemo} />
         </>

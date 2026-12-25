@@ -52,7 +52,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${V1}${path}`, withAuth(init));
   } catch {
-    throw new ApiError(0, "network_error", "Cannot reach the API server", true);
+    throw new ApiError(0, "network_error", "Cannot reach the server. If this keeps happening, something in your text or file may be blocked on the way.", true);
   }
   if (!res.ok) {
     const error = await toError(res);

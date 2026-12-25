@@ -164,13 +164,13 @@ Reports: [experiments](experiments/README.md).
 ## The public demo
 
 With `EVIDENCERAG_DEMO=true` strangers can share one instance ([ADR-0069](adr/0069-private-spaces-limits-and-login-for-the-public-demo.md)).
-**It is not online yet.**
+It is online at [evidencerag.vercel.app](https://evidencerag.vercel.app).
 
 | Part | State |
 |---|---|
 | Private space for each visitor without sign-up; shared read-only samples; every route closed unless listed | done |
 | Daily limits, small uploads, deletion after about a week | done, [#257](https://github.com/mehedi-hridoy/evidence-rag/pull/257) |
-| Optional Google login to keep a space longer | planned |
-| Free hosting: Vercel, Render, Neon and Google's Gemini | planned, [#250](https://github.com/mehedi-hridoy/evidence-rag/issues/250) |
+| Optional Google login to keep a space longer | built; switched on once the site is registered at Google |
+| Free hosting: Vercel, Render, Neon and Google's Gemini | done, [deploy.md](deploy.md) |
 
-The demo will send questions and documents to Google. With the local model, they stay on your computer.
+The demo sends questions and documents to Google. With the local model, they stay on your computer.

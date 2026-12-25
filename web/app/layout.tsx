@@ -30,7 +30,7 @@ const notoBengali = localFont({
 
 export const metadata: Metadata = {
   title: "EvidenceRAG",
-  description: "Evidence-grounded answers over your documents",
+  description: "Ask your documents and check every answer against the passage it came from.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
