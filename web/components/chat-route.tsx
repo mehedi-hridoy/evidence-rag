@@ -129,7 +129,7 @@ export function ChatRoute() {
   if (collections.isError) {
     notice = (
       <span role="alert">
-        Could not load collections.{" "}
+        Could not load collections: {collections.error.message}{" "}
         <button type="button" className="underline" onClick={() => void collections.refetch()}>
           Retry
         </button>

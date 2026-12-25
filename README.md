@@ -21,11 +21,13 @@ These come from [PRD §1](docs/PRD.md) and are not negotiable.
 ## Features on `dev` today
 
 Chat app (Next.js, `web/`)
-- Collections: create, rename, delete; upload Markdown documents; delete documents (refused while an index build uses them, ADR-0029).
+- Collections: create, rename, delete; upload Markdown, TXT and PDF documents (PDFs up to 20 MB); delete documents (refused while an index build uses them, ADR-0029).
 - Index builds: immutable, idempotent builds per collection (ADR-0027), triggered from the UI, API or CLI.
 - Streaming chat over SSE with replay, stop (cancel) mid-generation, conversation history and follow-up turns with a windowed history.
 - Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage (`GET /documents/{id}/passages`).
 - Explicit abstention phrase when no evidence is retrieved (ADR-0032).
+- Regenerate an answer, follow-up query rewrite, a per-sentence answer verifier.
+- Rename, delete and search chats; attach files from the composer.
 - Links from chat answers to their traces.
 
 Workbench (`/workbench`: runs, run detail, compare, traces, configs)
@@ -39,34 +41,53 @@ Retrieval and core (written in plain Python + NumPy, no RAG frameworks)
 - Fixed-size token chunker with overlap; evidence-span resolution to character offsets.
 - pgvector exact search and a NumPy exact-cosine reference.
 - BM25 with its own tokenizer and inverted index, RRF fusion and a hybrid retriever (ADR-0034, ADR-0035).
+- Cross-encoder reranker.
 - Deterministic dev/test golden split (ADR-0024); agent-drafted, user-curated golden candidates for corpus A (ADR-0023). The golden set is **not frozen yet**.
 
 Platform
 - FastAPI, PostgreSQL + pgvector, plain SQL (psycopg 3), numbered migrations, structured JSON logs, request IDs, a uniform error envelope.
 - OpenAI-compatible LLM client with streaming, retries before the first token and a cache for evaluation; deterministic fake LLM and fake embedder for tests and demos.
 - e5-small embedder pinned by ADR-0026 (optional image build).
+- Optional access keys, rate limits and a Caddy TLS proxy for production.
 - Docker Compose profile for the full stack ([docs/deploy.md](docs/deploy.md)).
-
-### In progress
-
-Being built by other branches at the time of writing; no promises about contents or timing.
-TXT and PDF parsers, a reranker, regenerate, query rewrite, the answer verifier, access keys and a TLS proxy.
 
 ## Quick start
 
-Docker only:
+**The default LLM is a fake.** Without configuration (`EVIDENCERAG_LLM_PROVIDER=fake`) you can
+exercise upload, index build, streaming and citations, but the answers are not real.
+
+### Local use: `scripts/start.sh`
+
+Needs Docker, [uv](https://docs.astral.sh/uv/) and Node 20.9 or newer (PATH or nvm). It runs the
+database and the local model (Ollama) in Docker, and the API and web app on the host.
+
+```bash
+# once: download and register the model (about 2.7 GB)
+docker compose up -d --wait llm
+(cd backend && uv sync && uv run evidencerag llm setup --only erag-qwen3.5-4b-q4km)
+
+scripts/start.sh
+```
+
+Open http://localhost:3000. Ctrl-C stops the API and web app; `docker compose stop db llm` stops
+the rest. The script uses the real embedder and the local model. To use another
+OpenAI-compatible endpoint, set `EVIDENCERAG_LLM_BASE_URL`, `EVIDENCERAG_LLM_API_KEY` and
+`EVIDENCERAG_LLM_MODEL` in `backend/.env`.
+
+### Everything in Docker
 
 ```bash
 docker compose -p evidence-rag --profile app up -d --build
 ```
 
-Open http://localhost:3000. Health: http://127.0.0.1:8000/api/v1/health.
+This uses the fake LLM and fake embedder unless configured below. Health:
+http://127.0.0.1:8000/api/v1/health. **Rebuild the images after every pull** (`up -d --build`):
+an old image refuses to start against a newer database.
 
-Out of the box the stack uses a **fake LLM and fake embedder**, so you can exercise upload, index
-build and chat streaming with citations without any keys. Answers from the fake LLM are not
-meaningful; configure a real LLM below for real answers.
+A production instance with the local model needs a machine with at least 8 GB of RAM
+([docs/deploy.md](docs/deploy.md)).
 
-Local development (Postgres in Docker, API on the host):
+### Development with reload
 
 ```bash
 docker compose up -d db            # Postgres + pgvector on localhost:5434

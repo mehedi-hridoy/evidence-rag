@@ -1,6 +1,22 @@
 # Running the full stack
 
-One machine, Docker only:
+**The default LLM is a fake** (`EVIDENCERAG_LLM_PROVIDER=fake`): everything works, but the answers
+are placeholders. Production with the local model needs at least 8 GB of RAM. **Images must be
+rebuilt after every pull** (`up -d --build`): an old image refuses to start against a newer database.
+
+## Local use
+
+    scripts/start.sh
+
+db and llm run in Docker, api and web on the host (the api's torch models and the LLM do not both
+fit in a small Docker VM). Needs Docker, uv and Node 20.9 or newer. Set the model up once with
+`evidencerag llm setup` (the script prints the exact command if it is missing). Values in the
+environment or `backend/.env` win over the script's defaults and `deploy/llm/local.env`; set
+`EVIDENCERAG_LLM_BASE_URL` to use another OpenAI-compatible endpoint.
+
+## Docker only
+
+One machine:
 
     docker compose --profile app up -d --build
     # web: http://127.0.0.1:3000   api: http://127.0.0.1:8000/api/v1/health

@@ -45,7 +45,25 @@ export function remarkSanitizeModelOutput() {
   return (tree: MdNode) => walk(tree, 0);
 }
 
-const REMARK = [remarkGfm, remarkSanitizeModelOutput, remarkCitations];
+const isChip = (n: MdNode | undefined) => n?.type === "link" && !!n.url?.startsWith("cite:");
+
+/**
+ * Runs AFTER remarkCitations. Models write "[c1], [c3]", which would leave commas between the chips
+ * that wrap onto their own line. Only a comma with a chip on both sides is dropped, at render time.
+ */
+function remarkJoinCitations() {
+  const walk = (node: MdNode) => {
+    node.children?.forEach((child, i, all) => {
+      if (child.type !== "text") walk(child);
+      else if (/^\s*,\s*$/.test(child.value ?? "") && isChip(all[i - 1]) && isChip(all[i + 1])) {
+        child.value = " ";
+      }
+    });
+  };
+  return walk;
+}
+
+const REMARK = [remarkGfm, remarkSanitizeModelOutput, remarkCitations, remarkJoinCitations];
 const MARKER = /^c\d+$/;
 
 /** Falls back to plain text if rendering throws (e.g. stack overflow on hostile input). */
