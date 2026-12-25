@@ -1,4 +1,4 @@
-"""Sentence windows and their ranking (ADR-0052). Expected values are hand-worked."""
+"""Sentence windows and their ranking (ADR-0052, ADR-0055). Expected values are hand-worked."""
 
 import pytest
 
@@ -19,11 +19,30 @@ def test_short_passage_has_no_window_besides_itself() -> None:
 
 
 def test_markdown_lines_and_danda_are_sentences() -> None:
-    text = "## ছুটি\n\nবছরে ২২ দিন। আবেদন আগে।\n- Badges\n- Drills"
+    text = "বছরে ২২ দিন। আবেদন আগে।\n- Badges\n- Drills\n|a|b|"
     assert passage_windows(text, size=2, stride=2) == [
-        "## ছুটি\n\nবছরে ২২ দিন।",
-        "আবেদন আগে।\n- Badges",
-        "- Drills",
+        "বছরে ২২ দিন। আবেদন আগে।",
+        "- Badges\n- Drills",
+        "|a|b|",
+    ]
+
+
+def test_headings_are_left_out_and_never_spanned() -> None:
+    text = "# Policy\n\n## Leave\nA one. B two.\n\n### Remote ###\nC three.\n## End"
+    assert passage_windows(text) == ["A one. B two.", "C three."]
+
+
+def test_a_heading_over_one_short_section_still_gives_a_window() -> None:
+    assert passage_windows("## Leave\nA one.") == ["A one."]
+    assert passage_windows("# Only\n## Headings") == []
+
+
+def test_hash_signs_that_are_not_headings_stay() -> None:
+    text = "#tag one. Issue # 5 is open.\n####### seven"
+    assert passage_windows(text, size=1, stride=1) == [
+        "#tag one.",
+        "Issue # 5 is open.",
+        "####### seven",
     ]
 
 
@@ -33,7 +52,7 @@ def test_very_long_sentence_is_cut_at_whitespace_or_hard() -> None:
 
 
 @pytest.mark.parametrize(("size", "stride"), [(1, 1), (2, 1), (3, 2), (5, 3)])
-def test_windows_cover_all_text_and_stay_bounded(size: int, stride: int) -> None:
+def test_windows_cover_all_text_but_headings_and_stay_bounded(size: int, stride: int) -> None:
     head = "# Head\n\n" + " ".join(f"Item {i} is here." for i in range(23))
     text = head + "\n|a|b|\n" + "".join(f"{i:03}" for i in range(30))
     windows = passage_windows(text, size=size, stride=stride, max_unit_chars=40)
@@ -41,9 +60,11 @@ def test_windows_cover_all_text_and_stay_bounded(size: int, stride: int) -> None
     for w in windows:
         at = text.index(w)
         covered.update(range(at, at + len(w)))
-    assert all(ch.isspace() or i in covered for i, ch in enumerate(text))
-    # units: 1 heading + 23 sentences + 1 table row + 3 pieces of the 90 digits = 28
-    assert len(windows) <= 28 // stride + 1
+    body = len("# Head")
+    assert all(ch.isspace() or i in covered for i, ch in enumerate(text) if i >= body)
+    assert not covered & set(range(body))
+    # units: 23 sentences + 1 table row + 3 pieces of the 90 digits = 27
+    assert len(windows) <= 27 // stride + 1
 
 
 def test_bad_arguments_are_rejected() -> None:

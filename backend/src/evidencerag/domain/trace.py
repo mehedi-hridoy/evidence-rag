@@ -170,7 +170,7 @@ class VerifyStage:
     thresholds: tuple[tuple[str, float], ...] | None = None  # nli/fake, sorted by name
     prompt_version: int | None = None  # llm
     error: str | None = None  # e.g. parse_error: then ``verdicts`` is None
-    window_version: int | None = None  # nli/mnli/fake, how chunks were windowed (ADR-0052)
+    window_version: int | None = None  # nli/mnli/fake, how chunks were windowed (ADR-0052, 0055)
     verdicts: tuple[Verdict, ...] | None = None
 
     def __post_init__(self) -> None:

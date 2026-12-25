@@ -145,7 +145,7 @@ def test_identity_includes_thresholds_and_pins() -> None:
         "verifier": "fake",
         "model": None,
         "revision": None,
-        "window_version": 1,
+        "window_version": 2,
         "thresholds": {"supported": 0.7, "misattributed": 0.2},
     }
     llm_v = make_chat_verifier("llm", embedder="fake", llm=llm, llm_model="gemma", thresholds=t)
