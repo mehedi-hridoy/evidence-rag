@@ -6,6 +6,7 @@ from evidencerag.core.general import (
     MAX_TITLES,
     build_general_prompt,
     build_route_prompt,
+    is_bare_topic,
     is_general,
 )
 from evidencerag.domain.conversation import Turn
@@ -37,3 +38,38 @@ def test_the_general_prompt_keeps_the_conversation() -> None:
     assert [m.role for m in messages] == ["system", "user", "assistant", "user"]
     assert "Bangla script" not in messages[0].content
     assert "Bangla script" in build_general_prompt("tumi ki korte paro bolo", [])[0].content
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["sheikh hasina", "photosynthesis", "শেখ হাসিনা", "large language models"],
+)
+def test_a_name_or_topic_alone_is_bare(text: str) -> None:
+    assert is_bare_topic(text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "can I keep a dog in the flat?",
+        "who founded it",
+        "pets allowed?",
+        "কুকুর রাখা যাবে?",
+        "my salary",
+        "explain photosynthesis",
+        "শেখ হাসিনা কে",
+        "rent 2024",
+        "red green blue black white",
+    ],
+)
+def test_questions_and_requests_are_not_bare(text: str) -> None:
+    assert not is_bare_topic(text)
+
+
+def test_only_a_bare_topic_adds_the_hint() -> None:
+    plain = build_route_prompt("sheikh hasina", ["lease.pdf"])
+    hinted = build_route_prompt("sheikh hasina", ["lease.pdf"], bare=True)
+    assert hinted[0].content.startswith(plain[0].content)
+    assert "well-known" in hinted[0].content[len(plain[0].content) :]
+    assert hinted[1] == plain[1]

@@ -33,6 +33,7 @@ from evidencerag.core.general import (
     MAX_TITLES,
     build_general_prompt,
     build_route_prompt,
+    is_bare_topic,
     is_general,
 )
 from evidencerag.core.language import is_banglish, text_language
@@ -317,7 +318,14 @@ async def answer_question(
             except LookupError as exc:
                 raise EngineError(str(exc)) from exc
         # A distinctive word of the question that is in the files outweighs the model's guess.
-        general = chat_rules and await _is_general(deps, config, query, retrieved, filenames)
+        general = chat_rules and await _is_general(
+            deps,
+            config,
+            query,
+            retrieved,
+            filenames,
+            bare=is_bare_topic(question) and is_bare_topic(query),
+        )
         if general and await _lacks_a_word(deps, build, query):
             async with aclosing(
                 _answer_generally(
@@ -535,6 +543,8 @@ async def _is_general(
     query: str,
     retrieved: Retrieved,
     filenames: Sequence[str],
+    *,
+    bare: bool,
 ) -> bool:
     """Whether the message has nothing to do with the files. A good match is never put in doubt,
     and any failure means the files are searched."""
@@ -547,7 +557,7 @@ async def _is_general(
     try:
         async with asyncio.timeout(ROUTE_TIMEOUT_S):
             done = await deps.llm.complete(
-                list(build_route_prompt(query, filenames)),
+                list(build_route_prompt(query, filenames, bare=bare)),
                 config.model,
                 temperature=0.0,
                 max_tokens=16,  # one word; some hosted models return nothing under 8

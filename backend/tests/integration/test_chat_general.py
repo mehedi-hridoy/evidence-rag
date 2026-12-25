@@ -152,3 +152,31 @@ def test_a_failed_general_answer_is_still_marked(
         wait_status(migrated_db_url, gid, {"failed"})
     reason = scalar(migrated_db_url, "SELECT finish_reason FROM generations WHERE id = %s", gid)
     assert reason == "general"
+
+
+def test_the_router_decides_about_a_bare_name(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = Scripted("GENERAL", "Ada Lovelace was a mathematician.")
+    got = _ask(migrated_db_url, monkeypatch, llm, "ada lovelace")
+    assert _event(got, "message.completed")["finish_reason"] == "general"
+
+
+@pytest.mark.parametrize(
+    "question", ["pets allowed", "pets allowed?", "কুকুর রাখা যাবে?", "can I keep a dog?"]
+)
+def test_when_the_router_says_files_a_refusal_stands(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch, question: str
+) -> None:
+    llm = Scripted("FILES", *[ABSTAIN_PHRASE] * 3)
+    got = _ask(migrated_db_url, monkeypatch, llm, question)
+    assert _event(got, "message.completed")["finish_reason"] == "stop"
+    assert all(not f.data["general"] for f in got["events"] if f.event == "retrieval.completed")
+
+
+def test_with_routing_off_a_bare_name_is_only_searched(
+    migrated_db_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    llm = Scripted(ABSTAIN_PHRASE, ABSTAIN_PHRASE)
+    got = _ask(migrated_db_url, monkeypatch, llm, "ada lovelace", below="0")
+    assert _shown(got) == ABSTAIN_PHRASE

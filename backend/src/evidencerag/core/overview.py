@@ -16,7 +16,8 @@ _WORDS = (
     " explain describe tell give show write make create get"
     # what about
     " document documents doc docs pdf pdfs file files text report paper resume cv book article"
-    " contents content story main key important points point ideas idea takeaways topics topic"
+    " contents content story collection collections"
+    " main key important points point ideas idea takeaways topics topic"
     " bullet"
     # glue
     " a an the this that these those my our your its it all whole entire full uploaded attached"
@@ -28,6 +29,7 @@ _WORDS = (
     " ei ta ti tar er e ki ache ase dao den daw koro koren kore bolo bolun amake niye shongkhepe"
     # Bangla
     " সারাংশ সারমর্ম সারসংক্ষেপ সামারি সংক্ষেপে এই এ এটি এটা এটির এটার এর টি টা"
+    " কালেকশন কালেকশনটি কালেকশনে কালেকশনের ফাইলগুলো ফাইলগুলোতে ফাইলগুলোর নথিগুলো নথিগুলোতে"
     " ফাইল ফাইলটি ফাইলটা ফাইলটির ফাইলটার ফাইলে ফাইলের নথি নথিটি নথিটির নথির নথিতে নথিটিতে"
     " ডকুমেন্ট ডকুমেন্টটি ডকুমেন্টটির ডকুমেন্টের ডকুমেন্টে পিডিএফ পিডিএফটি পিডিএফটির পিডিএফের পিডিএফে"
     " একটি একটা আমাকে মূল প্রধান বিষয় বিষয়গুলো কথা কথাগুলো কী কি নিয়ে আছে লেখা এখানে পুরো সব"
@@ -37,7 +39,10 @@ _SUMMARY = re.compile(
     r"\b(?:summar\w*|overview|gist|tldr|tl dr|outline)\b"
     r"|(?:^| )(?:সারাংশ|সারমর্ম|সারসংক্ষেপ|সামারি|সংক্ষেপে|shongkhepe)(?: |$)"
 )
-_DOCUMENT = r"(?:documents?|docs?|pdfs?|files?|text|report|paper|resume|cv|book|article|contents?)"
+_DOCUMENT = (
+    r"(?:documents?|docs?|pdfs?|files?|text|report|paper|resume|cv|book|article|contents?"
+    r"|collections?)"
+)
 _ABOUT = re.compile(
     rf"\b(?:explain|describe) .*{_DOCUMENT}\b"
     rf"|\bwhat(?:s| is| are| does| do)?\b.*\b{_DOCUMENT}\b.*\b(?:about|say|says|contain|contains)\b"
@@ -48,7 +53,8 @@ _ABOUT = re.compile(
     r"|\b(?:main|key|important) (?:points?|ideas?|topics?|takeaways)\b"
     r"|\bki (?:ache|ase|niye)\b"
     r"|মূল (?:বিষয়|বিষয়গুলো|কথা|কথাগুলো)|প্রধান (?:বিষয়|বিষয়গুলো)"
-    r"|(?:ফাইলে|ফাইলটি|নথিতে|নথিটিতে|নথিটি|ডকুমেন্টে|পিডিএফে|এখানে|এটি|এটা) (?:কী|কি) (?:আছে|নিয়ে|লেখা)"
+    r"|(?:ফাইলে|ফাইলটি|ফাইলগুলো|ফাইলগুলোতে|কালেকশন|কালেকশনটি|কালেকশনে|নথিগুলো|নথিগুলোতে"
+    r"|নথিতে|নথিটিতে|নথিটি|ডকুমেন্টে|পিডিএফে|এখানে|এটি|এটা) (?:কী|কি) (?:আছে|নিয়ে|লেখা)"
 )
 # "what does it say about X" asks for one thing, even when X is a listed word ("about it", "about
 # leave" with a leave.pdf). "An overview about this" and "tell me about this" do not.
@@ -59,7 +65,14 @@ _ABOUT_ONE_THING = re.compile(
 )
 # "summerize", "summery", "sumarise", "summarrize".
 _MISSPELT = re.compile(r"^sum+[aeiou]?r+([iye]\w*)$")
-_ALL = re.compile(r"\b(?:documents|docs|pdfs|files|all)\b|(?:^| )সব(?: |$)")
+_ALL = re.compile(
+    r"\b(?:documents|docs|pdfs|files|collections?|all)\b"
+    r"|(?:^| )(?:সব|(?:ফাইলগুলো|নথিগুলো|কালেকশন)\S*)(?: |$)"
+)
+# "in 1 line", "in two sentences": how long, not what about.
+_LENGTH = re.compile(
+    r"\b(?:\d{1,3}|an?|one|two|three|four|five|ten) (?:lines?|sentences?|words?|bullets?|points?)\b"
+)
 
 
 def _normalise(text: str) -> str:
@@ -71,6 +84,7 @@ def _normalise(text: str) -> str:
 _LISTED = frozenset(_normalise(word) for word in _WORDS.split())
 _SUMMARY_N = re.compile(unicodedata.normalize("NFC", _SUMMARY.pattern))
 _ABOUT_N = re.compile(unicodedata.normalize("NFC", _ABOUT.pattern))
+_ALL_N = re.compile(unicodedata.normalize("NFC", _ALL.pattern))
 
 
 def _titles(filename: str) -> Iterator[tuple[str, bool]]:
@@ -116,6 +130,7 @@ def match_overview(text: str, filenames: Sequence[str]) -> tuple[int, ...] | Non
     otherwise the newest one.
     """
     message, named = name_documents(text, filenames)
+    message = _LENGTH.sub(" ", message)
     words = ["summarise" if _MISSPELT.match(w) else w for w in message.split()]
     if not words or not all(w in _LISTED for w in words):
         return None
@@ -128,7 +143,7 @@ def match_overview(text: str, filenames: Sequence[str]) -> tuple[int, ...] | Non
         return ()
     if named:
         return tuple(named)
-    return tuple(range(len(filenames))) if _ALL.search(message) else (0,)
+    return tuple(range(len(filenames))) if _ALL_N.search(message) else (0,)
 
 
 def spread(token_counts: Sequence[int], budget: int) -> list[int]:
