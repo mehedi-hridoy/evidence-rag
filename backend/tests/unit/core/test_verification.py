@@ -181,7 +181,27 @@ def test_a_window_supports_what_the_whole_chunk_does_not() -> None:
     scores = {"Leave is 22 days. Beta two. Gamma three.": 0.98, MIXED: 0.06}
     [v] = verify_claims([_claim("22 days", (A,))], {A: MIXED}, _window_scorer(scores, seen))
     assert (v.verdict, v.chunk_id, v.score) == ("supported", A, 0.98)
-    assert seen == ["Leave is 22 days. Beta two. Gamma three."]  # likeliest first, then stop
+    # the two likeliest sentences, then the likeliest window, then stop
+    assert seen == ["Leave is 22 days.", "Beta two.", "Leave is 22 days. Beta two. Gamma three."]
+
+
+def test_a_single_sentence_supports_what_its_window_does_not() -> None:
+    seen: list[str] = []
+    scores = {
+        "Leave is 22 days.": 0.98,
+        "Leave is 22 days. Beta two. Gamma three.": 0.78,
+        MIXED: 0.06,
+    }
+    [v] = verify_claims([_claim("22 days", (A,))], {A: MIXED}, _window_scorer(scores, seen))
+    assert (v.verdict, v.score) == ("supported", 0.98)
+    assert seen == ["Leave is 22 days."]
+
+
+def test_a_one_sentence_section_is_scored_once() -> None:
+    seen: list[str] = []
+    text = "## Leave\nLeave is 22 days."
+    verify_claims([_claim("22 days", (A,))], {A: text}, _window_scorer({}, seen))
+    assert seen == ["Leave is 22 days.", text]
 
 
 def test_weak_window_score_does_not_count() -> None:
@@ -200,8 +220,8 @@ def test_windows_per_claim_are_capped_and_whole_chunks_always_scored() -> None:
     long = " ".join(f"S{i}." for i in range(41))  # 20 windows of three, stride two
     seen: list[str] = []
     verify_claims([_claim("x", (A,))], {A: long, B: long + " B."}, _window_scorer({}, seen))
-    # cited: 6 windows + the whole chunk; the other chunk: 4 windows + the whole chunk
-    assert len(seen) == 12 and long in seen and long + " B." in seen
+    # cited: 2 sentences + 6 windows + the whole chunk; the other chunk: 2 + 4 + the whole chunk
+    assert len(seen) == 16 and long in seen and long + " B." in seen
 
 
 def test_comma_separated_citations_give_a_clean_claim() -> None:

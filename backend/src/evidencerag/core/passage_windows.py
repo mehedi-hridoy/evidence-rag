@@ -10,6 +10,7 @@ heading has the same effect inside a window, so windows end at headings and leav
 """
 
 import re
+import unicodedata
 from collections.abc import Sequence
 
 from evidencerag.core.claims import split_sentences
@@ -76,7 +77,10 @@ def passage_windows(
 
 
 def _tokens(text: str) -> set[str]:
-    return set(_TOKEN_RE.findall(text.lower()))
+    """Lower-cased words, with every script's digits as ASCII: a number is often the only thing a
+    Bangla claim shares with its English source."""
+    ascii_digits = "".join(str(unicodedata.digit(c)) if c.isdecimal() else c for c in text)
+    return set(_TOKEN_RE.findall(ascii_digits.lower()))
 
 
 def rank_windows(claim: str, windows: Sequence[str]) -> list[int]:

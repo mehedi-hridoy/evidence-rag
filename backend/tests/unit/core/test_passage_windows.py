@@ -76,3 +76,8 @@ def test_rank_windows_by_shared_words_ties_in_order() -> None:
     windows = ["Visitors sign in.", "বছরে ২২ দিন ছুটি।", "Leave is paid.", "২২ দিন।"]
     # claim words {বছরে, ২২, দিন}: window 1 shares 3, window 3 shares 2, windows 0 and 2 none
     assert rank_windows("বছরে ২২ দিন।", windows) == [1, 3, 0, 2]
+
+
+def test_rank_windows_matches_digits_across_scripts() -> None:
+    windows = ["Lock laptops.", "Report within 2 hours.", "Allow 23 days."]
+    assert rank_windows("২ ঘণ্টার মধ্যে", windows) == [1, 0, 2]  # Bangla 2 is 2, and not 23
