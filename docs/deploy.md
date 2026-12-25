@@ -201,7 +201,8 @@ A database provider's history or backups keep deleted rows until their own reten
 - `EVIDENCERAG_CORS_ORIGINS` holds the address of the pages, and the pages are built with
   `NEXT_PUBLIC_API_BASE` set to the address of the API.
 - A question used one or two model requests in our tests, not the worst case of six, so
-  `EVIDENCERAG_DEMO_LIMIT_QUESTIONS=[30,90,300]` still fits two free Gemini models.
+  `EVIDENCERAG_DEMO_LIMIT_QUESTIONS=[30,90,300]` still fits two free Gemini models. On a bad day the free
+  requests can run out before the limit does; `[20,40,150]` is the setting that is always safe.
 - Google's sign-in button does not work behind `deploy/Caddyfile`, which sets stricter headers.
 - The sample documents: [samples/README.md](../samples/README.md).
 

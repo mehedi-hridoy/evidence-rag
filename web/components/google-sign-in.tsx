@@ -48,7 +48,7 @@ export function GoogleSignIn({
           size: "large",
           text: "continue_with",
           width: 280,
-          locale: "en", // else Google picks the language of the visitor's country
+          locale: "en",
         });
         setReady(true);
       })
@@ -60,7 +60,7 @@ export function GoogleSignIn({
   }, [clientId, secret]);
 
   return (
-    <div className="flex flex-col items-center gap-2 text-center">
+    <div className="flex flex-col items-start gap-2">
       {/* A dark colour scheme would paint a white box behind Google's frame. */}
       <div ref={slot} data-testid="google-button" className="[color-scheme:light]" />
       {ready && (

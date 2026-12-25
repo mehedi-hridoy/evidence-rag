@@ -10,7 +10,7 @@ Every visitor of the demo can ask about these files, and nobody can change them.
 Load them once into an empty demo database, from `backend/`, with the demo's settings in the environment:
 
 ```bash
-uv run evidencerag ingest ../samples/documents --collection Samples
-uv run evidencerag build --collection Samples --activate
-uv run evidencerag samples mark Samples
+uv run evidencerag ingest ../samples/documents --collection "Example documents"
+uv run evidencerag build --collection "Example documents" --activate
+uv run evidencerag samples mark "Example documents"
 ```

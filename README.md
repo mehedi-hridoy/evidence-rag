@@ -8,9 +8,9 @@
 
 **Ask questions about your own documents, and check every answer against the passage it came from.**
 
-<!-- LIVE LINKS: when the public demo is up, replace this comment with one line:
-[Live demo](https://...) | [API health](https://.../api/v1/health) | [Swagger](https://.../docs)
-Swagger is switched off in demo mode (EVIDENCERAG_EXPOSE_DOCS=false), so link it only if that changes. -->
+**[Try the live demo](https://evidencerag.vercel.app)** (no sign-up) ·
+[API reference](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/mehedi-hridoy/evidence-rag/main/docs/openapi.json) ·
+[API status](https://evidencerag-api.onrender.com/api/v1/health)
 
 ![A chat answer with its citation open: the source panel shows the cited passage and highlights the closest match](docs/images/chat-citation.png)
 
@@ -181,7 +181,9 @@ All settings start with `EVIDENCERAG_` and are in
 
 ## API
 
-With the app running, Swagger is at http://127.0.0.1:8000/docs. All paths start with `/api/v1`.
+Read it online in the [API reference](https://petstore.swagger.io/?url=https://raw.githubusercontent.com/mehedi-hridoy/evidence-rag/main/docs/openapi.json)
+(Swagger, made from [docs/openapi.json](docs/openapi.json)). To send requests, run the app and open
+http://127.0.0.1:8000/docs. All paths start with `/api/v1`. The public demo closes the evaluation paths.
 
 | Area | Paths |
 |---|---|
@@ -258,6 +260,18 @@ Their rules are in [CLAUDE.md](CLAUDE.md) and their roles (product manager, tech
 in [.claude/agents](.claude/agents). An agent may design, build, test and review. The maintainer sets the goals and
 decides what goes to production. Decision records say who accepted them.
 
+## The public demo
+
+[evidencerag.vercel.app](https://evidencerag.vercel.app) runs on free plans only: the pages on Vercel, the API on
+Render, PostgreSQL on Neon, and Google's Gemini for the answers.
+
+- Each visitor gets a private space without signing up. Daily limits apply, and files and chats are deleted after about a week.
+- Questions and files are sent to Google, so do not upload anything private.
+- On a small free server the first answer can take about ten seconds, later ones a few seconds.
+
+How it is kept private and within the free limits: [ADR-0069](docs/adr/0069-private-spaces-limits-and-login-for-the-public-demo.md).
+How to host your own: [docs/deploy.md](docs/deploy.md).
+
 ## Known limits
 
 - It cannot read scanned pages, photos, Word or Excel files, and it cannot count across a whole document.
@@ -269,9 +283,6 @@ decides what goes to production. Decision records say who accepted them.
 
 ## What is next
 
-- **A free public demo** ([#250](https://github.com/mehedi-hridoy/evidence-rag/issues/250),
-  [ADR-0069](docs/adr/0069-private-spaces-limits-and-login-for-the-public-demo.md)): no sign-up, a private space for
-  each visitor, daily limits, and data that is deleted after about a week. Being built; not online yet.
 - **Better search across languages** ([#210](https://github.com/mehedi-hridoy/evidence-rag/issues/210)).
 - **People checking the test sets** and the grades of the second model.
 
@@ -285,5 +296,6 @@ To understand the project first, read [the architecture](docs/architecture.md), 
 
 ## License
 
-The code is under the [MIT license](LICENSE). The Wikipedia texts in `corpus/bangladesh-wiki/` and the quotes in
+The code is under the [MIT license](LICENSE). The Wikipedia texts in `corpus/bangladesh-wiki/` and
+`samples/documents/` and the quotes in
 `golden/bangladesh-wiki/` are under [CC BY-SA 4.0](corpus/bangladesh-wiki/LICENSE).

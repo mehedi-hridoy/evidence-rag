@@ -10,6 +10,7 @@ import { forgetVisitor } from "@/lib/forget";
 import { newChatPath } from "@/lib/routes";
 import { createVisitor, getVisitor, pendingVisitor, setDemoMode } from "@/lib/visitor";
 import { GoogleSignIn } from "@/components/google-sign-in";
+import { Welcome } from "@/components/welcome";
 import { Button } from "@/components/ui/button";
 
 /** The last answer of the server, so that a normal instance renders without waiting for it. */
@@ -182,11 +183,7 @@ export function DemoGate({ children }: { children: React.ReactNode }) {
     );
   } else if (!state.entered) {
     page = (
-      <Centered>
-        <h1 className="text-2xl font-medium">EvidenceRAG</h1>
-        <p className="text-muted">
-          Ask questions about documents and see the passage each answer came from.
-        </p>
+      <Welcome>
         {notice && (
           <p role="alert" className="text-sm">
             {notice}
@@ -203,7 +200,7 @@ export function DemoGate({ children }: { children: React.ReactNode }) {
             }}
           />
         )}
-      </Centered>
+      </Welcome>
     );
   }
   const leave = () => {
