@@ -20,7 +20,7 @@ SENTENCES_PER_WINDOW = 3
 STRIDE = 2  # windows overlap by SENTENCES_PER_WINDOW - STRIDE sentences
 MAX_UNIT_CHARS = 600  # a longer "sentence" (a table, a run-on line) is cut at whitespace
 
-_HEADING_RE = re.compile(r" {0,3}#{1,6}(?:\s|$)")
+_HEADING_RE = re.compile(r"^ {0,3}#{1,6}(?:[ \t][^\n]*)?$", re.MULTILINE)  # the whole line
 
 # \w would cut Bangla words at their vowel signs, so split on whitespace and punctuation instead
 _TOKEN_RE = re.compile(r"[^\s.,;:!?।॥()\[\]{}\"'“”‘’*#|_`>/-]+")
@@ -59,9 +59,11 @@ def passage_windows(
     """
     if not 1 <= stride <= size or max_unit_chars < 1:
         raise ValueError("need 1 <= stride <= size and max_unit_chars >= 1")
+    # By line, not by sentence: "## 2. Leave" is two sentences, and "# 5" can start one mid-line
+    headings = [m.span() for m in _HEADING_RE.finditer(text)]
     sections: list[list[tuple[int, int]]] = [[]]
     for start, end in split_sentences(text):
-        if _HEADING_RE.match(text[start:end]):
+        if any(a <= start < b for a, b in headings):
             sections.append([])
         else:
             sections[-1].extend(_pieces(text, start, end, max_unit_chars))

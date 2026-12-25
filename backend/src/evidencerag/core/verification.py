@@ -35,7 +35,8 @@ class Thresholds:
 
 DEFAULT_THRESHOLDS = Thresholds()
 
-# windows scored per claim, over all the chunks searched; whole chunks come on top (ADR-0052)
+# sentences and windows scored per claim, over all the chunks searched; whole chunks come on top
+# (ADR-0052, ADR-0055)
 SENTENCE_CAP = 2
 CITED_WINDOW_CAP = 6
 OTHER_WINDOW_CAP = 4
@@ -123,6 +124,7 @@ def _premises(
             (cid, w)
             for cid, text in present
             for w in passage_windows(text, size=size, stride=stride)
+            if size > 1 or any(ch.isalpha() for ch in w)  # a list's "2." is no evidence alone
         ]
         for i in rank_windows(claim, [w for _, w in windows])[:limit]:
             if windows[i] not in seen:

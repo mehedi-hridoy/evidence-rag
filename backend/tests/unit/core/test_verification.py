@@ -197,6 +197,14 @@ def test_a_single_sentence_supports_what_its_window_does_not() -> None:
     assert seen == ["Leave is 22 days."]
 
 
+def test_list_numbers_do_not_use_up_the_sentence_slots() -> None:
+    seen: list[str] = []
+    text = "1. Lock it.\n2. Label it.\nReport a loss within 2 hours."
+    verify_claims([_claim("২ ঘণ্টার মধ্যে", (A,))], {A: text}, _window_scorer({}, seen))
+    assert seen[0] == "Report a loss within 2 hours."
+    assert "2." not in seen
+
+
 def test_a_one_sentence_section_is_scored_once() -> None:
     seen: list[str] = []
     text = "## Leave\nLeave is 22 days."
