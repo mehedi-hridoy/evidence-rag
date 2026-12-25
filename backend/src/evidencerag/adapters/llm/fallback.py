@@ -1,5 +1,6 @@
 """A second model for when the first is full or down (ADR-0066). Chat only, never evaluation."""
 
+import asyncio
 import time
 from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing
@@ -11,22 +12,25 @@ import structlog
 from evidencerag.core.llm import (
     Completion,
     Delta,
+    LLMAccessError,
     LLMClient,
     LLMError,
-    LLMRateLimitError,
     Message,
 )
 
 log = structlog.get_logger("evidencerag.llm")
 
 # A free tier has limits per minute and per day, and does not say which one was reached.
-RATE_LIMIT_PAUSE_S = 60.0
+PAUSE_S = 60.0
+# Callers with short deadlines (rewrite 10 s, route 15 s) cancel a model that hangs, so no error
+# is seen here. A call cancelled after this long without any text counts as a hang.
+HANG_S = 8.0
 
 
 class FallbackLLMClient:
-    """Asks ``primary``; if it fails in a way that may pass (rate limit, outage, timeout) before
-    any text, asks ``backup`` with its own model. After a rate limit, ``primary`` rests for
-    ``pause_s``. The last delta names the backup model when it answered."""
+    """Asks ``primary``; if it is full, down, too slow or refuses the key or model, and has sent
+    no text, asks ``backup`` with its own model. ``primary`` then rests for ``pause_s``. Every
+    delta of the backup names its model."""
 
     def __init__(
         self,
@@ -34,7 +38,7 @@ class FallbackLLMClient:
         backup: LLMClient,
         backup_model: str,
         *,
-        pause_s: float = RATE_LIMIT_PAUSE_S,
+        pause_s: float = PAUSE_S,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._primary = primary
@@ -47,7 +51,8 @@ class FallbackLLMClient:
     async def stream(
         self, messages: list[Message], model: str, **options: Any
     ) -> AsyncGenerator[Delta, None]:
-        if self._clock() >= self._resting_until:
+        started = self._clock()
+        if started >= self._resting_until:
             begun = False
             try:
                 async with aclosing(self._primary.stream(messages, model, **options)) as deltas:
@@ -55,17 +60,22 @@ class FallbackLLMClient:
                         begun = begun or bool(delta.text)
                         yield delta
                 return
+            except asyncio.CancelledError:
+                if not begun and self._clock() - started >= HANG_S:
+                    self._rest()
+                    log.warning("llm.primary_hung", model=model)
+                raise
             except LLMError as exc:
-                if begun or not exc.retryable:
+                if begun or not (exc.retryable or isinstance(exc, LLMAccessError)):
                     raise
-                if isinstance(exc, LLMRateLimitError):
-                    self._resting_until = self._clock() + self._pause_s
+                self._rest()
                 log.warning("llm.fallback", model=model, backup=self._backup_model, code=exc.code)
         async with aclosing(self._backup.stream(messages, self._backup_model, **options)) as deltas:
             async for delta in deltas:
-                if delta.finish_reason is not None:
-                    delta = replace(delta, model=self._backup_model)
-                yield delta
+                yield replace(delta, model=self._backup_model)
+
+    def _rest(self) -> None:
+        self._resting_until = self._clock() + self._pause_s
 
     async def complete(self, messages: list[Message], model: str, **options: Any) -> Completion:
         text = ""

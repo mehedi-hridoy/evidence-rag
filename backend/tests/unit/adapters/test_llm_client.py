@@ -10,6 +10,7 @@ from evidencerag.adapters.llm.fake import FakeLLMClient
 from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
 from evidencerag.core.llm import (
     Completion,
+    LLMAccessError,
     LLMBadRequestError,
     LLMProviderError,
     LLMRateLimitError,
@@ -93,7 +94,12 @@ def test_retries_before_first_token_with_exponential_backoff() -> None:
 
 @pytest.mark.parametrize(
     ("status", "exc"),
-    [(429, LLMRateLimitError), (500, LLMProviderError), (400, LLMBadRequestError)],
+    [
+        (429, LLMRateLimitError),
+        (500, LLMProviderError),
+        (400, LLMBadRequestError),
+        (404, LLMAccessError),
+    ],
 )
 def test_error_mapping(status: int, exc: type[Exception]) -> None:
     c = _client(lambda r: httpx.Response(status), max_retries=1)

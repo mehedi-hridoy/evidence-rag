@@ -12,6 +12,7 @@ from evidencerag.adapters.llm.factory import make_llm_clients
 from evidencerag.adapters.llm.fallback import FallbackLLMClient
 from evidencerag.core.llm import (
     Delta,
+    LLMAccessError,
     LLMBadRequestError,
     LLMError,
     LLMProviderError,
@@ -73,7 +74,9 @@ async def test_the_first_model_answers_when_it_can() -> None:
     assert (done.text, done.model, second.asked) == ("one", "main", [])
 
 
-@pytest.mark.parametrize("error", [LLMRateLimitError, LLMProviderError, LLMTimeoutError])
+@pytest.mark.parametrize(
+    "error", [LLMRateLimitError, LLMProviderError, LLMTimeoutError, LLMAccessError]
+)
 @in_a_loop
 async def test_the_backup_answers_with_its_own_model(error: type[LLMError]) -> None:
     first, second = Model("one", error("no")), Model("two")
@@ -100,10 +103,39 @@ async def test_an_answer_that_has_begun_is_never_continued_by_another_model() ->
     assert (seen, second.asked) == (["The rent"], [])
 
 
+class Hanging(Model):
+    async def stream(self, messages: Any, model: str, **options: Any) -> AsyncGenerator[Delta]:
+        self.asked.append((model, options))
+        await asyncio.Event().wait()
+        yield Delta()
+
+
+@pytest.mark.parametrize(("waited", "asked"), [(8.0, 1), (7.9, 2)])
 @in_a_loop
-async def test_after_a_rate_limit_the_first_model_rests_for_a_while() -> None:
+async def test_a_first_model_cancelled_while_hanging_rests_too(waited: float, asked: int) -> None:
     clock = Clock()
-    first, second = Model("one", LLMRateLimitError("full")), Model("two")
+    first = Hanging("")
+    pair = _pair(first, Model("two"), clock)
+    for _ in range(2):
+        call = asyncio.create_task(pair.complete(ASK, "main"))
+        await asyncio.sleep(0)
+        clock.now += waited
+        call.cancel()
+        await asyncio.wait([call])
+    assert len(first.asked) == asked
+
+
+@in_a_loop
+async def test_each_part_of_the_backup_answer_names_its_model() -> None:
+    pair = _pair(Model("", LLMRateLimitError("full")), Model("two"))
+    assert [d.model async for d in pair.stream(ASK, "main")] == ["backup-model"] * 2
+
+
+@pytest.mark.parametrize("error", [LLMRateLimitError, LLMTimeoutError, LLMAccessError])
+@in_a_loop
+async def test_after_a_failure_the_first_model_rests_for_a_while(error: type[LLMError]) -> None:
+    clock = Clock()
+    first, second = Model("one", error("no")), Model("two")
     pair = _pair(first, second, clock)
     await pair.complete(ASK, "main")
     clock.now = 59.0

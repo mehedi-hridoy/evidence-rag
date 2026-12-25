@@ -16,6 +16,7 @@ import structlog
 from evidencerag.core.llm import (
     Completion,
     Delta,
+    LLMAccessError,
     LLMBadRequestError,
     LLMError,
     LLMProviderError,
@@ -38,6 +39,8 @@ def _map_status(status: int) -> LLMError:
         return LLMRateLimitError(detail)
     if status >= 500:
         return LLMProviderError(detail)
+    if status in {401, 403, 404}:
+        return LLMAccessError(detail)
     return LLMBadRequestError(detail)
 
 

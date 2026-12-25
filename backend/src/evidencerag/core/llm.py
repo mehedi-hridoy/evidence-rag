@@ -73,6 +73,10 @@ class LLMBadRequestError(LLMError):
     retryable = False
 
 
+class LLMAccessError(LLMBadRequestError):
+    """401, 403 or 404: the key or the model is refused, not this request."""
+
+
 class LLMClient(Protocol):
     """Chat-completion client. ``stream`` raises typed ``LLMError`` subclasses.
 
