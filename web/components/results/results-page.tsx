@@ -48,10 +48,10 @@ function AnswerBar({ name, counts, runId }: { name: string; counts: AnswerCounts
       <h3>
         <Link href={runHref(runId)} className={cn("hover:underline", focus)}>
           <span className="text-2xl font-semibold tabular-nums">
-            {counts.right} of {counts.answerable - (unfinished ? counts.ungraded : 0)}
+            {unfinished ? counts.right : `${counts.right} of ${counts.answerable}`}
           </span>{" "}
           right on the {name}
-          {unfinished && ", so far"}
+          {unfinished && ", grading is not finished"}
         </Link>
       </h3>
       <div aria-hidden="true" className="mt-2 flex h-6 gap-0.5">

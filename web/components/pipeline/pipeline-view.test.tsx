@@ -79,6 +79,24 @@ describe("PipelineView", () => {
     show({ ...done, rewritten: "How long is the refund window?", times: { ...done.times, rewrite: 900 } });
     expect(screen.getByText("How long is the refund window?")).toBeTruthy();
   });
+  it("shows the reason when it failed before the first word", () => {
+    show({ ...done, outcome: "failed", error: "The model provider failed.", text: "", sentences: [], times: { ...done.times, firstWord: null, writing: null, check: null } });
+    expect(screen.getByRole("alert").textContent).toBe("The model provider failed.");
+    expect(state("Write")).toBe("ended");
+    expect(screen.queryByText(/Check it/)).toBeNull();
+  });
+  it("claims no search result when it ended before there was one", () => {
+    show({ ...asked("q", false), stage: "done", outcome: "cancelled" });
+    expect(state("Search")).toBe("ended");
+    expect(screen.queryByText(/No passage was found|Pick what/)).toBeNull();
+  });
+  it("tells an unavailable check from a check without findings", () => {
+    show({ ...done, sentences: [{ start: 0, end: 17, verdict: null }] });
+    expect(screen.getByText("The check was not available for this answer.")).toBeTruthy();
+    cleanup();
+    show({ ...done, text: "I could not find this in your documents.", sentences: [] });
+    expect(screen.getByText(/there is nothing to check/)).toBeTruthy();
+  });
   it("says so when an answer was stopped or failed", () => {
     show({ ...done, outcome: "cancelled", sentences: [] });
     expect(screen.getByText(/You stopped the answer/)).toBeTruthy();

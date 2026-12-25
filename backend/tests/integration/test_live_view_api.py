@@ -18,6 +18,8 @@ from chat_helpers import (
     send,
 )
 
+from evidencerag.adapters.embedders.e5 import InputTooLongError
+from evidencerag.adapters.embedders.fake import FakeEmbedder
 from evidencerag.services import similarity_map
 
 pytestmark = pytest.mark.integration
@@ -118,3 +120,25 @@ def test_bad_requests_are_refused(srv: tuple[Server, UUID, str]) -> None:
     for query in ("", "   ", "a\x00b", "x" * 8001):
         r = client.post(f"/index-builds/{build}/similarities", json={"query": query})
         assert r.status_code == 422, query[:5]
+
+
+def test_a_build_of_another_embedder_gets_no_scores(
+    srv: tuple[Server, UUID, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, _, db = srv
+    url = f"/index-builds/{scalar(db, 'SELECT id FROM index_builds')}/similarities"
+    monkeypatch.setattr(FakeEmbedder, "revision", "another")
+    r = server.client().post(url, json={"query": "path"})
+    assert (r.status_code, r.json()["error"]["code"]) == (409, "index_incompatible")
+
+
+def test_a_question_too_long_for_the_embedder_is_refused(
+    srv: tuple[Server, UUID, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def too_long(*_: object) -> None:
+        raise InputTooLongError("600 tokens exceeds 512")
+
+    server, _, db = srv
+    url = f"/index-builds/{scalar(db, 'SELECT id FROM index_builds')}/similarities"
+    monkeypatch.setattr(FakeEmbedder, "embed", too_long)
+    assert server.client().post(url, json={"query": "path"}).status_code == 422

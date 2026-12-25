@@ -63,6 +63,20 @@ function draw(
     ctx.fill();
   }
 
+  const surface = color("--background");
+  // Ring labels on a patch of background, over the crowd but under the passages found.
+  ctx.globalAlpha = settled;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = `11px ${css.fontFamily}`;
+  for (const ring of rings) {
+    const y = mid + radius(ring.distance) * R;
+    ctx.fillStyle = surface;
+    ctx.fillRect(mid - 14, y - 7, 28, 14);
+    ctx.fillStyle = color("--muted");
+    ctx.fillText(ring.score.toFixed(2), mid, y + 0.5);
+  }
+
   // A line to the question for every passage that was given to the model.
   ctx.strokeStyle = color("--evidence-ink");
   ctx.lineWidth = 1.5;
@@ -76,7 +90,6 @@ function draw(
     ctx.stroke();
   }
   ctx.globalAlpha = 1;
-  const surface = color("--background");
   for (const d of near.filter((n) => !n.candidate?.marker)) {
     const [x, y] = px(at.get(d.id) ?? place(d));
     circle(x, y, 6);
@@ -86,8 +99,6 @@ function draw(
     ctx.fillStyle = color("--viz");
     ctx.fill();
   }
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
   ctx.font = `600 11px ${css.fontFamily}`;
   for (const d of near.filter((n) => n.candidate?.marker)) {
     const [x, y] = px(at.get(d.id) ?? place(d));
@@ -108,17 +119,6 @@ function draw(
   circle(mid, mid, 7);
   ctx.fillStyle = color("--foreground");
   ctx.fill();
-  // Ring labels last, on a patch of background so that dots never run through the numbers.
-  ctx.globalAlpha = settled;
-  ctx.font = `11px ${css.fontFamily}`;
-  for (const ring of rings) {
-    const y = mid + radius(ring.distance) * R;
-    ctx.fillStyle = surface;
-    ctx.fillRect(mid - 14, y - 7, 28, 14);
-    ctx.fillStyle = color("--muted");
-    ctx.fillText(ring.score.toFixed(2), mid, y + 0.5);
-  }
-  ctx.globalAlpha = 1;
 }
 
 /**

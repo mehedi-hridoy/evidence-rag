@@ -81,7 +81,10 @@ export function LivePage() {
           </div>
 
           {live ? (
-            <section aria-live="off">
+            <section>
+              <p role="status" className="sr-only">
+                {live.stage === "done" ? "The answer is finished." : "Working on the answer."}
+              </p>
               <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
                 <p className="min-w-0 text-xl font-semibold text-balance break-words" lang={detectLang(live.question)}>
                   {live.question}

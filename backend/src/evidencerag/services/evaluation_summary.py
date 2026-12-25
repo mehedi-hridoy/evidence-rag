@@ -76,17 +76,9 @@ async def evaluation_summary(pool: Pool, *, budget: int) -> dict[str, Any]:
         rows = [
             r
             for r in await read.list_run_rows(conn, after=None, limit=MAX_RUNS)
-            if r.status == "completed"
+            if r.status == "completed" and not r.environment.get("variance")
         ]
         chunkers = await read.build_chunkers(conn, list({r.build_id for r in rows}))
-        retrieval: dict[TestSet, dict[SetupKey, read.RunRow]] = {}
-        answer: dict[TestSet, read.RunRow] = {}
-        for r in rows:  # newest first, so the first one seen of each kind wins
-            test_set = (r.dataset, r.dataset_version, r.split)
-            if r.mode == "answer":
-                answer.setdefault(test_set, r)
-            else:
-                retrieval.setdefault(test_set, {}).setdefault(_setup_key(r, chunkers), r)
         refs = {
             r.id: metric_ref(
                 METRIC,
@@ -95,24 +87,34 @@ async def evaluation_summary(pool: Pool, *, budget: int) -> dict[str, Any]:
                 dataset=r.dataset,
                 dataset_version=r.dataset_version,
             )
-            for setups in retrieval.values()
-            for r in setups.values()
+            for r in rows
+            if r.mode != "answer"
         }
         aggs = await read.metric_aggregates(
             conn,
             [(rid, *ref.key) for rid, ref in refs.items()],
             metric_version=rm.METRIC_VERSION,
         )
-        answers = {ts: await _answers(conn, r) for ts, r in answer.items()}
+        means = {rid: aggs.get((rid, None, *ref.key)) for rid, ref in refs.items()}
+        retrieval: dict[TestSet, dict[SetupKey, tuple[read.RunRow, float, int]]] = {}
+        answers: dict[TestSet, dict[str, Any]] = {}
+        for r in rows:  # newest first: the first one of each kind that has its numbers wins
+            test_set = (r.dataset, r.dataset_version, r.split)
+            if r.mode == "answer":
+                if test_set not in answers or answers[test_set]["counts"] is None:
+                    found = await _answers(conn, r)
+                    if test_set not in answers or found["counts"] is not None:
+                        answers[test_set] = found
+            elif (agg := means[r.id]) is not None and agg.mean is not None:
+                retrieval.setdefault(test_set, {}).setdefault(
+                    _setup_key(r, chunkers), (r, agg.mean, agg.n)
+                )
 
     test_sets = []
-    for ts in sorted({*retrieval, *answer}):
+    for ts in sorted({*retrieval, *answers}):
         setups: list[dict[str, Any]] = []
         base = retrieval.get(ts, {}).get(BASELINE)
-        for key, r in retrieval.get(ts, {}).items():
-            agg = aggs.get((r.id, None, *refs[r.id].key))
-            if agg is None or agg.mean is None:
-                continue  # metrics were never computed for this run
+        for key, (r, mean, n) in retrieval.get(ts, {}).items():
             setups.append(
                 {
                     "run_id": r.id,
@@ -121,11 +123,11 @@ async def evaluation_summary(pool: Pool, *, budget: int) -> dict[str, Any]:
                     "reranked": key[1],
                     "chunker": key[2],
                     "baseline": key == BASELINE,
-                    "mean": agg.mean,
-                    "n": agg.n,
+                    "mean": mean,
+                    "n": n,
                     "versus": None
                     if base is None or key == BASELINE
-                    else await _versus(pool, base.id, r.id, budget),
+                    else await _versus(pool, base[0].id, r.id, budget),
                 }
             )
         setups.sort(key=lambda s: (-s["mean"], s["retriever"], s["reranked"], s["chunker"]))

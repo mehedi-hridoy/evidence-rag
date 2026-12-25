@@ -42,7 +42,7 @@ describe("ResultsPage", () => {
   it("does not count answers that are still being graded as not right", async () => {
     summary.mockResolvedValue(data({ right: 6, ungraded: 20 }));
     show();
-    expect((await screen.findByRole("heading", { level: 3, name: /6 of 9/ })).textContent).toMatch(/so far$/);
+    expect((await screen.findByRole("heading", { level: 3, name: /^6 right/ })).textContent).toBe("6 right on the FastAPI docs, grading is not finished");
   });
   it("links each verdict to its comparison", async () => {
     show();

@@ -67,6 +67,11 @@ describe("a stored answer", () => {
   it("works without a chat answer", () => {
     expect(fromTrace(trace, null).text).toBe("");
   });
+  it("takes the verdicts of a test run from its trace", () => {
+    const verify = { ms: 5, verdicts: [{ start: 0, end: 9, verdict: "supported" }, { start: 10, end: 19, verdict: "uncited" }] };
+    const p = fromTrace({ ...trace, stages: { ...trace.stages, verify } }, null);
+    expect(checkSummary(p)).toEqual({ supported: 1, total: 2 });
+  });
   it("knows a fixed reply", () => {
     expect(isFixedReply(fromTrace({ ...trace, stages: { generate: { finish_reason: "small_talk" } } }, null))).toBe(true);
   });
@@ -75,6 +80,15 @@ describe("a stored answer", () => {
 describe("replay", () => {
   const full = fromTrace(trace, generation);
   const states = Array.from({ length: 200 }, (_, i) => replayAt(full, (replayLength(full) * i) / 199));
+  it("does not play a search that never happened", () => {
+    const greeting = fromTrace({ ...trace, stages: { generate: { finish_reason: "small_talk" } } }, null);
+    expect(replayAt(greeting, 0)).toBe(greeting);
+    const early = fromTrace({ ...trace, stages: {} }, { ...generation, status: "cancelled", text: "" });
+    expect(replayAt(early, 0)).toBe(early);
+  });
+  it("keeps one empty list while searching, so that the map is not restarted", () => {
+    expect(replayAt(full, 10).candidates).toBe(replayAt(full, 80).candidates);
+  });
   it("passes through every step in order and ends on the stored answer", () => {
     expect([...new Set(states.map((s) => s.stage))]).toEqual(["rewrite", "search", "read", "write", "done"]);
     expect(states.at(-1)).toBe(full);

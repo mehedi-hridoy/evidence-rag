@@ -22,12 +22,18 @@ export interface StoredAnswer {
   conversationId: string | null;
 }
 
+const isGone = (e: unknown) => e instanceof ApiError && e.notFound;
+function ifGone(e: unknown): [] {
+  if (isGone(e)) return [];
+  throw e;
+}
+
 /** A trace with the text and verdicts of the chat answer it belongs to. */
 export async function loadAnswer(traceId: string): Promise<StoredAnswer> {
   const trace = await getTrace(traceId);
   const chat = trace.links.chat;
   // A chat can be deleted while its trace stays: then there is no text to show.
-  const generations = chat ? await listGenerations(chat.message_id).catch(() => []) : [];
+  const generations = chat ? await listGenerations(chat.message_id).catch(ifGone) : [];
   const generation = generations.find((g) => g.id === chat?.generation_id) ?? null;
   return { trace, pipeline: fromTrace(trace, generation), conversationId: chat?.conversation_id ?? null };
 }
@@ -76,8 +82,15 @@ export function useAsk() {
   const [chat, setChat] = useState<{ id: string; collectionId: string } | null>(null);
   const [traceId, setTraceId] = useState<string | null>(null);
   const generation = useRef<string | null>(null);
+  const stopWanted = useRef(false);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []); // the server finishes the answer anyway
+
+  const cancel = (id: string) =>
+    cancelGeneration(id).catch((e: unknown) => {
+      setStopping(false);
+      setError(message(e));
+    });
 
   const ask = async (question: string, collectionId: string): Promise<boolean> => {
     if (busy) return false;
@@ -85,17 +98,28 @@ export function useAsk() {
     const same = chat?.collectionId === collectionId ? chat : null;
     const ctrl = new AbortController();
     abort.current = ctrl;
+    stopWanted.current = false;
     setBusy(true);
     setError(null);
     setTraceId(null);
     setLive(asked(question, same !== null));
     let accepted = false;
     try {
-      const target = same ?? { id: (await createConversation(collectionId)).id, collectionId };
-      setChat(target);
-      const sent = await sendMessage(target.id, question, crypto.randomUUID());
+      const start = async () => {
+        const id = (await createConversation(collectionId)).id;
+        setChat({ id, collectionId });
+        return sendMessage(id, question, crypto.randomUUID());
+      };
+      const sent = same
+        ? await sendMessage(same.id, question, crypto.randomUUID()).catch((e: unknown) => {
+            if (!isGone(e)) throw e;
+            setLive(asked(question, false)); // the chat was removed meanwhile: start a new one
+            return start();
+          })
+        : await start();
       accepted = true;
       generation.current = sent.generation_id;
+      if (stopWanted.current) void cancel(sent.generation_id);
       await streamGeneration(
         sent.generation_id,
         (e) => {
@@ -136,12 +160,10 @@ export function useAsk() {
   };
 
   const stop = async () => {
-    if (!generation.current) return;
+    if (!busy) return;
     setStopping(true);
-    await cancelGeneration(generation.current).catch((e: unknown) => {
-      setStopping(false);
-      setError(message(e));
-    });
+    stopWanted.current = true; // before the answer has an id, it is stopped as soon as it gets one
+    if (generation.current) await cancel(generation.current);
   };
 
   return { live, busy, stopping, error, traceId, conversationId: chat?.id ?? null, ask, stop };

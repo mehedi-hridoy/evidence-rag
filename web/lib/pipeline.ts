@@ -52,6 +52,9 @@ export interface Pipeline {
 
 const NO_TIMES: Times = { rewrite: null, search: null, firstWord: null, writing: null, check: null };
 
+/** Shared on purpose: a new empty list on every replay frame would restart the map's movement. */
+export const NO_CANDIDATES: Candidate[] = [];
+
 export const asked = (question: string, followUp: boolean): Pipeline => ({
   question,
   stage: followUp ? "rewrite" : "search",
@@ -60,7 +63,7 @@ export const asked = (question: string, followUp: boolean): Pipeline => ({
   buildId: null,
   query: null,
   rewritten: null,
-  candidates: [],
+  candidates: NO_CANDIDATES,
   text: "",
   sentences: [],
   checkError: null,
@@ -86,6 +89,11 @@ function toCandidate(v: unknown): Candidate {
     preview: str(c.preview) ?? "",
     marker: str(c.marker),
   };
+}
+
+function toChecked(v: unknown): Checked {
+  const s = obj(v);
+  return { start: num(s.start) ?? 0, end: num(s.end) ?? 0, verdict: str(s.verdict) };
 }
 
 /** One live event. Unknown events change nothing. */
@@ -117,10 +125,7 @@ export function onEvent(p: Pipeline, type: string, payload: Json): Pipeline {
         ...p,
         stage: "done",
         outcome: "completed",
-        sentences: list(payload.sentences).map((v) => {
-          const s = obj(v);
-          return { start: num(s.start) ?? 0, end: num(s.end) ?? 0, verdict: str(s.verdict) };
-        }),
+        sentences: list(payload.sentences).map(toChecked),
         checkError: str(payload.error),
       };
     case "generation.cancelled":
@@ -187,7 +192,8 @@ export function fromTrace(t: TraceView, generation: ApiGeneration | null): Pipel
       };
     }),
     text: generation?.text ?? str(generate.text) ?? "",
-    sentences: sentencesOf(generation),
+    // Chat verdicts are stored with the answer, those of a test run in its trace.
+    sentences: generation ? sentencesOf(generation) : list(verify.verdicts).map(toChecked),
     checkError: str(verify.error),
     finishReason: str(generate.finish_reason),
     times: {
@@ -220,7 +226,11 @@ const SEARCH_MS = 700;
 const READ_MS = 2600;
 const WRITE_MS = 3000;
 
+/** False when it ended (or was a fixed reply) before a search result was recorded. */
+export const hasSearched = (p: Pipeline) => p.times.search !== null || p.candidates.length > 0;
+
 export function replayLength(full: Pipeline): number {
+  if (isFixedReply(full) || !hasSearched(full)) return 0; // never play a search that did not happen
   return (full.rewritten ? REWRITE_MS : 0) + SEARCH_MS + READ_MS + (full.text ? WRITE_MS : 0);
 }
 

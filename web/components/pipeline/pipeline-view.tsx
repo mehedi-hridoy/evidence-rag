@@ -1,17 +1,18 @@
 "use client";
 
-import { AlertTriangle, Check, LoaderCircle } from "lucide-react";
+import { AlertTriangle, Check, LoaderCircle, Minus } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
-import type { Source } from "@/lib/chat-model";
+import { isAbstain, type Source } from "@/lib/chat-model";
 import { detectLang } from "@/lib/lang";
-import { checkSummary, fmtMs, isFixedReply, type Candidate, type Pipeline } from "@/lib/pipeline";
+import { NO_CANDIDATES, checkSummary, fmtMs, hasSearched, isFixedReply, type Candidate, type Pipeline } from "@/lib/pipeline";
 import { useSimilarities } from "@/lib/use-pipeline";
 import { cn } from "@/lib/utils";
 import { MarkdownText } from "@/components/markdown-text";
 import { TimeBar } from "@/components/time-bar";
 import { PassageMap } from "./passage-map";
 
-type State = "waiting" | "active" | "done";
+/** "ended": it stopped in this step. */
+type State = "waiting" | "active" | "done" | "ended";
 
 function Step({
   title,
@@ -32,11 +33,13 @@ function Step({
         className={cn(
           "absolute top-0.5 left-0 flex h-5 w-5 items-center justify-center rounded-full",
           state === "done" && "bg-foreground text-background",
+          state === "ended" && "bg-hover text-foreground",
           state === "active" && "text-viz",
           state === "waiting" && "border-2 border-line",
         )}
       >
         {state === "done" && <Check className="h-3 w-3" strokeWidth={3} />}
+        {state === "ended" && <Minus className="h-3 w-3" strokeWidth={3} />}
         {state === "active" && <LoaderCircle className="h-5 w-5 animate-spin motion-reduce:animate-none" />}
       </span>
       <h2 className={cn("flex items-baseline justify-between gap-3 font-medium", state === "waiting" && "text-muted")}>
@@ -84,8 +87,11 @@ function CheckResult({ p }: { p: Pipeline }) {
   if (p.outcome === "cancelled") return <p className="text-muted">You stopped the answer, so nothing was checked.</p>;
   if (p.outcome === "failed") return <p className="text-muted">The answer failed, so nothing was checked.</p>;
   if (p.text === "") return <p className="text-muted">The chat was removed, so the result is not shown.</p>;
+  if (isAbstain({ role: "assistant", text: p.text, finishReason: p.finishReason })) {
+    return <p className="text-muted">The answer says that nothing was found, so there is nothing to check.</p>;
+  }
   const { supported, total } = checkSummary(p);
-  if (total === 0) return <p className="text-muted">{p.checkError ? "The check was not available for this answer." : "There was no statement to check."}</p>;
+  if (total === 0) return <p className="text-muted">{p.checkError || p.sentences.length > 0 ? "The check was not available for this answer." : "No check was recorded for this answer."}</p>;
   const all = supported === total;
   const flagged = p.sentences.filter((s) => s.verdict !== null && s.verdict !== "supported");
   return (
@@ -139,7 +145,10 @@ export function PipelineView({ p }: { p: Pipeline }) {
   const state = (from: number, to = from): State => (at > to ? "done" : at >= from ? "active" : "waiting");
   const marker = chosen.some((c) => c.marker === point) ? point : null;
   const toggle = (m: string | null) => setPoint((was) => (was === m ? null : m));
-  const total = map.data?.total;
+  const total = map.isPlaceholderData ? undefined : map.data?.total;
+  const sampled = total !== undefined && map.data!.chunk_ids.length < total;
+  const cut = p.outcome === "cancelled" || p.outcome === "failed";
+  const nothingRecorded = at === 4 && !hasSearched(p);
   const tokens = chosen.reduce((n, c) => n + c.tokens, 0);
   const wrote = p.text !== "";
   const { times } = p;
@@ -148,8 +157,8 @@ export function PipelineView({ p }: { p: Pipeline }) {
       <figure className="mx-auto w-full max-w-xl lg:sticky lg:top-0 lg:self-start">
         <PassageMap
           map={map.data}
-          candidates={map.isPlaceholderData ? [] : p.candidates}
-          searched={at >= 2 && map.isSuccess && !map.isPlaceholderData}
+          candidates={map.isPlaceholderData ? NO_CANDIDATES : p.candidates}
+          searched={at >= 2 && hasSearched(p) && map.isSuccess && !map.isPlaceholderData}
           highlight={marker}
         />
         <figcaption className="mt-2 space-y-2 text-sm text-muted">
@@ -170,6 +179,7 @@ export function PipelineView({ p }: { p: Pipeline }) {
           <p>
             Closer to the middle means closer in meaning. The distance is the real similarity score; the
             direction only keeps passages of one document together.
+            {sampled && " Of the passages far away, only some are drawn."}
           </p>
           {map.isError && <p role="alert">The map could not be loaded. The steps still show what happened.</p>}
         </figcaption>
@@ -190,8 +200,10 @@ export function PipelineView({ p }: { p: Pipeline }) {
             )}
           </Step>
         )}
-        <Step title="Search the documents" state={state(1)} ms={times.search}>
-          {at < 2 ? (
+        <Step title="Search the documents" state={nothingRecorded ? "ended" : state(1)} ms={times.search}>
+          {nothingRecorded ? (
+            <p className="text-muted">It ended here, before a search result was recorded.</p>
+          ) : at < 2 ? (
             <p className="text-muted">Comparing the question with every passage.</p>
           ) : p.candidates.length === 0 ? (
             <p>No passage was found.</p>
@@ -202,6 +214,7 @@ export function PipelineView({ p }: { p: Pipeline }) {
             </p>
           )}
         </Step>
+        {!nothingRecorded && (
         <Step title="Pick what the model may read" state={at < 2 ? "waiting" : "done"}>
           {chosen.length > 0 ? (
             <>
@@ -215,10 +228,11 @@ export function PipelineView({ p }: { p: Pipeline }) {
             <p>Nothing was given to the model.</p>
           )}
         </Step>
-        {(wrote || p.outcome === "running" || times.firstWord !== null) && (
+        )}
+        {!nothingRecorded && (wrote || p.outcome === "running" || times.firstWord !== null || cut) && (
           <Step
             title="Write the answer"
-            state={state(2, 3)}
+            state={at === 4 && cut ? "ended" : state(2, 3)}
             ms={times.firstWord !== null && times.writing !== null ? times.firstWord + times.writing : null}
           >
             {!wrote && at === 2 && <p className="text-muted">The model is reading the passages.</p>}
@@ -230,19 +244,20 @@ export function PipelineView({ p }: { p: Pipeline }) {
             {!wrote && at === 4 && p.outcome === "completed" && (
               <p className="text-muted">The chat was removed, so the answer is not shown.</p>
             )}
-            {p.error && (
-              <p role="alert" className="mt-1 text-red-700 dark:text-red-400">
-                {p.error}
-              </p>
-            )}
+            {!wrote && at === 4 && cut && <p className="text-muted">It ended before the first word.</p>}
           </Step>
         )}
-        {(p.outcome === "running" || p.sentences.length > 0 || times.check !== null || p.outcome === "cancelled") && (
-          <Step title="Check it against the passages" state={at === 4 ? "done" : "waiting"} ms={times.check}>
+        {!nothingRecorded && !(cut && !wrote) && (
+          <Step title="Check it against the passages" state={at < 4 ? "waiting" : cut ? "ended" : "done"} ms={times.check}>
             <CheckResult p={p} />
           </Step>
         )}
       </ol>
+        {p.error && (
+          <p role="alert" className="mt-4 text-sm text-red-700 dark:text-red-400">
+            {p.error}
+          </p>
+        )}
         {at === 4 && times.firstWord !== null && (
           <section className="mt-6 border-t border-line pt-4">
             <h2 className="mb-2 font-medium">Where the time went</h2>

@@ -100,3 +100,25 @@ def test_answers_are_counted_once_graded(
     }  # fmt: skip
     assert (counts["unanswerable"], counts["correctly_refused"]) == (1, 1)
     assert counts["judge_model"] == "judge"
+
+
+def test_repeat_runs_and_runs_without_metrics_do_not_replace_a_full_run(
+    client: TestClient, seeded: Seed, migrated_db_url: str
+) -> None:
+    with psycopg.connect(migrated_db_url) as conn:
+        # d is newer than a, of the same kind, on the same test set, and has no metrics.
+        conn.execute(
+            "UPDATE runs SET status = 'completed', finished_at = now(), dataset_version = 'v1'"
+            " WHERE id = %s",
+            (seeded.d,),
+        )
+    [ts] = client.get(URL, params={"budget": 500}).json()["test_sets"]
+    assert {s["run_id"] for s in ts["setups"]} == {str(seeded.a), str(seeded.b)}
+    with psycopg.connect(migrated_db_url) as conn:
+        conn.execute(
+            'UPDATE runs SET environment = environment || \'{"variance": {"tag": "t"}}\''
+            " WHERE id = %s",
+            (seeded.b,),
+        )
+    [ts] = client.get(URL, params={"budget": 500}).json()["test_sets"]
+    assert {s["run_id"] for s in ts["setups"]} == {str(seeded.a)}
