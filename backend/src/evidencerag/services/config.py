@@ -24,6 +24,8 @@ async def ensure_default_chat_config(pool: Pool, settings: Settings) -> repo.Pip
     body = {
         "model": settings.llm_model,
         **DEFAULTS,
+        "budget_tokens": settings.chat_budget_tokens,
+        "max_output_tokens": settings.chat_max_output_tokens,
         "rewrite": {"enabled": True},
     }  # insert_or_get normalizes (ADR-0033)
     async with pool.connection(timeout=settings.db_timeout_s) as conn, conn.transaction():
