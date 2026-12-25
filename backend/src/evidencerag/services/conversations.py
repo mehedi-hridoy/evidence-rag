@@ -891,6 +891,9 @@ async def _terminal_transaction(
         )
     rewrite_call = None if prepared is None else prepared.rewrite_call
     async with pool.connection() as conn, conn.transaction():
+        # First, so this locks the conversation before the generation (ADR-0059). A send holds
+        # the conversation while it waits for this generation to leave 'streaming'.
+        await repo.touch(conn, conversation_id)
         trace_id = await traces_repo.insert_trace(conn, trace)
         if rewrite_call is not None:
             ru = rewrite_call.usage
@@ -930,7 +933,6 @@ async def _terminal_transaction(
         await gen_repo.insert_citations(conn, generation_id, citations)
         if outcome.status is GenerationStatus.COMPLETED:
             await messages_repo.activate_generation(conn, generation_id)
-        await repo.touch(conn, conversation_id)
     return _Final(
         outcome=outcome,
         text=text,
