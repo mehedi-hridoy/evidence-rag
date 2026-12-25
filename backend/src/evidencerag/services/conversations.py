@@ -116,7 +116,7 @@ async def create_conversation(
     if title is not None:
         _check_text("title", title)
     async with pool.connection() as conn, conn.transaction():
-        if not await collections_repo.exists(conn, collection_id):
+        if not await collections_repo.exists(conn, collection_id, lock=True):
             raise CollectionNotFound(f"Collection {collection_id} not found")
         config_id = pipeline_config_id or default_config_id
         await load_chat_config(conn, config_id)  # 404 / 422 when unusable
@@ -180,6 +180,17 @@ async def delete_conversation(
         running = await gen_repo.streaming_id(conn, conversation_id)
     if running is not None:
         registry.request_cancel(running)
+
+
+async def remove_collection(pool: Pool, registry: GenerationRegistry, collection_id: UUID) -> None:
+    """Hide a collection with its documents and chats (ADR-0056). Rows, runs and traces are kept.
+    Running answers are told to stop, as in ``delete_conversation``."""
+    async with pool.connection() as conn, conn.transaction():
+        if not await collections_repo.soft_delete(conn, collection_id):
+            raise CollectionNotFound(f"Collection {collection_id} not found")
+        running = await repo.soft_delete_in_collection(conn, collection_id)
+    for generation_id in running:
+        registry.request_cancel(generation_id)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
