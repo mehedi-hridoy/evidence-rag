@@ -1,0 +1,12 @@
+# What the local chat profile answers with (ADR-0053: budget 1000, 300 output tokens), plus the
+# claim check chat uses (nli for English, mnli when any Bangla is involved).
+name: answer-local
+model: erag-qwen3.5-4b-q4km
+retrieval_k: 20
+budget_tokens: 1000
+max_output_tokens: 300
+temperature: 0.0
+verify:
+  kind: nli
+  multilingual:
+    kind: mnli
