@@ -47,3 +47,5 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0058: "How It Works" Is an Architecture Diagram, and Test Collections Are Hidden](0058-architecture-diagram-and-hidden-test-collections.md)
 - [ADR-0059: One Lock Order for Chat Writes](0059-one-lock-order-for-chat-writes.md)
 - [ADR-0060: Overviews Read Across a Document Instead of Searching](0060-overviews-read-across-a-document.md)
+- [ADR-0061: Chapters and Overviews of Books](0061-chapters-and-book-overviews.md)
+- [ADR-0062: A Second Look Before Refusing](0062-a-second-look-before-refusing.md)

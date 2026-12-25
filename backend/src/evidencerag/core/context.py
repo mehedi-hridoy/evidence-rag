@@ -32,14 +32,27 @@ def system_prompt(question: str) -> str:
     )
 
 
-def overview_prompt() -> str:
-    """System prompt for an overview of a whole document (ADR-0060)."""
+def overview_prompt(*, sample: bool = False, chapter: str | None = None) -> str:
+    """System prompt for an overview of a whole document or one chapter (ADR-0060, ADR-0061).
+
+    ``sample``: the blocks are only part of it. A small model otherwise joins far-apart passages
+    into a story that is not in the book."""
+    of = "one or more documents" if chapter is None else f'"{chapter}", a chapter of a book'
+    what = "document" if chapter is None else "chapter"
+    care = (
+        "The blocks are a small sample, with most of the text between them left out. Write each "
+        "point from one block only. Never connect events from different blocks, and never state "
+        "that something happened to a person unless a block says so plainly. "
+        if sample
+        else ""
+    )
     return (
         f"{_PROMPT_HEAD}"
-        "The blocks are passages of one or more documents, in reading order. Give an overview of "
-        "them: first one sentence that says what the document is, then three to six short bullet "
-        "points with its most important facts, one sentence each. "
-        "The overview describes the document, so it can always be written from the blocks."
+        f"The blocks are passages of {of}, in reading order. {care}Give an overview of "
+        f"them: first one sentence that says what the {what} is about, then "
+        "three to six short bullet points with its most important facts, one sentence each. "
+        f"The overview describes the {what}, so it can always be written from the blocks. "
+        "End the first sentence and every bullet point with the label of its block, like [c2]."
     )
 
 
@@ -85,6 +98,8 @@ def fit_history(
     num_ctx: int,
     reserve: int = GENERATION_RESERVE_TOKENS,
     overview: bool = False,
+    sample: bool = False,
+    chapter: str | None = None,
 ) -> list[Turn]:
     """Drop the oldest history turns until the whole prompt fits ``num_ctx - reserve``.
 
@@ -93,7 +108,10 @@ def fit_history(
     limit = num_ctx - reserve
     kept = list(history)
     while True:
-        if prompt_tokens(render_prompt(kept, chunks, question, overview=overview)) <= limit:
+        messages = render_prompt(
+            kept, chunks, question, overview=overview, sample=sample, chapter=chapter
+        )
+        if prompt_tokens(messages) <= limit:
             return kept
         if not kept:
             raise ContextOverflow(f"evidence and question exceed the context window ({limit})")
@@ -126,6 +144,8 @@ def render_prompt(
     question: str,
     *,
     overview: bool = False,
+    sample: bool = False,
+    chapter: str | None = None,
 ) -> tuple[Message, ...]:
     """System prompt, history turns, then one user message holding the blocks and the question.
 
@@ -133,7 +153,9 @@ def render_prompt(
     """
     blocks = "\n\n".join(f"[{c.marker}] {c.text}" for c in chunks)
     final = f"Context:\n\n{blocks}\n\nQuestion: {question}"
-    system = overview_prompt() if overview else system_prompt(question)
+    system = (
+        overview_prompt(sample=sample, chapter=chapter) if overview else system_prompt(question)
+    )
     messages = [Message(role="system", content=system)]
     messages.extend(Message(role=t.role, content=t.text) for t in history)
     messages.append(Message(role="user", content=final))

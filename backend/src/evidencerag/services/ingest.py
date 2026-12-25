@@ -38,10 +38,10 @@ from evidencerag.services.parse_queue import ParseQueue, lane_for
 
 logger = logging.getLogger(__name__)
 
-# Per file, from the moment it reaches a worker. A full 500-page PDF takes about 50 s here.
-PARSE_TIMEOUT_S = 180.0
+# Per file, from the moment it reaches a worker. A 914-page book took 144 s on a busy laptop.
+PARSE_TIMEOUT_S = 400.0
 # Per upload request: waiting for a worker plus reading every file. The CLI has no deadline.
-UPLOAD_DEADLINE_S = 300.0
+UPLOAD_DEADLINE_S = 480.0
 # Ceiling of each worker process: about eight times what a dense 19 MiB PDF needs.
 PARSE_MEMORY_BYTES = 1024 * 1024 * 1024
 

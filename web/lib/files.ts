@@ -4,10 +4,10 @@
  * file is reported before anything is sent. The server still enforces them.
  */
 export const ACCEPT = ".md,.txt,.pdf";
-export const MAX_FILE_BYTES = 20 * 1024 * 1024;
+export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_FILES = 200;
 /** `max_request_bytes`: one upload request, all files together. */
-export const MAX_REQUEST_BYTES = 21 * 1024 * 1024;
+export const MAX_REQUEST_BYTES = 51 * 1024 * 1024;
 /** Left free in each request for the multipart boundaries and part headers. */
 const MULTIPART_ROOM = 512 * 1024;
 const MAX_FILENAME_CHARS = 255;

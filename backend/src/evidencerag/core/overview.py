@@ -7,7 +7,7 @@ counts only if every word of it is listed, so "summarise the refund policy" is s
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from itertools import accumulate
 
 _WORDS = (
@@ -16,7 +16,8 @@ _WORDS = (
     " explain describe tell give show write make create get"
     # what about
     " document documents doc docs pdf pdfs file files text report paper resume cv book article"
-    " contents content main key important points point ideas idea takeaways topics topic bullet"
+    " contents content story main key important points point ideas idea takeaways topics topic"
+    " bullet"
     # glue
     " a an the this that these those my our your its it all whole entire full uploaded attached"
     " here"
@@ -42,6 +43,8 @@ _ABOUT = re.compile(
     rf"|\bwhat(?:s| is| are| does| do)?\b.*\b{_DOCUMENT}\b.*\b(?:about|say|says|contain|contains)\b"
     rf"|\bwhat(?:s| is| are)? (?:in|inside|on) .*{_DOCUMENT}\b"
     r"|\bwhat(?:s| is)? (?:this|here|in here|inside|this about)$"
+    rf"|\btell (?:me|us) about (?:\w+ )?{_DOCUMENT}\b"
+    r"|\bwhat(?:s| is) the (?:whole |main )?story\b"
     r"|\b(?:main|key|important) (?:points?|ideas?|topics?|takeaways)\b"
     r"|\bki (?:ache|ase|niye)\b"
     r"|মূল (?:বিষয়|বিষয়গুলো|কথা|কথাগুলো)|প্রধান (?:বিষয়|বিষয়গুলো)"
@@ -70,23 +73,49 @@ _SUMMARY_N = re.compile(unicodedata.normalize("NFC", _SUMMARY.pattern))
 _ABOUT_N = re.compile(unicodedata.normalize("NFC", _ABOUT.pattern))
 
 
+def _titles(filename: str) -> Iterator[tuple[str, bool]]:
+    """Ways a person may write a file's name, and whether each is only the start of it ("Gray Hat
+    Python" for "Gray Hat Python - Python Programming.pdf")."""
+    yield _normalise(filename), False
+    words = _normalise(filename.rsplit(".", 1)[0]).split()
+    yield " ".join(words), False
+    if words[:1] in (["the"], ["a"], ["an"]):
+        words = words[1:]
+        yield " ".join(words), False
+    for size in range(len(words) - 1, 1, -1):
+        yield " ".join(words[:size]), True
+
+
+def name_documents(text: str, filenames: Sequence[str]) -> tuple[str, list[int]]:
+    """The normalised message with each file it names replaced by "document", and those files.
+    The longest name wins, whichever file it belongs to."""
+    message = _normalise(text)
+    names = [(name, short, i) for i, f in enumerate(filenames) for name, short in _titles(f)]
+    named: list[int] = []
+    for name, short, i in sorted(names, key=lambda n: (-len(n[0]), n[2])):
+        # A name made of listed words ("report.pdf") adds nothing to "summarise the report".
+        if i in named or len(name) <= 2 or f" {name} " not in f" {message} ":
+            continue
+        # "Explain social engineering attacks" is about the subject, not a book that starts so.
+        if short and not (
+            _SUMMARY_N.search(message)
+            or " book" in message
+            or "chapter" in message
+            or (name.count(" ") >= 2 and re.search(r"\btell (?:me|us) about\b", message))
+        ):
+            continue
+        named.append(i)
+        message = " ".join(f" {message} ".replace(f" {name} ", " document ").split())
+    return message, sorted(named)
+
+
 def match_overview(text: str, filenames: Sequence[str]) -> tuple[int, ...] | None:
     """Which of ``filenames`` (newest first) a request for an overview is about, as indexes.
 
     None: not such a request. A file named in the message wins; "these files" means all of them;
     otherwise the newest one.
     """
-    message = _normalise(text)
-    named: list[int] = []
-    for i, filename in enumerate(filenames):
-        full = _normalise(filename)
-        stem = _normalise(filename.rsplit(".", 1)[0])
-        for name in (full, stem):
-            # A name made of listed words ("report.pdf") adds nothing to "summarise the report".
-            if len(name) > 2 and f" {name} " in f" {message} ":
-                named.append(i)
-                message = " ".join(f" {message} ".replace(f" {name} ", " document ").split())
-                break
+    message, named = name_documents(text, filenames)
     words = ["summarise" if _MISSPELT.match(w) else w for w in message.split()]
     if not words or not all(w in _LISTED for w in words):
         return None

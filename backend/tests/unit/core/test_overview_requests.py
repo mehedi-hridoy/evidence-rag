@@ -2,7 +2,7 @@
 
 import pytest
 
-from evidencerag.core.overview import match_overview, spread
+from evidencerag.core.overview import match_overview, name_documents, spread
 
 FILES = ["Jr Engineer_CV.pdf", "lease-2024.pdf", "notes.md"]
 
@@ -72,6 +72,25 @@ def test_a_file_name_after_about_is_the_subject_of_a_question() -> None:
     files = ["leave.pdf", "handbook.pdf"]
     assert match_overview("what does the handbook say about leave", files) is None
     assert match_overview("what is the handbook about", files) == (1,)
+
+
+def test_a_book_is_named_by_the_start_of_its_title() -> None:
+    files = ["Social Engineering_ The Art.pdf", "Gray Hat Python - Python Programming (2009).pdf"]
+    assert match_overview("summarise Gray Hat Python", files) == (1,)
+    assert match_overview("give me a summary of social engineering", files) == (0,)
+    assert match_overview("explain social engineering", files) is None  # the subject
+    assert match_overview("tell me about this book", files) == (0,)
+    assert match_overview("what is the story of this book", files) == (0,)
+
+
+def test_the_longest_name_wins_across_files() -> None:
+    reports = ["Annual Report 2024.pdf", "Annual Report Summary.pdf"]
+    assert match_overview("summarise annual report summary", reports) == (1,)
+    hats = ["Black Hat Go.pdf", "Black Hat Python.pdf"]
+    assert match_overview("summarise black hat python", hats) == (1,)
+    assert name_documents("chapter 1 of black hat go", hats) == ("chapter 1 of document", [0])
+    attacks = ["Social Engineering Attacks Explained.pdf"]
+    assert match_overview("explain social engineering attacks", attacks) is None
 
 
 def test_spread() -> None:

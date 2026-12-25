@@ -15,12 +15,12 @@ class Settings(BaseSettings):
     db_timeout_s: float = 2.0
 
     # Upload limits (ING-1, #15).
-    max_file_bytes: int = 20 * 1024 * 1024
+    max_file_bytes: int = 50 * 1024 * 1024
     max_files_per_request: int = 200
     # One file at the limit plus multipart overhead. deploy/Caddyfile and web/lib/files.ts must
     # agree (tests/unit/test_upload_limits.py).
-    max_request_bytes: int = 21 * 1024 * 1024
-    max_pdf_pages: int = 500
+    max_request_bytes: int = 51 * 1024 * 1024
+    max_pdf_pages: int = 1200
     max_pdf_chars: int = 4 * 1024 * 1024  # characters of text; .md and .txt files too
 
     # LLM (PLT-1, ADR-0032 §8). Default is the deterministic fake: no API key needed.

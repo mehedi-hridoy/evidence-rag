@@ -13,9 +13,9 @@
 		-Server
 	}
 
-	# Upload cap = api max_request_bytes (21 MiB); the API does the precise check.
+	# Upload cap = api max_request_bytes (51 MiB); the API does the precise check.
 	request_body {
-		max_size 22MiB
+		max_size 52MiB
 	}
 
 	handle /api/* {

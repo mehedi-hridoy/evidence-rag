@@ -27,7 +27,7 @@ def _caddy_max_size() -> int:
 
 def test_file_and_request_limits_agree() -> None:
     settings = Settings(_env_file=None)
-    assert settings.max_file_bytes == 20 * 1024 * 1024
+    assert settings.max_file_bytes == 50 * 1024 * 1024
     assert _web_constant("MAX_FILE_BYTES") == settings.max_file_bytes
     assert _web_constant("MAX_REQUEST_BYTES") == settings.max_request_bytes
     assert _web_constant("MAX_FILES") == settings.max_files_per_request
