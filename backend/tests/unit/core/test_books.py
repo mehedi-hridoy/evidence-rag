@@ -146,6 +146,8 @@ def test_book_passages() -> None:
     picked = book_passages(passages, 100, introduction=250, chapters=[1000, 3000, 5000, 7000])
     assert picked[:5] == [2, 3, 4, 5, 6]  # the introduction, without gaps
     assert picked[5:] == [10, 30, 50, 70]  # then chapter openings
+    no_chapters = book_passages(passages, 100, introduction=250, chapters=[])
+    assert no_chapters[-1] == 95  # not the back pages
     assert book_passages(passages, 30, introduction=None, chapters=[]) == [0, 50, 99]
     assert book_passages([(0, 500)], 100, introduction=0, chapters=[]) == [0]
     assert book_passages([], 100, introduction=None, chapters=[]) == []

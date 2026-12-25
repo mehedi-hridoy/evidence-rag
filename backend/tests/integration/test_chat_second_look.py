@@ -16,7 +16,7 @@ from chat_helpers import (
     wait_status,
 )
 
-from evidencerag.core.llm import Delta, Usage
+from evidencerag.core.llm import Delta, LLMTimeoutError, Usage
 from evidencerag.domain.answer import ABSTAIN_PHRASE, ABSTAIN_PHRASES
 
 pytestmark = pytest.mark.integration
@@ -129,3 +129,16 @@ def test_passages_name_their_file_when_there_are_several(migrated_db_url: str) -
     llm = Scripted("It is there. [c1]")
     _chat(migrated_db_url, one, llm, "What is it about, exactly?")
     assert "(from " not in llm.prompts[0]
+
+
+def test_a_failing_second_look_keeps_the_refusal(migrated_db_url: str) -> None:
+    class Failing(Scripted):
+        async def stream(self, messages: Any, model: str, **kwargs: Any) -> Any:
+            if self.prompts:
+                raise LLMTimeoutError("gone")
+            async for delta in super().stream(messages, model, **kwargs):
+                yield delta
+
+    got = _ask(migrated_db_url, Failing(ABSTAIN_PHRASE))
+    assert _shown(got) == ABSTAIN_PHRASE
+    assert "fused" not in got["stages"]  # the trace is of the look that answered

@@ -406,20 +406,31 @@ async def answer_question(
         yield first
         return
     yield wider
-    async with aclosing(
-        _generate(
-            deps,
-            config,
-            wider,
-            max_output=max_output,
-            seed=seed,
-            partial=False,
-            hold_refusal=False,
-            stop_loops=chat_rules,
-        )
-    ) as events:
-        async for event in events:
-            yield _with_first_call(event, first) if isinstance(event, Answered) else event
+    shown = False
+    try:
+        async with aclosing(
+            _generate(
+                deps,
+                config,
+                wider,
+                max_output=max_output,
+                seed=seed,
+                partial=False,
+                hold_refusal=False,
+                stop_loops=chat_rules,
+            )
+        ) as events:
+            async for event in events:
+                shown = True
+                yield _with_first_call(event, first) if isinstance(event, Answered) else event
+    except LLMError:
+        if shown:
+            raise
+        # The first look did answer: it found nothing. Better that than an error.
+        logger.warning("second look failed; keeping the refusal", exc_info=True)
+        yield prepared
+        yield TextDelta(text=first.text)
+        yield first
 
 
 def _with_first_call(answered: Answered, first: Answered) -> Answered:
