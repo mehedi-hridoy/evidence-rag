@@ -51,7 +51,7 @@ Against version 1 the gain is on short Markdown documents. On the English select
 
 ## Consequences (trade-offs accepted)
 
-- **One more wrong English claim passes than before, in exchange for fewer false warnings.** Accepted because warnings on near-verbatim answers taught readers to ignore the check.
+- **One more wrong English claim passes than before, in exchange for fewer false warnings.** Accepted because warnings on near-verbatim answers would teach readers to ignore the check.
 - Worst case, a wrong claim costs 4 more model calls (2 sentences for the cited chunks, 2 for the others): up to 14 sentence and window calls plus the whole chunks. `deploy/llm/local.env` allows 5 s for the whole answer, and a timeout discards every verdict. One wrong Bangla claim over three chunks already took longer than that on version 1 (about 9 s in review), so Bangla answers will often be shown unchecked on a CPU.
 - A section's own heading is removed too. In review, keeping it at the front raised three correct two-sentence mnli claims (0.62 to 0.94 in one case), so some of those now rely on the whole-chunk score. Measuring that variant is a follow-up.
 - A claim whose subject is named only in the heading relies on the whole-chunk score.
