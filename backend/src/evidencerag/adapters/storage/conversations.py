@@ -105,7 +105,12 @@ async def list_page(
     )
     params: list[object] = [ts, ts, last_id, collection_id, collection_id]
     if owner is not None:
-        query += " AND owner = %s"
+        # The same rule as ``ownership``: the list must not show a chat that then answers 404.
+        query += (
+            " AND owner = %s AND EXISTS (SELECT 1 FROM collections s"
+            " WHERE s.id = conversations.collection_id AND s.deleted_at IS NULL"
+            " AND (s.owner = conversations.owner OR s.owner = 'sample'))"
+        )
         params.append(owner)
     if patterns is not None:
         query += _SEARCH

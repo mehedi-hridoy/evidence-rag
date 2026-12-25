@@ -18,21 +18,32 @@ _BUILD: LiteralString = (
     "SELECT c.owner FROM index_builds b JOIN collections c ON c.id = b.collection_id"
     " WHERE b.id = %s AND c.deleted_at IS NULL"
 )
+# A chat is its owner's only while they may still read its collection: after `samples unmark` it
+# is hidden, and marking the sample again brings it back.
+_CHAT_VISIBLE: LiteralString = (
+    " JOIN collections c ON c.id = v.collection_id AND c.deleted_at IS NULL"
+    " AND (c.owner = v.owner OR c.owner = 'sample')"
+)
 _CONVERSATION: LiteralString = (
-    "SELECT v.owner FROM conversations v WHERE v.id = %s AND v.deleted_at IS NULL"
+    "SELECT v.owner FROM conversations v"
+    + _CHAT_VISIBLE
+    + " WHERE v.id = %s AND v.deleted_at IS NULL"
 )
 _MESSAGE: LiteralString = (
     "SELECT v.owner FROM messages m JOIN conversations v ON v.id = m.conversation_id"
-    " WHERE m.id = %s AND v.deleted_at IS NULL"
+    + _CHAT_VISIBLE
+    + " WHERE m.id = %s AND v.deleted_at IS NULL"
 )
 _GENERATION: LiteralString = (
     "SELECT v.owner FROM generations g JOIN conversations v ON v.id = g.conversation_id"
-    " WHERE g.id = %s AND v.deleted_at IS NULL"
+    + _CHAT_VISIBLE
+    + " WHERE g.id = %s AND v.deleted_at IS NULL"
 )
 # Through the chat, never through the build: all visitors share the build of a sample.
 _TRACE: LiteralString = (
     "SELECT v.owner FROM generations g JOIN conversations v ON v.id = g.conversation_id"
-    " WHERE g.trace_id = %s AND v.deleted_at IS NULL"
+    + _CHAT_VISIBLE
+    + " WHERE g.trace_id = %s AND v.deleted_at IS NULL"
 )
 
 _QUERIES: dict[str, LiteralString] = {

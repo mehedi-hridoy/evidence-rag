@@ -154,7 +154,7 @@ def _is_model(annotation: Any) -> bool:
 async def _body(request: Request) -> dict[str, Any]:
     try:
         body = await request.json()
-    except ValueError:  # empty or not JSON: the route's own validation answers
+    except (ValueError, RecursionError):  # empty, not JSON, nested too deep: the route answers
         return {}
     return body if isinstance(body, dict) else {}
 

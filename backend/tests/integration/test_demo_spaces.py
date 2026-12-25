@@ -282,6 +282,44 @@ def test_samples_are_read_only(world: World) -> None:
     ok(c.get(f"/api/v1/documents/{document}/passages?start=0&end=5", headers=B))
 
 
+def test_unmarking_a_sample_hides_the_chats_on_it_until_it_is_marked_again(world: World) -> None:
+    c, ids = world.client, world.on_sample
+    chat_routes = [
+        k
+        for k, access in DEMO_ROUTES.items()
+        if access is not Access.CLOSED
+        and "{" in k[1]
+        and "{collection_id}" not in k[1]
+        and all(part[1:-1] in ids for part in k[1].split("/") if part.startswith("{"))
+    ]
+    assert len(chat_routes) >= 8
+
+    def listed(query: str = "") -> set[str]:
+        return {i["id"] for i in ok(c.get(f"/api/v1/conversations{query}", headers=A))["items"]}
+
+    mark_sample(world.db_url, world.sample, sample=False)
+    before = snapshot(world.db_url)
+    for key in chat_routes:
+        assert call(c, key, ids, A).status_code == 404, key
+    assert snapshot(world.db_url) == before
+    assert listed() == listed("?q=path") == {world.own["conversation_id"]}
+
+    mark_sample(world.db_url, world.sample)
+    assert listed() == {world.own["conversation_id"], ids["conversation_id"]}
+    ask(c, ids["conversation_id"], A)
+
+
+@pytest.mark.parametrize("content_type", ["application/json", "text/plain"])
+def test_a_body_nested_too_deep_is_refused(migrated_db_url: str, content_type: str) -> None:
+    with demo_client(migrated_db_url) as c:
+        got = c.post(
+            "/api/v1/conversations",
+            content="[" * 200_000,
+            headers={**A, "Content-Type": content_type},
+        )
+    assert 400 <= got.status_code < 500, got.text
+
+
 def test_closed_routes_and_refused_settings(world: World) -> None:
     c, own = world.client, world.own
     ids = {**own, "run_id": str(uuid.uuid4())}
