@@ -1,6 +1,6 @@
 # ADR-0062: A Second Look Before Refusing
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-25, by the tech-lead agent under the user's standing delegation)
 - **Date:** 2026-12-25
 - **Relates to:** ADR-0035 (retrieval), ADR-0050 (chat only behaviour), ADR-0053 (context budget)
 

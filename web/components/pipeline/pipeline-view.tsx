@@ -4,7 +4,7 @@ import { AlertTriangle, Check, LoaderCircle, Minus } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { isAbstain, type Source } from "@/lib/chat-model";
 import { detectLang } from "@/lib/lang";
-import { NO_CANDIDATES, checkSummary, fmtMs, hasSearched, isFixedReply, type Candidate, type Pipeline } from "@/lib/pipeline";
+import { checkSummary, fmtMs, hasSearched, isFixedReply, type Candidate, type Pipeline } from "@/lib/pipeline";
 import { useSimilarities } from "@/lib/use-pipeline";
 import { cn } from "@/lib/utils";
 import { MarkdownText } from "@/components/markdown-text";
@@ -145,7 +145,7 @@ export function PipelineView({ p }: { p: Pipeline }) {
   const state = (from: number, to = from): State => (at > to ? "done" : at >= from ? "active" : "waiting");
   const marker = chosen.some((c) => c.marker === point) ? point : null;
   const toggle = (m: string | null) => setPoint((was) => (was === m ? null : m));
-  const total = map.isPlaceholderData ? undefined : map.data?.total;
+  const total = map.data?.total;
   const sampled = total !== undefined && map.data!.chunk_ids.length < total;
   const cut = p.outcome === "cancelled" || p.outcome === "failed";
   const nothingRecorded = at === 4 && !hasSearched(p);
@@ -157,8 +157,8 @@ export function PipelineView({ p }: { p: Pipeline }) {
       {!p.overview && <figure className="mx-auto w-full max-w-xl lg:sticky lg:top-0 lg:self-start">
         <PassageMap
           map={map.data}
-          candidates={map.isPlaceholderData ? NO_CANDIDATES : p.candidates}
-          searched={at >= 2 && hasSearched(p) && map.isSuccess && !map.isPlaceholderData}
+          candidates={p.candidates}
+          searched={at >= 2 && hasSearched(p) && map.isSuccess}
           highlight={marker}
         />
         <figcaption className="mt-2 space-y-2 text-sm text-muted">

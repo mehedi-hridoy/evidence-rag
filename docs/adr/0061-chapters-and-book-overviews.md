@@ -1,6 +1,6 @@
 # ADR-0061: Chapters and Overviews of Books
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-25, by the tech-lead agent under the user's standing delegation)
 - **Date:** 2026-12-25
 - **Relates to:** ADR-0050 (fixed replies), ADR-0060 (overviews)
 - **Supersedes:** only the limits "File / request", "Pages per PDF", "Reading one file" and "One upload request" of ADR-0051

@@ -2,7 +2,7 @@
 
 import pytest
 
-from evidencerag.core.overview import match_overview, spread
+from evidencerag.core.overview import match_overview, name_documents, spread
 
 FILES = ["Jr Engineer_CV.pdf", "lease-2024.pdf", "notes.md"]
 
@@ -88,6 +88,7 @@ def test_the_longest_name_wins_across_files() -> None:
     assert match_overview("summarise annual report summary", reports) == (1,)
     hats = ["Black Hat Go.pdf", "Black Hat Python.pdf"]
     assert match_overview("summarise black hat python", hats) == (1,)
+    assert name_documents("chapter 1 of black hat go", hats) == ("chapter 1 of document", [0])
     attacks = ["Social Engineering Attacks Explained.pdf"]
     assert match_overview("explain social engineering attacks", attacks) is None
 

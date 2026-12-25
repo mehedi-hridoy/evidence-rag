@@ -51,7 +51,8 @@ def overview_prompt(*, sample: bool = False, chapter: str | None = None) -> str:
         f"The blocks are passages of {of}, in reading order. {care}Give an overview of "
         f"them: first one sentence that says what the {what} is about, then "
         "three to six short bullet points with its most important facts, one sentence each. "
-        f"The overview describes the {what}, so it can always be written from the blocks."
+        f"The overview describes the {what}, so it can always be written from the blocks. "
+        "End the first sentence and every bullet point with the label of its block, like [c2]."
     )
 
 
