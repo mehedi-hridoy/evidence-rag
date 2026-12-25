@@ -1,15 +1,16 @@
 """Sentences and ``[cN]`` citations in answer text (ADR-0032 §5). Pure.
 
 Sentence rules: a sentence ends at ``.``/``!``/``?`` or the danda ``।``/``॥`` (runs allowed) when
-that is followed, after optional closing quotes and ``[cN]`` groups, by whitespace or the end of
-the text; so ``3.5`` and ``a.b`` do not split. A newline always ends a sentence. Markers after
-the terminal punctuation belong to that sentence. Offsets are code-point indexes into the
+that is followed, after optional closing quotes and ``[cN]`` groups (which may be separated by
+commas or semicolons), by whitespace or the end of the text; so ``3.5`` and ``a.b`` do not split. A
+newline always ends a sentence. Markers after the terminal punctuation belong to that sentence.
+Offsets are code-point indexes into the
 original text.
 """
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from evidencerag.domain.conversation import Citation
@@ -17,8 +18,10 @@ from evidencerag.domain.retrieval import ContextChunk
 
 _GROUP = r"\[c\d+(?:\s*,\s*c\d+)*\]"
 _GROUP_RE = re.compile(_GROUP)
-_PRE_GROUP_WS_RE = re.compile(r"[ \t]*(" + _GROUP + ")")
-_STRIP_RE = re.compile(r"(?<![ \t])[ \t]*" + _GROUP)
+# "[c1], [c3]; [c5]": a comma or semicolon between two groups belongs to the citations
+_GROUPS = _GROUP + r"(?:[ \t]*[,;][ \t]*" + _GROUP + r")*"
+_PRE_GROUP_WS_RE = re.compile(r"[ \t]*" + _GROUPS)
+_STRIP_RE = re.compile(r"(?<![ \t])[ \t]*" + _GROUPS)
 _NUMBER_RE = re.compile(r"c(\d+)")
 _CLOSERS = "\"')”’"
 _TERMINALS = ".!?\u0964\u0965"  # plus the danda and double danda
@@ -115,7 +118,8 @@ def parse_citations(text: str) -> list[CitationRef]:
 
 
 def strip_markers(text: str) -> str:
-    """Remove ``[cN]`` groups and the spaces/tabs before them (never a newline); strip the rest."""
+    """Remove ``[cN]`` groups, the commas or semicolons between them and the spaces/tabs before
+    them (never a newline); strip the rest."""
     return _STRIP_RE.sub("", text).strip()
 
 
@@ -150,7 +154,22 @@ def verification_sentences(
 
     ``verdicts`` are ``{sentence_idx, verdict, chunk_id}`` rows; a sentence without one (verifier
     off or failed) has ``verdict`` null. ``chunk_id`` is the best supporting chunk.
+
+    Without ``verdicts`` the citations are stored rows, possibly written under older sentence
+    rules: each goes to the sentence that contains its ``sentence_start``, not to its index.
     """
+    spans = split_sentences(text)
+    if verdicts is None:
+        citations = [
+            replace(
+                c,
+                sentence_idx=next(
+                    (i for i, (a, b) in enumerate(spans) if a <= c.sentence_start < b),
+                    c.sentence_idx,
+                ),
+            )
+            for c in citations
+        ]
     by_verdict = {int(v["sentence_idx"]): v for v in verdicts or ()}
     by_sentence: dict[int, list[dict[str, Any]]] = {}
     sentence_verdict: dict[int, str] = {}
@@ -188,5 +207,5 @@ def verification_sentences(
             "chunk_id": best_chunk.get(idx),
             "citations": by_sentence.get(idx, []),
         }
-        for idx, (start, end) in enumerate(split_sentences(text))
+        for idx, (start, end) in enumerate(spans)
     )
