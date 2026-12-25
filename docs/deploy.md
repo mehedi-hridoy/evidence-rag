@@ -127,7 +127,38 @@ Samples are chosen on the server, not over HTTP (the id or the name of a collect
     evidencerag samples unmark "My sample"
 
 Visitors can read a sample and chat with it, but not change it. A collection that a visitor
-made cannot be marked. Daily limits, expiry and login are not built yet.
+made cannot be marked. Login is not built yet.
+
+### Daily limits, small uploads and expiry
+
+Counted per Pacific day, as `[visitor, network, whole site]`:
+
+| Variable | Default |
+|---|---|
+| `EVIDENCERAG_DEMO_LIMIT_QUESTIONS` (regenerating counts) | `[20,40,150]` |
+| `EVIDENCERAG_DEMO_LIMIT_PASSAGES` (new passages embedded) | `[120,180,480]` |
+| `EVIDENCERAG_DEMO_LIMIT_FILES` | `[5,10,60]` |
+| `EVIDENCERAG_DEMO_LIMIT_ITEMS` (new collections and chats) | `[40,80,1000]` |
+| `EVIDENCERAG_DEMO_QUESTIONS_PER_MIN` (whole site) | `5` |
+
+Uploads are one file at a time:
+
+| Variable | Default |
+|---|---|
+| `EVIDENCERAG_DEMO_MAX_FILE_BYTES` | `5242880` |
+| `EVIDENCERAG_DEMO_MAX_PDF_PAGES` | `40` |
+| `EVIDENCERAG_DEMO_MAX_PASSAGES_PER_FILE` | `60` |
+| `EVIDENCERAG_DEMO_EMBED_BATCH` | `20` |
+| `EVIDENCERAG_DEMO_EMBED_PASSAGES_PER_MIN` | `60` |
+
+`EVIDENCERAG_PARSE_MEMORY_MB` (default `1024`, in every mode) caps each process that reads a
+PDF or a large text file. There can be two at once, so on a 512 MB server set `256`.
+
+A chat is deleted 7 days after its last message and a collection 7 days after its last upload,
+once no chat uses it (30 days for accounts). What a visitor deletes, and "Delete my data", goes
+at the next sweep. The sweep runs when the API starts and every hour while it is awake. Samples
+and your own data are never touched. A database provider's history or backups keep deleted rows
+until their own retention ends.
 
 ## Upgrading the Postgres image (18.2 to 18.7, #204)
 Same major version and same Debian release, so an existing `pgdata` volume starts on the new image without a dump and restore, and no reindex is needed. Take a backup first, outside the repo.

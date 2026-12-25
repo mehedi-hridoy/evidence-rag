@@ -31,6 +31,7 @@ DEMO: dict[str, Any] = {
     "expose_docs": False,
     "rate_limit_enabled": True,
     "trusted_proxies": ["10.0.0.0/8"],
+    "demo_questions_per_min": 100_000,
     **{
         f"rate_limit_{name}_per_min": 100_000
         for name in ("messages_global", "messages", "uploads", "builds", "other")

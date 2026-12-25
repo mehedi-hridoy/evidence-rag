@@ -8,7 +8,8 @@ import { groupByDate } from "@/lib/group-conversations";
 import { LIVE_PATH, RESULTS_PATH, newChatPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { ChatRow } from "@/components/chat-row";
-import { useDemo } from "@/components/demo-gate";
+import { DeleteMyData } from "@/components/delete-my-data";
+import { useLeaveDemo } from "@/components/demo-gate";
 
 const row =
   "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500";
@@ -26,7 +27,8 @@ export function AppSidebar({
   onCollapse: () => void;
   onSearch: () => void;
 }) {
-  const demo = useDemo();
+  // Set only on the public demo.
+  const leaveDemo = useLeaveDemo();
   const q = useInfiniteQuery({
     queryKey: ["conversations"],
     queryFn: ({ pageParam }) => listConversations(pageParam),
@@ -109,12 +111,13 @@ export function AppSidebar({
         <Link href={LIVE_PATH} className={row} onClick={onNavigate}>
           <Waypoints className="h-4 w-4" /> How it works
         </Link>
-        {!demo && (
+        {!leaveDemo && (
           <Link href={RESULTS_PATH} className={row} onClick={onNavigate}>
             <ChartNoAxesColumn className="h-4 w-4" /> Test results
           </Link>
         )}
       </nav>
+      {leaveDemo && <DeleteMyData onDeleted={leaveDemo} />}
     </div>
   );
 }

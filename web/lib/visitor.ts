@@ -14,6 +14,20 @@ export function setDemoMode(on: boolean): void {
   demo = on;
 }
 
+export function isDemo(): boolean {
+  return demo;
+}
+
+/** Forget the secret: the next one opens a new, empty space. */
+export function clearVisitor(): void {
+  memory = null;
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* storage blocked */
+  }
+}
+
 export function getVisitor(): string | null {
   try {
     const stored = window.localStorage.getItem(STORAGE_KEY);

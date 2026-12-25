@@ -5,7 +5,8 @@ from fastapi import APIRouter, Query, Request
 
 from evidencerag.core.chunking.fixed import FixedChunkerConfig
 from evidencerag.core.chunking.structure import StructureChunkerConfig
-from evidencerag.domain.index_build import IndexBuild
+from evidencerag.domain.index_build import BuildStatus, IndexBuild
+from evidencerag.interfaces.api.demo import meter
 from evidencerag.interfaces.api.errors import ValidationFailed
 from evidencerag.interfaces.api.schemas import (
     IndexBuildListOut,
@@ -21,6 +22,10 @@ from evidencerag.services.index_build_jobs import BuildView, IndexBuildJobs
 router = APIRouter()
 
 
+# Exception texts and a provider's replies never reach the page.
+BUILD_FAILED = "The files could not be prepared for questions. Try again in a few minutes."
+
+
 def _out(build: IndexBuild, *, active: bool) -> IndexBuildOut:
     return IndexBuildOut(
         id=build.id,
@@ -32,6 +37,7 @@ def _out(build: IndexBuild, *, active: bool) -> IndexBuildOut:
         active=active,
         created_at=build.created_at,
         finished_at=build.finished_at,
+        error=(build.error_message or BUILD_FAILED) if build.status is BuildStatus.FAILED else None,
     )
 
 
@@ -63,7 +69,7 @@ async def start_index_build(
         chunker_spec(config)  # validates the config
     except ValueError as exc:  # invalid chunker config
         raise ValidationFailed(f"Invalid request: {exc}") from exc
-    view = await _jobs(request).start(collection_id, config)
+    view = await _jobs(request).start(collection_id, config, meter=meter(request))
     # 'building' (or the existing build's status when this identity was already built).
     return _view_out(view)
 

@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { deleteCollection } from "./api";
+import { deleteCollection, isFinal } from "./api";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newJob, runAttach, type AttachJob, type AttachStep } from "./attach-flow";
 import { checkFiles } from "./files";
@@ -14,6 +14,7 @@ export function useAttachments() {
   const [problems, setProblems] = useState<string[]>([]);
   const [step, setStep] = useState<AttachStep | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [errorFinal, setErrorFinal] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
   /** Files the server already has: removing their chip does not remove them. */
   const [added, setAdded] = useState<ReadonlySet<File>>(new Set());
@@ -127,6 +128,7 @@ export function useAttachments() {
         if (ctrl.signal.aborted) return null;
         setStep(null);
         setError(err instanceof Error ? err.message : "Could not add the files.");
+        setErrorFinal(isFinal(err));
         return null;
       }
     })();
@@ -147,6 +149,8 @@ export function useAttachments() {
     problems,
     step,
     error,
+    /** Trying the same again cannot work. */
+    errorFinal,
     /** The collection this job made or used, once known. */
     createdId,
     added,

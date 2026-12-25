@@ -322,6 +322,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/my-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete My Data
+         * @description Public demo only (ADR-0069 §7): the caller's files and chats disappear now and are deleted
+         *     at the next sweep. Outside demo mode there is no such thing: 404.
+         */
+        delete: operations["delete_my_data_api_v1_my_data_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/pipeline-configs": {
         parameters: {
             query?: never;
@@ -921,6 +942,11 @@ export interface components {
             embed_model: string;
             /** Embed Revision */
             embed_revision: string;
+            /**
+             * Error
+             * @description Why a failed build failed, for people.
+             */
+            error?: string | null;
             /** Finished At */
             finished_at: string | null;
             /**
@@ -2560,6 +2586,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    delete_my_data_api_v1_my_data_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

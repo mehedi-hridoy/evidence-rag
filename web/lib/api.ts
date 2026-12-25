@@ -26,6 +26,10 @@ export class ApiError extends Error {
   }
 }
 
+/** A limit of the public demo: the server's message is final and asking again does not help. */
+export const isFinal = (err: unknown): boolean =>
+  err instanceof ApiError && (err.code === "daily_limit" || err.code === "too_long_for_demo");
+
 export function envelopeError(status: number, body: unknown): ApiError {
   const e = (body as { error?: { code?: unknown; message?: unknown; retryable?: unknown } } | null)
     ?.error;
@@ -122,6 +126,9 @@ export function uploadDocuments(collectionId: string, files: File[]) {
     body: form,
   });
 }
+
+/** Public demo: everything of this visitor is gone at once. */
+export const deleteMyData = () => request<void>("/my-data", { method: "DELETE" });
 
 // ---- index builds (POST -> 202, GET -> {items} newest first) ----
 

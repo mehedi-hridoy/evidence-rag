@@ -12,7 +12,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import anyio.to_process
 import anyio.to_thread
@@ -24,17 +24,27 @@ from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.language import Language, text_language
-from evidencerag.domain.document import LegacyBangla, ParsedDocument, Parser, ParseRejected
+from evidencerag.domain.document import (
+    LegacyBangla,
+    ParsedDocument,
+    Parser,
+    ParseRejected,
+    TooManyPages,
+)
+from evidencerag.domain.ids import DocumentId
+from evidencerag.domain.index_build import ChunkerSpec, Tokenizer
 from evidencerag.services.errors import (
     CollectionNotFound,
     LegacyBanglaEncoding,
     ParseFailed,
     ParserUnavailable,
+    TooLongForDemo,
     UnsupportedMediaType,
     UploadAbandoned,
     UploadTimedOut,
 )
 from evidencerag.services.parse_queue import ParseQueue, lane_for
+from evidencerag.services.quota import Meter
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +79,31 @@ class _Prepared:
     language: Language
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PassageCap:
+    """The most passages one file may make, counted as a build with these settings would."""
+
+    max_passages: int
+    chunker: ChunkerSpec
+    tokenizer: Tokenizer
+
+    def check(self, parsed: ParsedDocument) -> None:
+        """CPU-bound. Raises TooLongForDemo."""
+        chunks = self.chunker.fn(
+            document_id=DocumentId(uuid4()),
+            text=parsed.text,
+            sections=parsed.sections,
+            tokens=self.tokenizer.token_spans(parsed.text),
+        )
+        if len(chunks) > self.max_passages:
+            # About 12 pages of English to 60 passages (ADR-0069).
+            pages = max(1, self.max_passages // 5)
+            raise TooLongForDemo(
+                f"The demo takes files of at most {self.max_passages} passages (about {pages}"
+                f" pages); this one has {len(chunks)}."
+            )
+
+
 def _suffix(filename: str) -> str:
     return PurePosixPath(filename).suffix.lower()
 
@@ -78,7 +113,7 @@ def _suffix(filename: str) -> str:
 _UNLIMITED = cast(anyio.CapacityLimiter, nullcontext())
 
 
-async def _in_worker(parser: Parser, data: bytes) -> ParsedDocument:
+async def _in_worker(parser: Parser, data: bytes, memory_bytes: int) -> ParsedDocument:
     """Parse in a worker process that cancellation kills, so no file can keep its slot."""
     # anyio does not kill a worker cancelled before it reports ready, so start (or reuse) one
     # where it cannot be cancelled. The next call takes that same worker without yielding.
@@ -88,14 +123,18 @@ async def _in_worker(parser: Parser, data: bytes) -> ParsedDocument:
         parse_within,
         parser,
         data,
-        PARSE_MEMORY_BYTES,
+        memory_bytes,
         cancellable=True,
         limiter=_UNLIMITED,
     )
 
 
 async def _parse(
-    filename: str, data: bytes, parser: Parser, queue: ParseQueue | None = None
+    filename: str,
+    data: bytes,
+    parser: Parser,
+    queue: ParseQueue | None = None,
+    memory_bytes: int | None = None,
 ) -> ParsedDocument:
     """Run one parser off the event loop and map its failures to service errors."""
     lane = lane_for(filename, len(data))
@@ -105,7 +144,7 @@ async def _parse(
             return await anyio.to_thread.run_sync(parser, data)
         async with (queue or ParseQueue()).slot(lane):
             with anyio.fail_after(PARSE_TIMEOUT_S):
-                return await _in_worker(parser, data)
+                return await _in_worker(parser, data, memory_bytes or PARSE_MEMORY_BYTES)
     except LegacyBangla as exc:
         raise LegacyBanglaEncoding(f"Could not parse {filename!r}: {exc}") from exc
     except ParseRejected as exc:
@@ -176,6 +215,9 @@ async def ingest_documents(
     queue: ParseQueue | None = None,
     abandoned: Callable[[], Awaitable[None]] | None = None,
     deadline_s: float | None = None,
+    memory_bytes: int | None = None,
+    cap: PassageCap | None = None,
+    meter: Meter | None = None,
 ) -> list[IngestOutcome]:
     """Store `files` in one transaction; outcomes are in request order (ADR-0025).
 
@@ -195,7 +237,16 @@ async def ingest_documents(
         prepared: list[_Prepared] = []
         for file in files:
             parser = parsers[_suffix(file.filename)]
-            parsed = await _parse(file.filename, file.data, parser, queue)
+            try:
+                parsed = await _parse(file.filename, file.data, parser, queue, memory_bytes)
+            except ParseFailed as exc:
+                if cap is not None and isinstance(exc.__cause__, TooManyPages):
+                    raise TooLongForDemo(
+                        f"The demo takes shorter files. This {exc.__cause__}"
+                    ) from exc
+                raise
+            if cap is not None:  # before anything is stored
+                await anyio.to_thread.run_sync(cap.check, parsed)
             prepared.append(await anyio.to_thread.run_sync(_describe, file, parsed))
         return prepared
 
@@ -227,6 +278,9 @@ async def ingest_documents(
                     parsed=item.parsed,
                     language=item.language,
                 )
+            if meter is not None:  # last: a duplicate costs nothing, a refusal stores nothing
+                created = sum(d.created for d in stored_by_hash.values())
+                await meter.charge(conn, "files", created)
     except psycopg.errors.ForeignKeyViolation as exc:  # collection deleted since the check
         raise CollectionNotFound(f"Collection {collection_id} not found") from exc
 

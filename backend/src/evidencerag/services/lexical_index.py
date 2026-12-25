@@ -30,6 +30,11 @@ class LexicalIndexCache:
         self._indexes: OrderedDict[_Key, Bm25Index] = OrderedDict()
         self._locks: dict[_Key, asyncio.Lock] = {}
 
+    def discard(self, build_id: UUID) -> None:
+        """Forget a deleted build's text."""
+        for key in [k for k in self._indexes if k[0] == build_id]:
+            del self._indexes[key]
+
     async def get(self, conn: Conn, build_id: UUID, stopwords: Stopwords) -> Bm25Index:
         key: _Key = (build_id, stopwords)
         index = self._indexes.get(key)

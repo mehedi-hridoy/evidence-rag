@@ -98,6 +98,7 @@ class IndexBuildOut(BaseModel):
     active: bool = Field(description="True when this is the collection's active build.")
     created_at: datetime
     finished_at: datetime | None
+    error: str | None = Field(default=None, description="Why a failed build failed, for people.")
 
 
 class IndexBuildListOut(BaseModel):

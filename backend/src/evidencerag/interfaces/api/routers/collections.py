@@ -6,6 +6,7 @@ from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 
 from evidencerag.domain.collection import Collection
 from evidencerag.interfaces.api.cursor import InvalidCursor, decode_cursor, encode_cursor
+from evidencerag.interfaces.api.demo import meter
 from evidencerag.interfaces.api.errors import PayloadTooLarge, ValidationFailed
 from evidencerag.interfaces.api.schemas import (
     CollectionListOut,
@@ -23,6 +24,7 @@ from evidencerag.interfaces.api.schemas import (
 from evidencerag.services import collections as collections_service
 from evidencerag.services import conversations as conversations_service
 from evidencerag.services import documents as documents_service
+from evidencerag.services.errors import TooLongForDemo
 from evidencerag.services.ingest import UPLOAD_DEADLINE_S, IncomingFile, ingest_documents
 from evidencerag.services.parse_queue import lane_for
 from evidencerag.settings import Settings
@@ -39,7 +41,7 @@ def _out(collection: Collection) -> CollectionOut:
 @router.post("/collections", status_code=201)
 async def create_collection(body: CreateCollectionRequest, request: Request) -> CollectionOut:
     collection = await collections_service.create_collection(
-        request.app.state.pool, body.name, visitor=request.state.visitor
+        request.app.state.pool, body.name, visitor=request.state.visitor, meter=meter(request)
     )
     return _out(collection)
 
@@ -129,6 +131,8 @@ async def upload_documents(
     files: Annotated[list[UploadFile], File()],
 ) -> UploadOut:
     settings = request.app.state.settings
+    if settings.demo and len(files) > 1:
+        raise TooLongForDemo("The demo takes one file at a time.")
     if len(files) > settings.max_files_per_request:
         raise PayloadTooLarge(f"At most {settings.max_files_per_request} files per request")
     queue = request.app.state.parse_queue
@@ -144,6 +148,9 @@ async def upload_documents(
             queue=queue,
             abandoned=partial(_disconnected, request),
             deadline_s=UPLOAD_DEADLINE_S,
+            memory_bytes=settings.parse_memory_mb * 1024 * 1024,
+            cap=request.app.state.passage_cap,
+            meter=meter(request),
         )
     return UploadOut(
         documents=[
@@ -177,6 +184,9 @@ async def _read(files: list[UploadFile], settings: Settings) -> list[IncomingFil
             raise ValidationFailed("Invalid request: files (invalid_filename)")
         if file.size is not None and file.size > settings.max_file_bytes:
             raise PayloadTooLarge(f"{filename!r} exceeds the per-file size limit")
+        if settings.demo and (file.size is None or file.size > settings.demo_max_file_bytes):
+            megabytes = settings.demo_max_file_bytes / 1024 / 1024
+            raise TooLongForDemo(f"The demo takes files of at most {megabytes:g} MB.")
         data = await file.read()
         if len(data) > settings.max_file_bytes:
             raise PayloadTooLarge(f"{filename!r} exceeds the per-file size limit")

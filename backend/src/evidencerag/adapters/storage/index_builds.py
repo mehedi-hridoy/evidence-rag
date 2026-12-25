@@ -25,6 +25,7 @@ _COLS = (
     "environment",
     "created_at",
     "finished_at",
+    "error_message",
 )
 _COLUMNS = ", ".join(_COLS)
 _COLUMNS_B = ", ".join("b." + c for c in _COLS)
@@ -44,6 +45,7 @@ def _to_build(row: TupleRow, *, created: bool = True) -> IndexBuild:
         created_at=row[9],
         finished_at=row[10],
         created=created,
+        error_message=row[11],
     )
 
 
@@ -201,12 +203,20 @@ async def unlock_all(conn: Conn) -> None:
     await conn.execute("SELECT pg_advisory_unlock_all()")
 
 
-async def mark_failed_if_building(conn: Conn, build_id: UUID) -> None:
+async def mark_failed_if_building(
+    conn: Conn, build_id: UUID, *, error_message: str | None = None
+) -> None:
+    """``error_message`` is shown to the person: never an exception or a provider's reply."""
     await conn.execute(
-        "UPDATE index_builds SET status = 'failed', finished_at = NOW()"
+        "UPDATE index_builds SET status = 'failed', finished_at = NOW(), error_message = %s"
         " WHERE id = %s AND status = 'building'",
-        (build_id,),
+        (error_message, build_id),
     )
+
+
+async def remove_documents(conn: Conn, build_id: UUID) -> None:
+    """Only while 'building' (the trigger enforces it): frees the documents of a refused build."""
+    await conn.execute("DELETE FROM index_build_documents WHERE build_id = %s", (build_id,))
 
 
 async def list_for_collection(conn: Conn, collection_id: UUID, *, limit: int) -> list[IndexBuild]:

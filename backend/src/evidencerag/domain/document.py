@@ -70,6 +70,10 @@ class LegacyBangla(ParseRejected):
     """The Bangla text is in a legacy ASCII-mapped encoding (Bijoy/SutonnyMJ), not Unicode."""
 
 
+class TooManyPages(ParseRejected):
+    """The PDF has more pages than the limit."""
+
+
 Parser = Callable[[bytes], ParsedDocument]
 
 

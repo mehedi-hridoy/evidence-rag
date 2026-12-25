@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { patiently } from "@/lib/attach-flow";
+import { uploadGroup } from "@/lib/attach-flow";
 import {
   ApiError,
   createCollection,
@@ -13,15 +13,16 @@ import {
   listDocuments,
   removeCollection,
   renameCollection,
-  uploadDocuments,
 } from "@/lib/api";
 import { ownCollections } from "@/lib/collections";
-import { ACCEPT, batches, checkFiles } from "@/lib/files";
+import { ACCEPT, checkFiles, uploadGroups } from "@/lib/files";
 import { newChatHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useDemo } from "@/components/demo-gate";
+import { DemoUploadNote } from "@/components/demo-upload-note";
 import { IndexBuildControl } from "@/components/index-build-control";
 import { SampleTag } from "@/components/sample-tag";
 
@@ -75,6 +76,9 @@ export function CollectionsManager({
   onSelect: (id: string | null) => void;
 }) {
   const qc = useQueryClient();
+  const demo = useDemo();
+  // The demo says what is wrong with an upload beside the upload button.
+  const [refused, setRefused] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -137,7 +141,18 @@ export function CollectionsManager({
     mutationFn: async (v: { id: string; files: File[] }) => {
       // A busy server is asked again for the same batch: it stored nothing of it.
       const { signal } = new AbortController();
-      for (const batch of batches(v.files)) await patiently(() => uploadDocuments(v.id, batch), signal);
+      const groups = uploadGroups(v.files);
+      for (const [i, group] of groups.entries()) {
+        try {
+          await uploadGroup(v.id, group, signal);
+        } catch (err) {
+          const rest = groups.slice(i + 1).flat();
+          if (!demo || !rest.length || !(err instanceof ApiError)) throw err;
+          const names = rest.map((f) => f.name).join(", ");
+          const message = `${err.message} Not uploaded: ${names}.`;
+          throw new ApiError(err.status, err.code, message, err.retryable);
+        }
+      }
     },
     // Settled: earlier batches stay uploaded when a later one fails.
     onSettled: refreshDocs,
@@ -149,8 +164,12 @@ export function CollectionsManager({
     onError: (e) => (isNotFound(e) ? gone("Document") : undefined),
   });
 
-  const error = [create, rename, remove, upload, removeDoc]
-    .map((m) => m.error)
+  const uploadError =
+    demo && upload.variables?.id === selectedId && upload.error && !isNotFound(upload.error)
+      ? upload.error
+      : null;
+  const error = [create, rename, remove, demo ? null : upload, removeDoc]
+    .map((m) => m?.error)
     .find((e) => e && !isNotFound(e));
 
   const current = own?.find((c) => c.id === selectedId);
@@ -285,7 +304,9 @@ export function CollectionsManager({
                 hidden
                 onChange={(e) => {
                   const { accepted, problems } = checkFiles(Array.from(e.target.files ?? []));
-                  setNotice(problems.length ? problems.join(" ") : null);
+                  const said = problems.length ? problems.join(" ") : null;
+                  if (demo) setRefused(said);
+                  else setNotice(said);
                   if (accepted.length) upload.mutate({ id: selectedId, files: accepted });
                   e.target.value = "";
                 }}
@@ -316,6 +337,12 @@ export function CollectionsManager({
                 )
               )}
             </div>
+            {!current?.sample && <DemoUploadNote />}
+            {demo && (refused || uploadError) && (
+              <p role="alert" className="text-sm break-words text-red-700 dark:text-red-400">
+                {[refused, uploadError && msg(uploadError)].filter(Boolean).join(" ")}
+              </p>
+            )}
             {current?.sample && (
               <p className="text-sm text-muted">
                 This is a sample that everyone can read. To add your own files, create a collection.

@@ -31,7 +31,12 @@ from pdfminer.psparser import PSLiteral
 
 from evidencerag.adapters.parsers.common import check_fonts, check_text, nfc
 from evidencerag.core.books import contents_titles, outline_titles
-from evidencerag.domain.document import ParsedDocument, ParseRejected, Section
+from evidencerag.domain.document import (
+    ParsedDocument,
+    ParseRejected,
+    Section,
+    TooManyPages,
+)
 
 PARSER_VERSION: str = "pdf-0.3.0"
 _SEP = "\n\n"
@@ -182,7 +187,7 @@ def parse(
         with pdfplumber.open(io.BytesIO(data)) as pdf:
             count = len(pdf.pages)
             if count > max_pages:
-                raise ParseRejected(
+                raise TooManyPages(
                     f"PDF has {count} pages and the limit is {max_pages} pages; "
                     "split it and upload the parts"
                 )

@@ -9,6 +9,7 @@ from evidencerag.adapters.storage.db import Pool
 from evidencerag.domain.collection import Collection
 from evidencerag.domain.visitor import Visitor
 from evidencerag.services.errors import CollectionNotEmpty, CollectionNotFound, InvalidInput
+from evidencerag.services.quota import Meter
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -18,11 +19,19 @@ class CollectionPage:
 
 
 async def create_collection(
-    pool: Pool, name: str, *, visitor: Visitor | None, test_data: bool = False
+    pool: Pool,
+    name: str,
+    *,
+    visitor: Visitor | None,
+    test_data: bool = False,
+    meter: Meter | None = None,
 ) -> Collection:
     owner = None if visitor is None else visitor.owner
-    async with pool.connection() as conn:
-        return await repo.insert(conn, name, owner=owner, test_data=test_data)
+    async with pool.connection() as conn, conn.transaction():
+        collection = await repo.insert(conn, name, owner=owner, test_data=test_data)
+        if meter is not None:
+            await meter.charge(conn, "items")
+        return collection
 
 
 async def set_sample(pool: Pool, ref: str, *, sample: bool) -> UUID:

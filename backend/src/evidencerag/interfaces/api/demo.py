@@ -31,6 +31,7 @@ from evidencerag.services.errors import (
     ServiceError,
     TraceNotFound,
 )
+from evidencerag.services.quota import Meter
 
 VISITOR_HEADER = "X-Visitor"
 SAMPLE = "sample"
@@ -48,6 +49,7 @@ class Access(Enum):
 # Route paths without the /api/v1 prefix.
 DEMO_ROUTES: Mapping[tuple[str, str], Access] = {
     ("GET", "/health"): Access.OPEN,
+    ("DELETE", "/my-data"): Access.OWN,
     ("GET", "/collections"): Access.READ,
     ("POST", "/collections"): Access.OWN,
     ("PATCH", "/collections/{collection_id}"): Access.OWN,
@@ -121,6 +123,12 @@ def _visitor(request: Request) -> Visitor:
         owner="v:" + hashlib.sha256(bytes.fromhex(secret)).hexdigest(),
         network=client_network(request.scope, request.app.state.trusted_networks),
     )
+
+
+def meter(request: Request) -> Meter | None:
+    """Whom to count this request's work against; None when demo mode is off."""
+    visitor: Visitor | None = request.state.visitor
+    return None if visitor is None else Meter(request.app.state.quota, visitor)
 
 
 def _is_id(name: str, annotation: Any) -> bool:

@@ -92,9 +92,15 @@ class BodySizeLimitMiddleware:
     passes through.
     """
 
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
+    def __init__(
+        self, app: ASGIApp, max_bytes: int, *, code: str = "payload_too_large", message: str = ""
+    ) -> None:
         self.app = app
         self.max_bytes = max_bytes
+        self.code = code
+        self.message = message or (
+            f"Request body exceeds the {max_bytes / (1024 * 1024):g} MiB limit"
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] not in _BODY_METHODS:
@@ -121,15 +127,7 @@ class BodySizeLimitMiddleware:
             )
             return
         if declared > self.max_bytes:
-            limit_mib = self.max_bytes / (1024 * 1024)
-            await self._reject(
-                scope,
-                receive,
-                send,
-                413,
-                "payload_too_large",
-                f"Request body exceeds the {limit_mib:g} MiB limit",
-            )
+            await self._reject(scope, receive, send, 413, self.code, self.message)
             return
         await self.app(scope, receive, send)
 

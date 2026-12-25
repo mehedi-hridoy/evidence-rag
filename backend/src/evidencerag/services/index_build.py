@@ -8,7 +8,7 @@ The chunker is injected (``ChunkerSpec``); this module never implements chunking
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -42,12 +42,23 @@ from evidencerag.services.errors import (
     BuildNotReady,
     CollectionEmpty,
     CollectionNotFound,
+    DailyLimit,
     IndexBuildFailed,
 )
 
 logger = logging.getLogger(__name__)
 Conn = AsyncConnection[TupleRow]
 EMBED_BATCH = 64
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Throttle:
+    """The public demo's rules for embedding (ADR-0069 §5, §6)."""
+
+    batch: int
+    pace: Callable[[int], Awaitable[None]]  # returns when that many more may be sent
+    # Counts the passages that are not in the cache; raises DailyLimit.
+    charge: Callable[[Conn, int], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -79,6 +90,7 @@ async def build_index(
     embedder: CachedEmbedder,
     activate: bool,
     on_started: Callable[[IndexBuild], None] | None = None,
+    throttle: Throttle | None = None,
 ) -> BuildOutcome:
     """``on_started`` is called once the build row is known (new, or the existing identity),
     before any embedding work, so a caller can report the id while the build runs."""
@@ -87,7 +99,7 @@ async def build_index(
         await conn.set_autocommit(True)  # no idle-in-transaction while embedding
         try:
             return await _build(
-                conn, collection_id, chunker, tokenizer, embedder, activate, on_started
+                conn, collection_id, chunker, tokenizer, embedder, activate, on_started, throttle
             )
         finally:
             try:
@@ -123,6 +135,7 @@ async def _build(
     embedder: CachedEmbedder,
     activate: bool,
     on_started: Callable[[IndexBuild], None] | None = None,
+    throttle: Throttle | None = None,
 ) -> BuildOutcome:
     def started(b: IndexBuild) -> None:
         if on_started is not None:
@@ -179,7 +192,14 @@ async def _build(
     assert build is not None
 
     try:
-        return await _run(conn, build, member_ids, chunker, tokenizer, embedder, identity, activate)
+        return await _run(
+            conn, build, member_ids, chunker, tokenizer, embedder, identity, activate, throttle
+        )
+    except DailyLimit as exc:  # the person can act on this one: the build keeps the message
+        async with conn.transaction():
+            await repo.remove_documents(conn, build.id)  # so the files can still be deleted
+            await repo.mark_failed_if_building(conn, build.id, error_message=exc.message)
+        raise
     except BaseException as exc:
         # Includes cancellation: never strand a row in 'building'. Shield the cleanup.
         with anyio.CancelScope(shield=True):
@@ -221,7 +241,9 @@ async def _run(
     embedder: CachedEmbedder,
     identity: EmbedderIdentity,
     activate: bool,
+    throttle: Throttle | None,
 ) -> BuildOutcome:
+    await embeddings_repo.lock_shared(conn)  # no cached vector is deleted under this build
     all_chunks: list[tuple[Chunk, str]] = []
     texts_by_hash: dict[str, str] = {}
     for doc_id in member_ids:  # autocommit: no transaction is held open here
@@ -237,8 +259,14 @@ async def _run(
     missing = await embeddings_repo.missing(
         conn, model=identity.model, revision=identity.revision, text_hashes=list(texts_by_hash)
     )
-    for i in range(0, len(missing), EMBED_BATCH):
-        batch = [texts_by_hash[h] for h in missing[i : i + EMBED_BATCH]]
+    if throttle is not None and missing:
+        async with conn.transaction():
+            await throttle.charge(conn, len(missing))
+    size = EMBED_BATCH if throttle is None else throttle.batch
+    for i in range(0, len(missing), size):
+        batch = [texts_by_hash[h] for h in missing[i : i + size]]
+        if throttle is not None:
+            await throttle.pace(len(batch))
         await embedder.embed_passages(batch)  # the cache commits these rows independently
 
     async with conn.transaction():  # Tx B
