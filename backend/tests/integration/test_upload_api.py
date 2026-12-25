@@ -298,7 +298,7 @@ def test_upload_txt_and_text_pdf_with_real_parsers(migrated_db_url: str) -> None
         response = _upload(c, cid, files)
         assert response.status_code == 200
         versions = [d["parser_version"] for d in response.json()["documents"]]
-        assert versions == ["txt-0.1.1", "pdf-0.1.1"]
+        assert versions == ["txt-0.1.1", "pdf-0.2.0"]
 
 
 def test_scanned_pdf_is_422_not_500(migrated_db_url: str) -> None:
