@@ -53,9 +53,7 @@ class BlockingEmbedder(FakeEmbedder):
 
 def test_shutdown_does_not_wait_for_a_blocked_model_load(migrated_db_url: str) -> None:
     embedder = BlockingEmbedder()
-    settings = Settings(
-        database_url=migrated_db_url, warmup_enabled=True, generation_shutdown_grace_s=0.2
-    )
+    settings = Settings(database_url=migrated_db_url, warmup_enabled=True)
     app = app_module.create_app(settings, query_embedder=embedder)
 
     async def run() -> bool:

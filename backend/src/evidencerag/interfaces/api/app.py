@@ -169,11 +169,13 @@ def create_app(
             try:
                 yield
             finally:
-                if warmup is not None:  # before the HTTP client and pool close
+                if warmup is not None:
                     warmup.cancel()
-                    # Bounded: a model loading in a worker thread cannot be interrupted.
-                    await asyncio.wait([warmup], timeout=settings.generation_shutdown_grace_s)
+                # Live answers are saved first: Docker kills the process 10 s after stop.
                 await registry.shutdown(settings.generation_shutdown_grace_s)
+                if warmup is not None:  # before the HTTP client and pool close
+                    # Short: a model loading in a worker thread cannot be interrupted.
+                    await asyncio.wait([warmup], timeout=1.0)
                 await index_builds.shutdown()
         finally:
             if http_llm is not None:

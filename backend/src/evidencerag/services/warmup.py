@@ -8,14 +8,15 @@ from uuid import UUID
 
 from evidencerag.core.context import system_prompt
 from evidencerag.core.embedding import Embedder
-from evidencerag.core.llm import LLMClient, LLMError, Message
+from evidencerag.core.llm import LLMClient, LLMError, LLMTimeoutError, Message
 from evidencerag.domain.ids import ChunkId
 from evidencerag.domain.verification import Claim, Verifier
 
 logger = logging.getLogger(__name__)
 
 _QUESTION = "What is this?"  # English: picks the English system prompt
-# Waits between LLM attempts while the runtime is still coming up: 120 s in total.
+_LLM_DEADLINE_S = 120.0  # for the whole LLM warm-up: attempts and waits
+# Waits between LLM attempts while the runtime is still coming up.
 _LLM_RETRY_DELAYS_S = (2.0, 4.0, 8.0, 16.0, 30.0, 30.0, 30.0)
 
 
@@ -43,26 +44,35 @@ async def warm_up(
 
 async def _warm_llm(llm: LLMClient, model: str, sleep: Callable[[float], Awaitable[None]]) -> None:
     """The completion sends the real chat system prompt, so the model is resident and the
-    runtime can reuse that prefix for the first question. Retryable failures are retried."""
+    runtime can reuse that prefix for the first question. Retryable failures are retried, except
+    timeouts: the request reached a slow runtime, and repeating it only adds load."""
     started = time.perf_counter()
     messages = [
         Message(role="system", content=system_prompt(_QUESTION)),
         Message(role="user", content=_QUESTION),
     ]
     delays = iter(_LLM_RETRY_DELAYS_S)
-    while True:
-        try:
-            await llm.complete(messages, model, temperature=0.0, max_tokens=1)
-        except Exception as exc:
-            delay = next(delays, None) if isinstance(exc, LLMError) and exc.retryable else None
-            if delay is None:
-                logger.warning("LLM warm-up failed", exc_info=True)
-                return
-            logger.info("LLM not ready; warm-up retries in %.0f s", delay)
-            await sleep(delay)
-        else:
-            logger.info("LLM warm-up took %.0f ms", (time.perf_counter() - started) * 1000)
-            return
+    try:
+        async with asyncio.timeout(_LLM_DEADLINE_S):
+            while True:
+                try:
+                    await llm.complete(messages, model, temperature=0.0, max_tokens=1)
+                except Exception as exc:
+                    delay = next(delays, None) if _is_retryable(exc) else None
+                    if delay is None:
+                        logger.warning("LLM warm-up failed", exc_info=True)
+                        return
+                    logger.info("LLM not ready; warm-up retries in %.0f s", delay)
+                    await sleep(delay)
+                else:
+                    logger.info("LLM warm-up took %.0f ms", (time.perf_counter() - started) * 1000)
+                    return
+    except TimeoutError:
+        logger.warning("LLM warm-up gave up after %.0f s", _LLM_DEADLINE_S)
+
+
+def _is_retryable(exc: Exception) -> bool:
+    return isinstance(exc, LLMError) and exc.retryable and not isinstance(exc, LLMTimeoutError)
 
 
 async def _warm_verifier(verifier: Verifier) -> None:

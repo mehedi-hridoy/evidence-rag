@@ -31,7 +31,7 @@ With other heavy processes on the CPU, a 897-token prompt took about 40 s to fir
 3. Make the budget and output cap deployment settings, defaults unchanged.
 
 ## Decision
-Option 3. `EVIDENCERAG_CHAT_BUDGET_TOKENS` (2000) and `EVIDENCERAG_CHAT_MAX_OUTPUT_TOKENS` (600) fill the default chat config; `deploy/llm/local.env` sets 1000 and 300. A best-effort warm-up after startup (`EVIDENCERAG_WARMUP_ENABLED`) loads e5, primes the LLM with the chat system prompt (retrying for about 2 minutes) and loads the claim verifiers. Startup fails if the budget plus the output cap does not fit in `EVIDENCERAG_LLM_NUM_CTX`.
+Option 3. `EVIDENCERAG_CHAT_BUDGET_TOKENS` (2000) and `EVIDENCERAG_CHAT_MAX_OUTPUT_TOKENS` (600) fill the default chat config; `deploy/llm/local.env` sets 1000 and 300. A best-effort warm-up after startup (`EVIDENCERAG_WARMUP_ENABLED`) loads e5, primes the LLM with the chat system prompt (retrying while the runtime is unreachable, not after a timeout, within one 120 s deadline) and loads the claim verifiers. Startup fails if the budget plus the output cap does not fit in `EVIDENCERAG_LLM_NUM_CTX`.
 
 The local profile's global message rate goes from 2 to 6 per minute (`EVIDENCERAG_RATE_LIMIT_MESSAGES_GLOBAL_PER_MIN`), because 2 refused a second quick message from anyone. `EVIDENCERAG_MAX_CONCURRENT_GENERATIONS` stays 2.
 
@@ -39,6 +39,7 @@ The local profile's global message rate goes from 2 to 6 per minute (`EVIDENCERA
 - The local profile recalls less, most on corpus B, and cuts answers off at 300 tokens.
 - With default values the config body and `config_hash` do not change. Other values create a new `chat-default` row.
 - Existing conversations keep their config id, so they stay on the old budget.
+- With warm-up on, mDeBERTa (about 1.1 GB, ADR-0041) is resident from startup, not from the first Bangla answer.
 
 ## Revisit if
 - The deployment gets a GPU or a faster model.

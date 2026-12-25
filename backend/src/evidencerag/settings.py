@@ -5,7 +5,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="EVIDENCERAG_", env_file=".env")
+    model_config = SettingsConfigDict(
+        env_prefix="EVIDENCERAG_",
+        env_file=".env",
+        hide_input_in_errors=True,  # errors must not print keys
+    )
 
     database_url: str = "postgresql://evidencerag:evidencerag@localhost:5432/evidencerag"
     db_timeout_s: float = 2.0

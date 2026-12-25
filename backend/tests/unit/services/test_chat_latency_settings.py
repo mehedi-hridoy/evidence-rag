@@ -7,9 +7,10 @@ from pydantic import ValidationError
 
 from evidencerag.adapters.embedders.fake import FakeEmbedder
 from evidencerag.core.context import system_prompt
-from evidencerag.core.llm import LLMBadRequestError, LLMProviderError
+from evidencerag.core.llm import LLMBadRequestError, LLMProviderError, LLMTimeoutError
 from evidencerag.domain.pipeline import DEFAULTS, normalized_config_hash
 from evidencerag.services import config as config_service
+from evidencerag.services import warmup as warmup_service
 from evidencerag.services.warmup import warm_up
 from evidencerag.settings import Settings
 
@@ -74,11 +75,31 @@ def test_warm_up_gives_up_after_two_minutes() -> None:
     assert sum(c.args[0] for c in sleep.await_args_list) == 120
 
 
-def test_warm_up_does_not_retry_a_rejected_request() -> None:
+@pytest.mark.parametrize("error", [LLMBadRequestError("no"), LLMTimeoutError("slow")])
+def test_warm_up_does_not_retry(error: Exception) -> None:
     llm, sleep = AsyncMock(), AsyncMock()
-    llm.complete.side_effect = LLMBadRequestError("no")
+    llm.complete.side_effect = error
     asyncio.run(warm_up(FakeEmbedder(), llm, "m", sleep=sleep))
     sleep.assert_not_awaited()
+
+
+def test_llm_warm_up_has_an_overall_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(warmup_service, "_LLM_DEADLINE_S", 0.05)
+    llm, local = AsyncMock(), AsyncMock()
+    local.name = "mnli"
+
+    async def hang(*args: Any, **kwargs: Any) -> None:
+        await asyncio.Event().wait()
+
+    llm.complete.side_effect = hang
+    asyncio.run(warm_up(FakeEmbedder(), llm, "m", [local]))
+    local.verify.assert_awaited_once()
+
+
+def test_validation_errors_do_not_print_secrets() -> None:
+    with pytest.raises(ValidationError) as raised:
+        Settings(_env_file=None, access_keys="s3cret-access-key", llm_num_ctx=2000)
+    assert "s3cret-access-key" not in str(raised.value)
 
 
 def test_warm_up_loads_local_verifiers_after_the_llm() -> None:
