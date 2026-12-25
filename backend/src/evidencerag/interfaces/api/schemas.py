@@ -602,3 +602,84 @@ class PipelineConfigListOut(BaseModel):
 class CreatePipelineConfigRequest(BaseModel):
     name: CollectionName
     body: dict[str, Any]
+
+
+class SimilaritiesRequest(BaseModel):
+    query: str = Field(min_length=1, max_length=8000)
+
+
+class MapDocumentOut(BaseModel):
+    id: UUID
+    filename: str
+
+
+class SimilaritiesOut(BaseModel):
+    """Passages nearest first; the three lists run in parallel (ADR-0057)."""
+
+    total: int  # passages in the build; more than are listed when the rest is sampled
+    documents: list[MapDocumentOut]
+    chunk_ids: list[UUID]
+    document_index: list[int]
+    scores: list[float]
+
+
+class VersusOut(BaseModel):
+    baseline_run_id: UUID
+    verdict: Literal["better", "worse", "unclear"]
+    mean_diff: float
+    low: float
+    high: float
+    n: int
+
+
+class SetupOut(BaseModel):
+    run_id: UUID
+    created_at: datetime
+    retriever: str
+    reranked: bool
+    chunker: str
+    baseline: bool
+    mean: float
+    n: int
+    versus: VersusOut | None
+
+
+class AnswerCountsOut(BaseModel):
+    judge_model: str
+    answerable: int
+    right: int
+    partly: int
+    wrong: int
+    refused: int
+    ungraded: int
+    unanswerable: int
+    correctly_refused: int
+
+
+class StepTimesOut(BaseModel):
+    n: int
+    search_ms: float | None
+    first_word_ms: float | None
+    writing_ms: float | None
+    check_ms: float | None
+
+
+class SummaryAnswersOut(BaseModel):
+    run_id: UUID
+    model: str | None
+    counts: AnswerCountsOut | None  # None until refusals and grades are computed
+    times: StepTimesOut | None
+
+
+class TestSetOut(BaseModel):
+    dataset: str
+    dataset_version: str
+    split: str
+    setups: list[SetupOut]
+    answers: SummaryAnswersOut | None
+
+
+class EvaluationSummaryOut(BaseModel):
+    budget: int
+    theta: float
+    test_sets: list[TestSetOut]

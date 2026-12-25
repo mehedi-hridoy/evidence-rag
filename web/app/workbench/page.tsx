@@ -1,5 +1,8 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { LivePage } from "@/components/pipeline/live-page";
 
-export default function WorkbenchIndex() {
-  redirect("/workbench/runs");
+export const metadata: Metadata = { title: "How it works" };
+
+export default function WorkbenchPage() {
+  return <LivePage />;
 }

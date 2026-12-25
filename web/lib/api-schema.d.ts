@@ -186,6 +186,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evaluation/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Summary */
+        get: operations["get_summary_api_v1_evaluation_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/generations/{generation_id}/cancel": {
         parameters: {
             query?: never;
@@ -248,6 +265,23 @@ export interface paths {
         get: operations["get_index_build_api_v1_index_builds__build_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/index-builds/{build_id}/similarities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Similarities */
+        post: operations["post_similarities_api_v1_index_builds__build_id__similarities_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -413,6 +447,27 @@ export interface components {
             recall: number | null;
             /** Tp */
             tp: number;
+        };
+        /** AnswerCountsOut */
+        AnswerCountsOut: {
+            /** Answerable */
+            answerable: number;
+            /** Correctly Refused */
+            correctly_refused: number;
+            /** Judge Model */
+            judge_model: string;
+            /** Partly */
+            partly: number;
+            /** Refused */
+            refused: number;
+            /** Right */
+            right: number;
+            /** Unanswerable */
+            unanswerable: number;
+            /** Ungraded */
+            ungraded: number;
+            /** Wrong */
+            wrong: number;
         };
         /** AnswerLanguageCellOut */
         AnswerLanguageCellOut: {
@@ -747,6 +802,15 @@ export interface components {
             /** Language */
             language: string | null;
         };
+        /** EvaluationSummaryOut */
+        EvaluationSummaryOut: {
+            /** Budget */
+            budget: number;
+            /** Test Sets */
+            test_sets: components["schemas"]["TestSetOut"][];
+            /** Theta */
+            theta: number;
+        };
         /** ExcludedOut */
         ExcludedOut: {
             /** Missing A */
@@ -895,6 +959,16 @@ export interface components {
             output_tokens: number | null;
             /** Stage */
             stage: string;
+        };
+        /** MapDocumentOut */
+        MapDocumentOut: {
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** McNemarOut */
         McNemarOut: {
@@ -1344,6 +1418,53 @@ export interface components {
             /** Theta */
             theta: number;
         };
+        /** SetupOut */
+        SetupOut: {
+            /** Baseline */
+            baseline: boolean;
+            /** Chunker */
+            chunker: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Mean */
+            mean: number;
+            /** N */
+            n: number;
+            /** Reranked */
+            reranked: boolean;
+            /** Retriever */
+            retriever: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            versus: components["schemas"]["VersusOut"] | null;
+        };
+        /**
+         * SimilaritiesOut
+         * @description Passages nearest first; the three lists run in parallel (ADR-0057).
+         */
+        SimilaritiesOut: {
+            /** Chunk Ids */
+            chunk_ids: string[];
+            /** Document Index */
+            document_index: number[];
+            /** Documents */
+            documents: components["schemas"]["MapDocumentOut"][];
+            /** Scores */
+            scores: number[];
+            /** Total */
+            total: number;
+        };
+        /** SimilaritiesRequest */
+        SimilaritiesRequest: {
+            /** Query */
+            query: string;
+        };
         /**
          * StartIndexBuildRequest
          * @description Chunker settings; omitted fields default from settings (chunker defaults to fixed).
@@ -1359,6 +1480,43 @@ export interface components {
             chunker: "fixed" | "structure";
             /** Overlap Tokens */
             overlap_tokens?: number | null;
+        };
+        /** StepTimesOut */
+        StepTimesOut: {
+            /** Check Ms */
+            check_ms: number | null;
+            /** First Word Ms */
+            first_word_ms: number | null;
+            /** N */
+            n: number;
+            /** Search Ms */
+            search_ms: number | null;
+            /** Writing Ms */
+            writing_ms: number | null;
+        };
+        /** SummaryAnswersOut */
+        SummaryAnswersOut: {
+            counts: components["schemas"]["AnswerCountsOut"] | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            times: components["schemas"]["StepTimesOut"] | null;
+        };
+        /** TestSetOut */
+        TestSetOut: {
+            answers: components["schemas"]["SummaryAnswersOut"] | null;
+            /** Dataset */
+            dataset: string;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Setups */
+            setups: components["schemas"]["SetupOut"][];
+            /** Split */
+            split: string;
         };
         /** TraceChatLinkOut */
         TraceChatLinkOut: {
@@ -1525,6 +1683,27 @@ export interface components {
             uncited: number;
             /** Unsupported */
             unsupported: number;
+        };
+        /** VersusOut */
+        VersusOut: {
+            /**
+             * Baseline Run Id
+             * Format: uuid
+             */
+            baseline_run_id: string;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /** Mean Diff */
+            mean_diff: number;
+            /** N */
+            n: number;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "better" | "worse" | "unclear";
         };
     };
     responses: never;
@@ -2133,6 +2312,37 @@ export interface operations {
             };
         };
     };
+    get_summary_api_v1_evaluation_summary_get: {
+        parameters: {
+            query?: {
+                budget?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cancel_api_v1_generations__generation_id__cancel_post: {
         parameters: {
             query?: never;
@@ -2237,6 +2447,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["IndexBuildOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    post_similarities_api_v1_index_builds__build_id__similarities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                build_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimilaritiesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilaritiesOut"];
                 };
             };
             /** @description Validation Error */

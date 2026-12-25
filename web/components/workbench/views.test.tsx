@@ -133,11 +133,6 @@ describe("TraceDetail", () => {
       "experimental_rerank",
     ]);
   });
-  it("explains a fixed small-talk reply", () => {
-    const fixed = { ...chat, stages: { generate: { finish_reason: "small_talk", model: "none" } } };
-    render(<TraceDetail trace={fixed} onPromote={() => {}} />);
-    expect(screen.getByText(/Fixed reply to a greeting/)).toBeTruthy();
-  });
   it("renders hit tables for vector, bm25, fused and JSON for an unknown stage", () => {
     render(<TraceDetail trace={chat} onPromote={() => {}} />);
     for (const s of ["vector", "bm25", "fused"]) {

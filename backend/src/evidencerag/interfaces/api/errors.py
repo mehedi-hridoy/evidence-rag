@@ -7,6 +7,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from evidencerag.services.errors import (
     BuildInProgress,
     BuildNotFound,
+    BuildNotReady,
     Busy,
     CollectionEmpty,
     CollectionNotEmpty,
@@ -75,6 +76,7 @@ _SERVICE_STATUS: dict[type[ServiceError], int] = {
     CollectionNotFound: 404,
     CollectionEmpty: 422,
     BuildNotFound: 404,
+    BuildNotReady: 409,
     BuildInProgress: 409,
     IndexBuildFailed: 409,
     CollectionNotEmpty: 409,

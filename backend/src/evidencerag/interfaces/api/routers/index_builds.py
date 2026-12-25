@@ -10,8 +10,11 @@ from evidencerag.interfaces.api.errors import ValidationFailed
 from evidencerag.interfaces.api.schemas import (
     IndexBuildListOut,
     IndexBuildOut,
+    SimilaritiesOut,
+    SimilaritiesRequest,
     StartIndexBuildRequest,
 )
+from evidencerag.services import similarity_map
 from evidencerag.services.chunkers import chunker_spec
 from evidencerag.services.index_build_jobs import BuildView, IndexBuildJobs
 
@@ -78,3 +81,19 @@ async def list_index_builds(
 @router.get("/index-builds/{build_id}")
 async def get_index_build(build_id: UUID, request: Request) -> IndexBuildOut:
     return _view_out(await _jobs(request).get_build(build_id))
+
+
+@router.post("/index-builds/{build_id}/similarities")
+async def post_similarities(
+    build_id: UUID, request: Request, body: SimilaritiesRequest
+) -> SimilaritiesOut:
+    if not body.query.strip() or "\x00" in body.query:
+        raise ValidationFailed("Invalid request: body.query")
+    return SimilaritiesOut.model_validate(
+        await similarity_map.similarities(
+            request.app.state.pool,
+            request.app.state.engine_deps.query_embedder,
+            build_id,
+            body.query,
+        )
+    )

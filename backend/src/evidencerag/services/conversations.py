@@ -517,6 +517,41 @@ def chunk_payloads(chunks: tuple[ContextChunk, ...]) -> tuple[dict[str, Any], ..
     )
 
 
+PREVIEW_CHARS = 160
+
+
+def candidate_payloads(prepared: Prepared) -> tuple[dict[str, Any], ...]:
+    """Every ranked passage; ``marker`` is set on the ones given to the model (ADR-0057)."""
+    markers = {c.chunk_id: c.marker for c in prepared.chunks}
+    return tuple(
+        {
+            "rank": i + 1,
+            "chunk_id": str(c.chunk_id),
+            "document_id": str(c.document_id),
+            "filename": c.filename,
+            "heading_path": list(c.heading_path),
+            "score": c.score,
+            "token_count": c.token_count,
+            "preview": c.text[:PREVIEW_CHARS],
+            "marker": markers.get(c.chunk_id),
+        }
+        for i, c in enumerate(prepared.candidates)
+    )
+
+
+def rewrite_payload(prepared: Prepared) -> dict[str, Any] | None:
+    r = prepared.rewrite
+    if r is None:
+        return None
+    return {
+        "original": r.original,
+        "rewritten": r.rewritten,
+        "ms": r.latency_ms,
+        "skipped": r.skipped,
+        "fallback": r.fallback,
+    }
+
+
 def _failure(code: str) -> _Outcome:
     code, message, retryable = failure_info(code)
     return _Outcome(
@@ -577,7 +612,12 @@ async def run_generation(
                             )
                             live.emit(
                                 RetrievalCompleted(
-                                    ms=ev.retrieval_ms, chunks=chunk_payloads(ev.chunks)
+                                    ms=ev.retrieval_ms,
+                                    chunks=chunk_payloads(ev.chunks),
+                                    build_id=str(build.id),
+                                    query=ev.query,
+                                    rewrite=rewrite_payload(ev),
+                                    candidates=candidate_payloads(ev),
                                 )
                             )
                         elif isinstance(ev, TextDelta):

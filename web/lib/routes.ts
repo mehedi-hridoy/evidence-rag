@@ -7,6 +7,9 @@ export const newChatPath = `/chat/${NEW_CHAT}`;
 export const chatHref = (conversationId: string) => `/chat/${encodeURIComponent(conversationId)}`;
 export const newChatHref = (collectionId: string) =>
   `/chat/${NEW_CHAT}?collection=${encodeURIComponent(collectionId)}`;
+export const LIVE_PATH = "/workbench";
+export const RESULTS_PATH = "/workbench/results";
+export const runHref = (runId: string) => `/workbench/runs/${encodeURIComponent(runId)}`;
 export const traceHref = (traceId: string) => `/workbench/traces/${encodeURIComponent(traceId)}`;
 
 export interface ChatSession {

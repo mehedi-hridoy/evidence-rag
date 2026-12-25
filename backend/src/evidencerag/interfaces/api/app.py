@@ -36,6 +36,7 @@ from evidencerag.interfaces.api.routers import (
     comparisons,
     conversations,
     documents,
+    evaluation,
     generations,
     health,
     index_builds,
@@ -226,6 +227,7 @@ def create_app(
     app.include_router(documents.router, prefix="/api/v1")
     app.include_router(runs.router, prefix="/api/v1")
     app.include_router(comparisons.router, prefix="/api/v1")
+    app.include_router(evaluation.router, prefix="/api/v1")
     app.include_router(traces.router, prefix="/api/v1")
     app.include_router(pipeline_configs.router, prefix="/api/v1")
     return app

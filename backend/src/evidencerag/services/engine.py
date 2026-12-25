@@ -90,6 +90,8 @@ class Prepared:
     retrieval_ms: float  # retrieval plus loading the chunk texts
     context: ContextStage
     chunks: tuple[ContextChunk, ...]
+    candidates: tuple[ContextChunk, ...]  # everything ranked; ``chunks`` is the part that fitted
+    query: str  # the text searched with: the rewritten question on follow-ups
     prompt_hash: str
     model: str
     messages: tuple[Message, ...]
@@ -246,6 +248,8 @@ async def answer_question(
             dropped_message_ids=dropped_ids,
         ),
         chunks=selected,
+        candidates=tuple(ranked),
+        query=query,
         prompt_hash=prompt_hash(config.model, messages),
         model=config.model,
         messages=messages,
