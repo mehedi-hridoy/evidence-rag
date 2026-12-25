@@ -406,7 +406,7 @@ async def answer_question(
         yield first
         return
     yield wider
-    shown = False
+    begun = False
     try:
         async with aclosing(
             _generate(
@@ -421,10 +421,10 @@ async def answer_question(
             )
         ) as events:
             async for event in events:
-                shown = True
+                begun = True
                 yield _with_first_call(event, first) if isinstance(event, Answered) else event
     except LLMError:
-        if shown:
+        if begun:
             raise
         # The first look did answer: it found nothing. Better that than an error.
         logger.warning("second look failed; keeping the refusal", exc_info=True)
