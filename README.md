@@ -7,6 +7,8 @@ You upload documents, ask questions in a streaming chat, and every sentence of t
 carry citations that open the exact source passage. The same engine runs golden-set evaluations,
 so any chat answer and any evaluation item produce the same kind of execution trace.
 
+![A chat answer with its citation open: the source panel highlights the sentence the answer rests on](docs/images/chat-citation.png)
+
 ## Principles
 
 These come from [PRD §1](docs/PRD.md) and are not negotiable.
@@ -24,9 +26,9 @@ Chat app (Next.js, `web/`)
 - Collections: create, rename, delete; upload Markdown, TXT and PDF documents (PDFs up to 20 MB); delete documents (refused while an index build uses them, ADR-0029).
 - Index builds: immutable, idempotent builds per collection (ADR-0027), triggered from the UI, API or CLI.
 - Streaming chat over SSE with replay, stop (cancel) mid-generation, conversation history and follow-up turns with a windowed history.
-- Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage (`GET /documents/{id}/passages`).
-- Explicit abstention phrase when no evidence is retrieved (ADR-0032).
-- Regenerate an answer, follow-up query rewrite, a per-sentence answer verifier.
+- Answers carry `[cN]` citation markers mapped to sentences and to chunk spans; clicking opens the source passage with the closest sentences highlighted.
+- Explicit abstention phrase when the documents do not hold the answer (ADR-0032).
+- Regenerate an answer, follow-up query rewrite, and a per-sentence check of the answer against its sources, in English and Bangla (ADR-0052, ADR-0055). It is a hint, not proof: it misses some wrong claims and flags some correct ones.
 - Rename, delete and search chats; attach files from the composer.
 - Links from chat answers to their traces.
 
@@ -42,7 +44,7 @@ Retrieval and core (written in plain Python + NumPy, no RAG frameworks)
 - pgvector exact search and a NumPy exact-cosine reference.
 - BM25 with its own tokenizer and inverted index, RRF fusion and a hybrid retriever (ADR-0034, ADR-0035).
 - Cross-encoder reranker.
-- Deterministic dev/test golden split (ADR-0024); agent-drafted, user-curated golden candidates for corpus A (ADR-0023). The golden set is **not frozen yet**.
+- Deterministic dev/test golden split (ADR-0024); two frozen golden sets: 60 questions over the FastAPI docs and 83 over English and Bangla Wikipedia. Both were written and curated by AI agents; no human has reviewed them yet.
 
 Platform
 - FastAPI, PostgreSQL + pgvector, plain SQL (psycopg 3), numbered migrations, structured JSON logs, request IDs, a uniform error envelope.
@@ -50,6 +52,25 @@ Platform
 - e5-small embedder pinned by ADR-0026 (optional image build).
 - Optional access keys, rate limits and a Caddy TLS proxy for production.
 - Docker Compose profile for the full stack ([docs/deploy.md](docs/deploy.md)).
+
+## Measured results
+
+Retrieval only, dev split, 2,000-token budget. Differences are paired against the vector baseline
+with a 95% bootstrap interval, and an interval that includes zero counts as no detectable
+difference.
+
+| Retriever | FastAPI docs, Recall (n = 29) | English and Bangla Wikipedia, Recall (n = 43) |
+|---|---|---|
+| Vector (baseline) | 0.983 | 0.779 |
+| BM25 | 0.897, no detectable difference | 0.500, worse |
+| Hybrid (RRF) | 0.966, no detectable difference | 0.698, no detectable difference |
+| Vector + English reranker | 0.983, no detectable difference | 0.465, worse |
+
+So plain vector search stays the default. The sets are small and agent-written, so read these as a
+first measurement. Reports, method and limits: [docs/experiments](docs/experiments/README.md).
+
+Chat with the local 4B model on a laptop CPU is slow: about 3 to 25 seconds to the first words, and
+up to a minute for a long answer. A hosted model is faster; see [Configuration](#configuration).
 
 ## Quick start
 
