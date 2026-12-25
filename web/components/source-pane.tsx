@@ -121,7 +121,7 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
       aria-label="Source"
       className="source-pane flex w-[26rem] shrink-0 flex-col gap-3 overflow-y-auto bg-sidebar p-4 text-sm max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-20 max-lg:w-full max-lg:max-w-md max-lg:shadow-2xl"
     >
-      <div className="sticky top-0 z-10 -mx-4 -mt-4 flex items-start justify-between gap-2 bg-sidebar px-4 pt-4 pb-2">
+      <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex items-start justify-between gap-2 bg-sidebar px-4 pt-4 pb-2">
         <div className="min-w-0">
           <h2 className="break-words font-semibold">
             [{source.marker}] {q.data?.filename ?? source.filename ?? "Source"}

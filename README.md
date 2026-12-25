@@ -74,7 +74,7 @@ nothing was corrected for running four comparisons, so read these as a first mea
 **The local chat profile uses a 1,000-token budget**, because a laptop CPU reads long prompts slowly.
 At that budget vector recall is lower: 0.879 on the FastAPI docs and 0.616 on Wikipedia. In three
 test questions, one run each, the first word took 14 to 19 seconds and the full answer 15 to 29
-([ADR-0053](docs/adr/0053-chat-context-budget-is-a-deployment-setting.md)). In a later browser test, a long
+([ADR-0053](docs/adr/0053-chat-context-budget-is-a-deployment-setting.md)). In one later browser run, a long
 answer took 50 seconds.
 
 ## Quick start
