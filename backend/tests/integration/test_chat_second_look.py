@@ -17,7 +17,7 @@ from chat_helpers import (
 )
 
 from evidencerag.core.llm import Delta, Usage
-from evidencerag.domain.answer import ABSTAIN_PHRASE
+from evidencerag.domain.answer import ABSTAIN_PHRASE, ABSTAIN_PHRASES
 
 pytestmark = pytest.mark.integration
 
@@ -96,3 +96,36 @@ def test_a_model_that_repeats_itself_is_stopped(migrated_db_url: str) -> None:
     assert len(_shown(got)) < 200
     done = next(f.data for f in got["events"] if f.event == "message.completed")
     assert done["finish_reason"] == "length"
+
+
+def _chat(db_url: str, coll: UUID, llm: Scripted, question: str) -> dict[str, Any]:
+    with running(db_url, llm=llm) as srv:
+        client = srv.client()
+        r = send(client, new_conversation(client, coll), question)
+        gid = r.json()["generation_id"]
+        events = read_events(client, gid)
+        wait_status(db_url, gid, {"completed"})
+    return {"events": events}
+
+
+def test_a_question_in_another_language_is_translated_to_search_again(
+    migrated_db_url: str,
+) -> None:
+    llm = Scripted(ABSTAIN_PHRASES["bn"], "Which note has word7?", "সাত নম্বর নোট। [c1]")
+    got = _chat(migrated_db_url, _collection(migrated_db_url), llm, "কোন নোটে সাত আছে?")
+    assert _shown(got) == "সাত নম্বর নোট। [c1]"
+    second = [f.data for f in got["events"] if f.event == "retrieval.completed"][1]
+    assert second["query"] == "Which note has word7?"
+    previews = [c["preview"][:40] for c in second["candidates"]]
+    assert any("word7 " in p for p in previews), previews  # the fake embedder ranks at random
+    assert "কোন নোটে সাত আছে?" in llm.prompts[2]  # answered in the person's own words
+
+
+def test_passages_name_their_file_when_there_are_several(migrated_db_url: str) -> None:
+    llm = Scripted("It is there. [c1]")
+    _chat(migrated_db_url, _collection(migrated_db_url), llm, "Which note has word7?")
+    assert '[c1] (from "' in llm.prompts[0]
+    one = seed_index(migrated_db_url, docs=["Only one file about locks."])
+    llm = Scripted("It is there. [c1]")
+    _chat(migrated_db_url, one, llm, "What is it about, exactly?")
+    assert "(from " not in llm.prompts[0]

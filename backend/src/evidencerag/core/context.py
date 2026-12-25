@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Sequence
 
-from evidencerag.core.language import text_language
+from evidencerag.core.language import is_banglish, text_language
 from evidencerag.core.llm import Message
 from evidencerag.domain.answer import ABSTAIN_PHRASES
 from evidencerag.domain.conversation import Turn
@@ -19,14 +19,21 @@ _PROMPT_HEAD = (
 
 def abstain_phrase(question: str) -> str:
     """Bangla phrase for a Bangla question, English for anything else (#137)."""
-    return ABSTAIN_PHRASES["bn" if text_language(question) == "bn" else "en"]
+    bangla = text_language(question) == "bn" or is_banglish(question)
+    return ABSTAIN_PHRASES["bn" if bangla else "en"]
 
 
 def system_prompt(question: str) -> str:
     """System prompt naming only the abstain phrase for the question's language (#137)."""
     phrase = abstain_phrase(question)
+    # A small model asked in Latin-letter Bangla otherwise copies the style and loses its thread.
+    script = (
+        "The question is Bangla typed in Latin letters: answer in Bangla, in Bangla script. "
+        if is_banglish(question)
+        else ""
+    )
     return (
-        f"{_PROMPT_HEAD}"
+        f"{_PROMPT_HEAD}{script}"
         "If the context does not contain the answer, your whole reply must be exactly: "
         f'"{phrase}" Do not explain, apologise or add any other sentence.'
     )
@@ -86,6 +93,12 @@ def prompt_tokens(messages: Sequence[Message]) -> int:
     return sum(approx_tokens(m.content) for m in messages)
 
 
+def file_title(filename: str) -> str:
+    """A file's name without its extension, cut to about 60 characters at a word."""
+    title = " ".join(filename.rsplit(".", 1)[0].replace("_", " ").split()).replace('"', "'")
+    return title if len(title) <= 60 else title[:60].rsplit(" ", 1)[0]
+
+
 class ContextOverflow(Exception):
     """The evidence, system prompt and question alone exceed the context window."""
 
@@ -100,6 +113,7 @@ def fit_history(
     overview: bool = False,
     sample: bool = False,
     chapter: str | None = None,
+    name_files: bool = False,
 ) -> list[Turn]:
     """Drop the oldest history turns until the whole prompt fits ``num_ctx - reserve``.
 
@@ -109,7 +123,13 @@ def fit_history(
     kept = list(history)
     while True:
         messages = render_prompt(
-            kept, chunks, question, overview=overview, sample=sample, chapter=chapter
+            kept,
+            chunks,
+            question,
+            overview=overview,
+            sample=sample,
+            chapter=chapter,
+            name_files=name_files,
         )
         if prompt_tokens(messages) <= limit:
             return kept
@@ -146,12 +166,18 @@ def render_prompt(
     overview: bool = False,
     sample: bool = False,
     chapter: str | None = None,
+    name_files: bool = False,
 ) -> tuple[Message, ...]:
     """System prompt, history turns, then one user message holding the blocks and the question.
 
-    Each block starts a line with its label: ``[c1] text``.
+    Each block starts a line with its label: ``[c1] text``. ``name_files``: when the blocks come
+    from several files, each also says which: ``[c1] (from "Gray Hat Python") text``.
     """
-    blocks = "\n\n".join(f"[{c.marker}] {c.text}" for c in chunks)
+    several = name_files and len({c.document_id for c in chunks}) > 1
+    blocks = "\n\n".join(
+        f"[{c.marker}] " + (f'(from "{file_title(c.filename)}") ' if several else "") + c.text
+        for c in chunks
+    )
     final = f"Context:\n\n{blocks}\n\nQuestion: {question}"
     system = (
         overview_prompt(sample=sample, chapter=chapter) if overview else system_prompt(question)

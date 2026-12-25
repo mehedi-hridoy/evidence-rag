@@ -28,10 +28,15 @@ from evidencerag.core.context import (
 )
 from evidencerag.core.embedding import Embedder
 from evidencerag.core.evaluation.retrieval_metrics import select_within_budget
-from evidencerag.core.llm import LLMClient, Message, Usage
+from evidencerag.core.language import is_banglish, text_language
+from evidencerag.core.llm import LLMClient, LLMError, Message, Usage
 from evidencerag.core.overview import spread
 from evidencerag.core.retrieval.rrf import rrf
-from evidencerag.core.rewrite import build_rewrite_prompt, parse_rewrite
+from evidencerag.core.rewrite import (
+    build_rewrite_prompt,
+    build_translation_prompt,
+    parse_rewrite,
+)
 from evidencerag.domain.answer import (
     LLM_SEED,
     could_be_abstention,
@@ -187,6 +192,8 @@ OVERVIEW_FACTOR = 2
 # Bangla needs about twice as many tokens in the LLM as in the embedder that counted them, so the
 # passages may take at most this part of the prompt's room.
 OVERVIEW_WINDOW_SHARE = 1 / 3
+# Short, but a laptop reads and writes slowly.
+TRANSLATE_TIMEOUT_S = 40.0
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -239,16 +246,15 @@ async def answer_question(
     history: Sequence[Turn],
     seed: int = LLM_SEED,
     overview_of: OverviewOf | None = None,
-    second_look: bool = False,
-    stop_loops: bool = False,
+    chat_rules: bool = False,
 ) -> AsyncGenerator[EngineEvent, None]:
     """Retrieve, build the prompt, stream the answer. Errors raise typed exceptions.
 
     ``seed`` is sent to the LLM and recorded in the trace; regenerates pass a distinct one.
     ``overview_of``: read across a document or chapter instead of searching. Chat only.
-    ``second_look``: before refusing, read the next passages once (ADR-0062). Chat only: then a
-    second ``Prepared`` replaces the first.
-    ``stop_loops``: end an answer that repeats itself (ADR-0062). Chat only."""
+    ``chat_rules``: for chat, never for evaluation. Before refusing, read the next passages once: a
+    second ``Prepared`` then replaces the first. End an answer that repeats itself (both ADR-0062).
+    Name the file of each passage when there are several (ADR-0063)."""
     del origin  # recorded by build_trace; the engine behaves the same for chat and eval
     shown = [Turn(role=t.role, text=strip_markers(t.text), id=t.id) if t.role == "assistant" else t
              for t in history]  # fmt: skip
@@ -309,6 +315,7 @@ async def answer_question(
             overview=overview,
             sample=partial,
             chapter=chapter_title,
+            name_files=chat_rules,
         )
     except ContextOverflow as exc:
         raise ContextWindowExceeded(str(exc)) from exc
@@ -317,7 +324,13 @@ async def answer_question(
         dropped = len(shown) - len(kept)
         dropped_ids = tuple(str(t.id) for t in shown[:dropped] if t.id is not None)
     messages = render_prompt(
-        kept, selected, question, overview=overview, sample=partial, chapter=chapter_title
+        kept,
+        selected,
+        question,
+        overview=overview,
+        sample=partial,
+        chapter=chapter_title,
+        name_files=chat_rules,
     )
     prepared = Prepared(
         vector=retrieved.vector,
@@ -363,7 +376,7 @@ async def answer_question(
         return
 
     # Only a chat answer from plain search can look further; an overview has read its document.
-    can_look_further = second_look and not overview and config.retrieval.retriever == "vector"
+    can_look_further = chat_rules and not overview and config.retrieval.retriever == "vector"
     first: Answered | None = None
     # aclosing: a cancelled answer must close the provider's stream now, not when it is collected.
     async with aclosing(
@@ -375,7 +388,7 @@ async def answer_question(
             seed=seed,
             partial=partial,
             hold_refusal=can_look_further,
-            stop_loops=stop_loops,
+            stop_loops=chat_rules,
         )
     ) as events:
         async for event in events:
@@ -402,7 +415,7 @@ async def answer_question(
             seed=seed,
             partial=False,
             hold_refusal=False,
-            stop_loops=stop_loops,
+            stop_loops=chat_rules,
         )
     ) as events:
         async for event in events:
@@ -423,6 +436,33 @@ def _with_first_call(answered: Answered, first: Answered) -> Answered:
     return replace(answered, usage=usage, cost_usd=cost)
 
 
+async def _translate(
+    deps: EngineDeps, config: ChatConfig, question: str, before: Prepared
+) -> str | None:
+    """The question in the language of the passages found, when that is another language. None when
+    it is the same, or the model fails: the second look then searches with the same words."""
+    asked = "bn" if is_banglish(before.query) else text_language(before.query)
+    found = text_language("\n".join(c.text for c in before.chunks))
+    if found == asked and not is_banglish(before.query):
+        return None
+    target = {"en": "English", "bn": "Bangla"}.get(found)
+    if target is None:
+        return None
+    try:
+        async with asyncio.timeout(TRANSLATE_TIMEOUT_S):
+            done = await deps.llm.complete(
+                list(build_translation_prompt(before.query, target)),
+                config.model,
+                temperature=0.0,
+                max_tokens=120,
+            )
+    except (LLMError, TimeoutError):
+        logger.warning("question translation failed; searching with the original", exc_info=True)
+        return None
+    query, fell_back = parse_rewrite(done.text, question)
+    return None if fell_back else query
+
+
 async def _look_further(
     deps: EngineDeps,
     config: ChatConfig,
@@ -435,6 +475,8 @@ async def _look_further(
     """The next passages the model has not seen, by meaning and by shared words together. None when
     there are no others."""
     t0 = time.perf_counter()
+    query = await _translate(deps, config, question, before)
+    translate_ms = _ms(t0)
     words = replace(
         config.retrieval, retriever="bm25", bm25_k1=1.2, bm25_b=0.75, bm25_stopwords="none"
     )
@@ -442,12 +484,24 @@ async def _look_further(
         by_words = await retrieve(
             conn,
             build=build,
-            query=before.query,
+            query=query or before.query,
             config=words,
             embedder=deps.query_embedder,
             lexical=deps.lexical,
         )
-        hits = rrf([retrieved.hits, by_words.hits], limit=2 * config.retrieval.k)
+        rankings = [retrieved.hits, by_words.hits]
+        if query is not None:
+            translated = await retrieve(
+                conn,
+                build=build,
+                query=query,
+                config=config.retrieval,
+                embedder=deps.query_embedder,
+                lexical=deps.lexical,
+            )
+            # The first search did not help; the translated one leads.
+            rankings = [translated.hits, by_words.hits]
+        hits = rrf(rankings, limit=2 * config.retrieval.k)
         ranked = await chunks_repo.load_context(conn, hits)
     seen = {c.chunk_id for c in before.chunks}
     unseen = [c for c in ranked if c.chunk_id not in seen]
@@ -464,10 +518,11 @@ async def _look_further(
             question,
             num_ctx=deps.num_ctx,
             reserve=max(GENERATION_RESERVE_TOKENS, config.max_output_tokens),
+            name_files=True,
         )
     except ContextOverflow:
         return None
-    messages = render_prompt(kept, chosen, question)
+    messages = render_prompt(kept, chosen, question, name_files=True)
     fused = RankingStage(
         hits=tuple(TraceHit(chunk=h.chunk_id, rank=h.rank, score=h.score) for h in hits),
         ms=_ms(t0),
@@ -491,6 +546,10 @@ async def _look_further(
         ),
         chunks=chosen,
         candidates=tuple(ranked),
+        query=query or before.query,
+        rewrite=before.rewrite
+        if query is None
+        else RewriteStage(original=question, rewritten=query, latency_ms=translate_ms),
         prompt_hash=prompt_hash(config.model, messages),
         messages=messages,
     )
