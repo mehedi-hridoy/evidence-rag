@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getConversation, listCollections, type Collection } from "@/lib/api";
 import { ownCollections } from "@/lib/collections";
 import type { Source } from "@/lib/chat-model";
-import { NEW_CHAT, chatHref, initialSession, onCreated, onParamChange } from "@/lib/routes";
+import { NEW_CHAT, chatHref, initialSession, newChatHref, onCreated, onParamChange } from "@/lib/routes";
 import { COLLECTION_KEY, readStored, writeStored } from "@/lib/use-stored";
 import { AppShell } from "@/components/app-shell";
 import { ChatPanel, type ChatPanelProps } from "@/components/chat-panel";
@@ -87,7 +87,8 @@ export function ChatRoute() {
     currentMount.current = mount;
   }, [mount]);
 
-  const justCreated = !isNew && param === session.created;
+  // Also while the address still names the chat that this one was started from.
+  const justCreated = !isNew && session.created !== null;
   const conv = useQuery({
     queryKey: ["conversation", param],
     queryFn: () => getConversation(param),
@@ -142,6 +143,8 @@ export function ChatRoute() {
     );
   } else if (collections.isSuccess && isNew && own.length === 0) {
     notice = <>No collections yet. Attach files here, or add them on the {documentsLink} page.</>;
+  } else if (collection?.sample && !indexed) {
+    notice = <>This sample is not ready yet. Attach a file, or pick another collection.</>;
   } else if (collections.isSuccess && collection && !indexed) {
     notice = <>This collection has no index yet. Attach a file, or build it on the {documentsLink} page.</>;
   }
@@ -174,6 +177,9 @@ export function ChatRoute() {
         onCreated={handleCreated}
         notice={notice}
         collectionName={collection?.name}
+        sample={collection?.sample}
+        // Native history: Next follows it, and the new chat mounts on that collection.
+        onOwnCollection={(id) => window.history.pushState(null, "", newChatHref(id))}
         newChat={
           isNew
             ? {

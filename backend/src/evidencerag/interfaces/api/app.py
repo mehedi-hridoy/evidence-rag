@@ -4,7 +4,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 
 import psycopg
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from psycopg_pool import PoolTimeout
 
 from evidencerag.adapters.embedders.factory import make_embedder_pair
@@ -23,7 +23,13 @@ from evidencerag.core.verification import Thresholds
 from evidencerag.domain.document import Parser
 from evidencerag.domain.retrieval import Reranker
 from evidencerag.interfaces import parsers as parser_registry
-from evidencerag.interfaces.api.access import MIN_KEY_LEN, AccessControlMiddleware, parse_keys
+from evidencerag.interfaces.api.access import (
+    MIN_KEY_LEN,
+    AccessControlMiddleware,
+    parse_keys,
+    parse_networks,
+)
+from evidencerag.interfaces.api.demo import VISITOR_HEADER, authorize
 from evidencerag.interfaces.api.errors import register_error_handlers
 from evidencerag.interfaces.api.middleware import (
     ApiHardeningHeadersMiddleware,
@@ -75,6 +81,18 @@ def create_app(
     access_keys = parse_keys(settings.access_keys.get_secret_value())
     if any(len(k) < MIN_KEY_LEN for k in access_keys):
         raise RuntimeError(f"EVIDENCERAG_ACCESS_KEYS entries must be at least {MIN_KEY_LEN} chars")
+    if settings.demo:
+        unsafe = [
+            text
+            for bad, text in (
+                (settings.expose_docs, "EVIDENCERAG_EXPOSE_DOCS=false"),
+                (not settings.rate_limit_enabled, "EVIDENCERAG_RATE_LIMIT_ENABLED=true"),
+                (not settings.trusted_proxies, "EVIDENCERAG_TRUSTED_PROXIES"),
+            )
+            if bad
+        ]
+        if unsafe:
+            raise RuntimeError(f"EVIDENCERAG_DEMO=true also requires: {', '.join(unsafe)}")
     configure_logging()
 
     @asynccontextmanager
@@ -190,11 +208,13 @@ def create_app(
         title="EvidenceRAG",
         version="0.1.0",
         lifespan=lifespan,
+        dependencies=[Depends(authorize)],
         docs_url="/docs" if settings.expose_docs else None,
         redoc_url="/redoc" if settings.expose_docs else None,
         openapi_url="/openapi.json" if settings.expose_docs else None,
     )
     app.state.settings = settings
+    app.state.trusted_networks = parse_networks(settings.trusted_proxies)
     app.state.parsers = parser_registry.build_parsers(settings) if parsers is None else parsers
     app.state.parse_queue = ParseQueue()
     register_error_handlers(app)
@@ -219,7 +239,13 @@ def create_app(
         EnvelopeCORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "Last-Event-ID"],
+        allow_headers=[
+            "Authorization",
+            "Content-Type",
+            "Idempotency-Key",
+            "Last-Event-ID",
+            VISITOR_HEADER,
+        ],
         expose_headers=["X-Request-ID", "Retry-After"],
     )
     app.include_router(health.router, prefix="/api/v1")

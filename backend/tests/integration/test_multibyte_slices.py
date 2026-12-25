@@ -33,7 +33,7 @@ WINDOWS = 3  # chunks checked
 def test_slices_of_compressed_multibyte_text(migrated_db_url: str) -> None:
     async def scenario(pool: Pool) -> None:
         async with pool.connection() as conn, conn.transaction():
-            coll = await collections_repo.insert(conn, "c")
+            coll = await collections_repo.insert(conn, "c", owner=None)
             await documents_repo.insert_or_get(
                 conn,
                 collection_id=coll.id,

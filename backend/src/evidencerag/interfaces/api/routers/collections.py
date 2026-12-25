@@ -38,7 +38,9 @@ def _out(collection: Collection) -> CollectionOut:
 
 @router.post("/collections", status_code=201)
 async def create_collection(body: CreateCollectionRequest, request: Request) -> CollectionOut:
-    collection = await collections_service.create_collection(request.app.state.pool, body.name)
+    collection = await collections_service.create_collection(
+        request.app.state.pool, body.name, visitor=request.state.visitor
+    )
     return _out(collection)
 
 
@@ -53,7 +55,7 @@ async def list_collections(
     except InvalidCursor as exc:
         raise ValidationFailed("Invalid request: query.cursor (invalid_cursor)") from exc
     page = await collections_service.list_collections(
-        request.app.state.pool, after=after, limit=limit
+        request.app.state.pool, visitor=request.state.visitor, after=after, limit=limit
     )
     return CollectionListOut(
         items=[
@@ -64,6 +66,7 @@ async def list_collections(
                 document_count=c.document_count,
                 active_build_id=c.active_build_id,
                 test_data=c.test_data,
+                sample=c.sample and request.state.visitor is not None,
             )
             for c in page.items
         ],

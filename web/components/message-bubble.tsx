@@ -18,6 +18,7 @@ import { citingSentences } from "@/lib/evidence";
 import { langAttr } from "@/lib/lang";
 import { SUMMARISE } from "@/components/chat-guide";
 import { ClosestPassages } from "@/components/closest-passages";
+import { useDemo } from "@/components/demo-gate";
 import { traceHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { MarkdownText } from "@/components/markdown-text";
@@ -158,6 +159,7 @@ export const MessageBubble = memo(function MessageBubble({
   /** Sends a suggested question. Set only on the last answer. */
   onAsk?: (question: string) => void;
 }) {
+  const demo = useDemo();
   const shown = useOlderGeneration(m);
   const view = shown.view;
   const abstain = isAbstain(view) && view.status !== "streaming";
@@ -180,7 +182,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const hasNav = (m.generationCount ?? 0) > 1;
   const showActions =
-    m.status !== "streaming" && !!(view.text || onRegenerate || hasNav || view.traceId);
+    m.status !== "streaming" && !!(view.text || onRegenerate || hasNav || (view.traceId && !demo));
   return (
     <div
       lang={langAttr(view)}
@@ -318,7 +320,7 @@ export const MessageBubble = memo(function MessageBubble({
               </button>
             </span>
           )}
-          {view.traceId && (
+          {view.traceId && !demo && (
             <Link href={traceHref(view.traceId)} className={action} aria-label="Trace" title="Trace">
               <Activity className="h-4 w-4" />
             </Link>

@@ -155,7 +155,7 @@ def test_sql_substr_equals_python_slice_on_astral_text(migrated_db_url: str) -> 
         await pool.open()
         try:
             async with pool.connection() as conn, conn.transaction():
-                coll = await collections_repo.insert(conn, "c")
+                coll = await collections_repo.insert(conn, "c", owner=None)
                 await documents_repo.insert_or_get(
                     conn,
                     collection_id=coll.id,

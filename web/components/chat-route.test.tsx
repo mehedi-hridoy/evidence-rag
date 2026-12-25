@@ -31,6 +31,7 @@ vi.mock("@/components/chat-panel", () => ({
     return (
       <>
         <button onClick={() => p.onCreated("conv-9")}>create</button>
+        <button onClick={() => p.onCreated("conv-10")}>create another</button>
         <button onClick={() => p.onReload()}>reload</button>
       </>
     );
@@ -48,6 +49,30 @@ afterEach(() => {
 });
 
 describe("ChatRoute", () => {
+  it("keeps the thread mounted when a chat made here starts another one", async () => {
+    const qc = new QueryClient();
+    const tree = () => (
+      <QueryClientProvider client={qc}>
+        <ChatRoute />
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree());
+    await act(async () => {});
+    const go = async (button: string, pathname: string) => {
+      // The page renders once with the new chat and the old address, then the address follows.
+      await act(async () => {
+        screen.getByText(button).click();
+      });
+      nav.pathname = pathname;
+      nav.search = "";
+      rerender(tree());
+      await act(async () => {});
+    };
+    await go("create", "/chat/conv-9");
+    await go("create another", "/chat/conv-10");
+    expect(probe.mounts).toBe(1);
+  });
+
   it("keeps the thread mounted when the URL changes after the first send creates a chat", async () => {
     const qc = new QueryClient();
     const tree = () => (

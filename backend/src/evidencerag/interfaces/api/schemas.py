@@ -58,6 +58,7 @@ class CollectionSummaryOut(CollectionOut):
     document_count: int
     active_build_id: UUID | None
     test_data: bool  # documents of a test set; not offered in the app (ADR-0058)
+    sample: bool  # shared and read only; always false outside demo mode (ADR-0069)
 
 
 class CollectionListOut(BaseModel):

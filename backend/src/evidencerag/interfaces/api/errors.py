@@ -67,6 +67,16 @@ class ValidationFailed(AppError):
     code = "validation_error"
 
 
+class VisitorRequired(AppError):
+    status_code = 401
+    code = "visitor_required"
+
+
+class SamplesReadOnly(AppError):
+    status_code = 403
+    code = "samples_read_only"
+
+
 class PayloadTooLarge(AppError):
     status_code = 413
     code = "payload_too_large"

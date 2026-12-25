@@ -9,9 +9,10 @@ router = APIRouter()
 
 
 @router.get("/health")
-async def health(request: Request) -> dict[str, str]:
+async def health(request: Request) -> dict[str, str | bool]:
     try:
         await ping(request.app.state.pool, request.app.state.settings.db_timeout_s)
     except (PoolTimeout, psycopg.OperationalError) as exc:
         raise ServiceUnavailable("Database is unreachable") from exc
-    return {"status": "ok", "database": "ok"}
+    demo: bool = request.app.state.settings.demo
+    return {"status": "ok", "database": "ok", "demo": demo}
