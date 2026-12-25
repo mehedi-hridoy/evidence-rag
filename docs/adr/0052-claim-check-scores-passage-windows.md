@@ -43,7 +43,14 @@ Without the floor, mnli 3/2 missed 5/13. The one remaining mnli miss also passes
 - A wrong claim costs more: up to 10 extra window pairs on top of the whole chunks. Correct claims usually stop after one or two windows. Added time per answer is the number of claims times the per-claim difference above (about 1 s per claim for mnli on average).
 - Several wrong claims in one answer can exceed `verifier_timeout_s` (10 s), which yields `verifier_unavailable`. Whole-chunk scoring could already do that with 8 context chunks on this host.
 - More premises give more chances of a false "supported"; the floor limits it but does not remove it.
-- On reload, an old answer with comma-separated markers is now split into more sentences than when it was verified, so its stored verdicts can land on the wrong sentence.
+- An old answer with comma-separated markers splits into more sentences than when it was verified. The chat UI uses the stored offsets. The replayed `GET /generations/{id}/events` endpoint keys each stored row to the sentence that contains its `sentence_start`, so verdicts stay on the right text; the newly split sentences carry none.
+- A timeout or cancel stops the verification thread at its next model call; the call in progress still finishes.
+
+## Known limits
+
+- 0 false warnings in 13 still allows a true rate of roughly 20%.
+- The cap of 6 windows ranks by shared words, which does not help an English claim over Bangla chunks.
+- Close paraphrases can still be flagged: the live answer "The Bangladesh Liberation War concluded with the creation of Bangladesh on 16 December 1971" was flagged against a passage that says only "Bangladesh became a sovereign nation on 16 December 1971".
 
 ## Revisit if
 

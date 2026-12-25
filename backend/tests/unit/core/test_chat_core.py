@@ -28,7 +28,7 @@ from evidencerag.core.events import (
     VerificationCompleted,
     is_terminal,
 )
-from evidencerag.domain.conversation import Turn
+from evidencerag.domain.conversation import Citation, Turn
 from evidencerag.domain.ids import ChunkId, DocumentId
 from evidencerag.domain.retrieval import ContextChunk
 
@@ -373,3 +373,22 @@ def test_commas_in_prose_are_kept() -> None:
     assert strip_markers("Cats purr [c1], and dogs bark [c2].") == "Cats purr, and dogs bark."
     assert strip_markers("A [c1], B [c2], C.") == "A, B, C."
     assert strip_markers("Purr [c1], [c2], then sleep [c3],[c4].") == "Purr, then sleep."
+
+
+def test_stored_rows_of_an_old_comma_answer_follow_their_offsets() -> None:
+    # old rules: "A. [c1], [c2] B [c3]." was one sentence, 0..21, and "C." was index 1.
+    # New sentences: "A. [c1], [c2]" 0..13, "B [c3]." 14..21, "C." 22..24.
+    text = "A. [c1], [c2] B [c3]. C."
+    rows = [
+        Citation(
+            sentence_idx=0, sentence_start=0, sentence_end=21, marker="c1", verdict="supported"
+        ),
+        Citation(sentence_idx=1, sentence_start=22, sentence_end=24, marker="", verdict="uncited"),
+    ]
+    s = verification_sentences(text, rows)
+    assert [(x["start"], x["verdict"]) for x in s] == [
+        (0, "supported"),
+        (14, None),
+        (22, "uncited"),
+    ]
+    assert [c["marker"] for c in s[0]["citations"]] == ["c1"] and s[2]["citations"] == []

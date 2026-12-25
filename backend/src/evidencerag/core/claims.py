@@ -10,7 +10,7 @@ original text.
 
 import re
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from evidencerag.domain.conversation import Citation
@@ -154,7 +154,22 @@ def verification_sentences(
 
     ``verdicts`` are ``{sentence_idx, verdict, chunk_id}`` rows; a sentence without one (verifier
     off or failed) has ``verdict`` null. ``chunk_id`` is the best supporting chunk.
+
+    Without ``verdicts`` the citations are stored rows, possibly written under older sentence
+    rules: each goes to the sentence that contains its ``sentence_start``, not to its index.
     """
+    spans = split_sentences(text)
+    if verdicts is None:
+        citations = [
+            replace(
+                c,
+                sentence_idx=next(
+                    (i for i, (a, b) in enumerate(spans) if a <= c.sentence_start < b),
+                    c.sentence_idx,
+                ),
+            )
+            for c in citations
+        ]
     by_verdict = {int(v["sentence_idx"]): v for v in verdicts or ()}
     by_sentence: dict[int, list[dict[str, Any]]] = {}
     sentence_verdict: dict[int, str] = {}
@@ -192,5 +207,5 @@ def verification_sentences(
             "chunk_id": best_chunk.get(idx),
             "citations": by_sentence.get(idx, []),
         }
-        for idx, (start, end) in enumerate(split_sentences(text))
+        for idx, (start, end) in enumerate(spans)
     )

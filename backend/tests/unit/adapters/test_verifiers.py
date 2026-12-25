@@ -237,3 +237,26 @@ def test_mnli_real_model_bangla_entailment_and_contradiction() -> None:
     contradicted = mnli(premise, "পদ্মা সেতু ২০২০ সালে খুলে দেওয়া হয়।")
     assert entailed > 0.5 > contradicted
     assert mnli._entail_idx == 0  # id2label of this checkpoint
+
+
+def test_a_timeout_stops_the_model_calls() -> None:
+    calls: list[int] = []
+
+    def slow(premise: str, hypothesis: str) -> float:
+        calls.append(1)
+        time.sleep(0.05)
+        return 0.0
+
+    a = ChunkId(UUID(int=1))
+    claims = [Claim(sentence_idx=i, text="x", cited=(a,), marker_count=1) for i in range(40)]
+
+    async def run() -> tuple[int, int]:
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(0.12):
+                await EntailmentVerifier(slow, name="fake").verify(claims, {a: "p"})
+        at_timeout = len(calls)
+        await asyncio.sleep(0.4)
+        return at_timeout, len(calls)
+
+    at_timeout, later = asyncio.run(run())
+    assert 0 < at_timeout < 10 and later == at_timeout  # 40 claims would take 2 s

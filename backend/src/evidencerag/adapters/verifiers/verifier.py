@@ -1,5 +1,6 @@
 """The Verifier port over a sync entailment scorer: verdict logic runs in a worker thread."""
 
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from types import MappingProxyType
 from typing import Any
@@ -40,7 +41,20 @@ class EntailmentVerifier:
     async def verify(
         self, claims: Sequence[Claim], chunks_by_id: Mapping[ChunkId, str]
     ) -> VerifyOutcome:
-        verdicts = await anyio.to_thread.run_sync(
-            lambda: verify_claims(claims, chunks_by_id, self._entail, self._thresholds)
-        )
+        # A thread cannot be cancelled: on timeout or cancel, leave it and make its next model
+        # call raise, so it stops using the CPU and the model lock.
+        stop = threading.Event()
+
+        def entail(premise: str, hypothesis: str) -> float:
+            if stop.is_set():
+                raise RuntimeError("claim verification abandoned")
+            return self._entail(premise, hypothesis)
+
+        try:
+            verdicts = await anyio.to_thread.run_sync(
+                lambda: verify_claims(claims, chunks_by_id, entail, self._thresholds),
+                abandon_on_cancel=True,
+            )
+        finally:
+            stop.set()
         return VerifyOutcome(verdicts=tuple(verdicts))
