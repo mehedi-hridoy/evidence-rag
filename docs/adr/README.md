@@ -53,3 +53,4 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0064: Join Printed Lines Before Checking Claims](0064-join-printed-lines-before-checking-claims.md)
 - [ADR-0065: Messages That Are Not About the Files Get a General Answer](0065-general-answers.md)
 - [ADR-0066: A Backup Model for Chat](0066-a-backup-model-for-chat.md)
+- [ADR-0067: Gemini for the Public Demo](0067-gemini-for-the-public-demo.md)

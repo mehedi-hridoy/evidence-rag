@@ -155,7 +155,9 @@ async def _build(name: str, settings: Settings, *, activate: bool) -> BuildOutco
         coll = await _find_or_create_collection(pool, name, create=False)
         if coll is None:
             raise CollectionNotFound(f"Collection {name!r} not found")
-        embedder, tokenizer = make_embedder_pair(settings.embedder)
+        embedder, tokenizer = make_embedder_pair(
+            settings.embedder, api_key=settings.embedder_api_key.get_secret_value()
+        )
         return await build_index(
             pool,
             collection_id=coll.id,

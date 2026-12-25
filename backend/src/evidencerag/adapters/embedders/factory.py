@@ -1,4 +1,5 @@
-"""Pick the embedder and tokenizer pair (ADR-0026): e5 when the `model` extra is installed."""
+"""Pick the embedder and tokenizer pair: e5 (ADR-0026, needs the `model` extra), the Gemini
+service (ADR-0067, needs a key) or the fake."""
 
 import importlib.util
 import logging
@@ -9,7 +10,7 @@ from evidencerag.core.embedding import Embedder
 from evidencerag.domain.index_build import Tokenizer
 
 logger = logging.getLogger(__name__)
-EmbedderKind = Literal["e5", "fake"]
+EmbedderKind = Literal["e5", "gemini", "fake"]
 
 
 def e5_available() -> bool:
@@ -27,11 +28,17 @@ def resolve_kind(requested: EmbedderKind) -> EmbedderKind:
     return requested
 
 
-def make_embedder_pair(requested: EmbedderKind) -> tuple[Embedder, Tokenizer]:
+def make_embedder_pair(requested: EmbedderKind, *, api_key: str = "") -> tuple[Embedder, Tokenizer]:
     kind = resolve_kind(requested)
     logger.info("index-build embedder: %s", kind)
     if kind == "fake":
         return FakeEmbedder(), FakeTokenizer()
+    if kind == "gemini":
+        if not api_key:
+            raise RuntimeError("EVIDENCERAG_EMBEDDER=gemini needs EVIDENCERAG_EMBEDDER_API_KEY")
+        from evidencerag.adapters.embedders.gemini import GeminiEmbedder, PieceTokenizer
+
+        return GeminiEmbedder(api_key), PieceTokenizer()
     from evidencerag.adapters.embedders.e5 import E5Embedder
     from evidencerag.adapters.embedders.e5_tokenizer import E5Tokenizer
 

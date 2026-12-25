@@ -7,7 +7,7 @@ import pytest
 
 from evidencerag.adapters.llm.cache import CachedLLMClient
 from evidencerag.adapters.llm.fake import FakeLLMClient
-from evidencerag.adapters.llm.openai_compat import OpenAICompatClient
+from evidencerag.adapters.llm.openai_compat import OpenAICompatClient, build_body
 from evidencerag.core.llm import (
     Completion,
     LLMAccessError,
@@ -360,3 +360,8 @@ def test_stall_after_the_first_token_uses_the_read_timeout() -> None:
     got, _, error = _serve_and_stream(0.0, 2.0, first_token_timeout_s=5.0)
     assert got == ["Hel"] and isinstance(error, LLMTimeoutError)
     assert str(error) == "the stream stalled"
+
+
+@pytest.mark.parametrize("send_seed", [True, False])
+def test_seed_can_be_left_out(send_seed: bool) -> None:
+    assert ("seed" in build_body(MSGS, "m", seed=3, send_seed=send_seed)) is send_seed

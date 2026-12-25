@@ -550,7 +550,7 @@ async def _is_general(
                 list(build_route_prompt(query, filenames)),
                 config.model,
                 temperature=0.0,
-                max_tokens=4,
+                max_tokens=16,  # one word; some hosted models return nothing under 8
             )
     except Exception:  # anything provider-side
         logger.warning("routing failed; searching the files", exc_info=True)
