@@ -28,6 +28,19 @@ describe("MarkdownText", () => {
     const codes = Array.from(container.querySelectorAll("code")).map((c) => c.textContent?.trim());
     expect(codes).toEqual(["[c3]", "[c4]"]);
   });
+  it("drops commas between chips only", () => {
+    const text = "A, b [c1], [c2],[c1], and [c2], done `[c1], [c2]`\n\n```\n[c1], [c2]\n```";
+    const { container } = render(
+      <MarkdownText
+        text={text}
+        sources={{ c1: src("c1"), c2: src("c2") }}
+        activeMarker={null}
+        onOpenSource={vi.fn()}
+      />,
+    );
+    expect(container.querySelector("p")?.textContent).toBe("A, b c1 c2 c1, and c2, done [c1], [c2]");
+    expect(container.querySelector("pre")?.textContent?.trim()).toBe("[c1], [c2]");
+  });
   it("does not render images (exfiltration) or protocol-relative links", () => {
     const { container } = render(
       <MarkdownText

@@ -4,15 +4,19 @@ import { ArrowDown } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Collection } from "@/lib/api";
 import type { AttachStep } from "@/lib/attach-flow";
-import { collectionName, isSupported } from "@/lib/files";
+import { ACCEPT, collectionName, isSupported } from "@/lib/files";
 import { mayTakeFocus } from "@/lib/focus";
 import { useAttachments } from "@/lib/use-attachments";
 import { useConversation } from "@/lib/use-chat";
 import { AttachmentChips } from "@/components/attachment-chips";
+import { ChatGuide, SAMPLE_STARTERS, STARTERS } from "@/components/chat-guide";
 import { CollectionPicker } from "@/components/collection-picker";
 import { Composer } from "@/components/composer";
+import { useDemo } from "@/components/demo-gate";
+import { DemoUploadNote } from "@/components/demo-upload-note";
 import { Thread, type ActiveSource } from "@/components/message-bubble";
 import type { Source } from "@/lib/chat-model";
+import { detectLang } from "@/lib/lang";
 
 /** Within this many pixels of the end the reader counts as "at the bottom". */
 const BOTTOM_SLACK = 80;
@@ -61,6 +65,10 @@ export interface ChatPanelProps {
   newChat?: NewChatTarget;
   /** Name of an existing chat's collection. */
   collectionName?: string;
+  /** An existing chat is about a sample: added files cannot go there. */
+  sample?: boolean;
+  /** Files added from such a chat, with no question, are ready in this collection. */
+  onOwnCollection?: (id: string) => void;
   /** Why the composer cannot be used, if it cannot. */
   notice?: React.ReactNode;
 }
@@ -76,6 +84,8 @@ export function ChatPanel({
   onReload,
   newChat,
   collectionName: chatCollection,
+  sample = false,
+  onOwnCollection,
   notice,
 }: ChatPanelProps) {
   const chat = useConversation({
@@ -83,6 +93,7 @@ export function ChatPanel({
     initialConversationId: conversationId,
     onCreated,
   });
+  const demo = useDemo();
   const [text, setText] = useState("");
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -111,10 +122,12 @@ export function ChatPanel({
   };
 
   // Where attached files will go. Null: a new collection named after the first one.
-  const target = !newChat
-    ? collectionId
+  const picked = !newChat
+    ? (attach.createdId ?? (sample ? null : collectionId))
     : (attach.createdId ??
       (choice !== undefined ? choice : newChat.chosen ? newChat.selectedId : null));
+  // Nothing can be added to a sample, so those files start a collection of the reader's own.
+  const target = newChat?.collections.some((c) => c.id === picked && c.sample) ? null : picked;
   const newName = attached
     ? collectionName(
         attach.files[0].name,
@@ -125,6 +138,11 @@ export function ChatPanel({
   const targetName = newChat
     ? newChat.collections.find((c) => c.id === target)?.name
     : chatCollection;
+
+  const starters =
+    !attached && newChat?.collections.find((c) => c.id === collectionId)?.sample
+      ? SAMPLE_STARTERS
+      : STARTERS;
 
   const busy = chat.busy || sending;
   // After a chip is removed, focus moves to the one that took its place, else to the question.
@@ -175,34 +193,36 @@ export function ChatPanel({
     if (focusAsk > 0 && mayTakeFocus()) section.current?.querySelector("textarea")?.focus();
   }, [focusAsk]);
 
-  const sendFiles = async () => {
-    const sent = text;
+  const sendFiles = async (sent: string) => {
     const running = attach.run(target);
     // Sending from now on, before the first step reports itself.
     attach.setStep((s) => s ?? (target ? "uploading" : "creating"));
     const id = await running;
     if (!id) return;
+    // A chat stays about one collection: from a sample chat the files start a new chat.
+    const moving = !newChat && sample;
     if (!sent.trim()) {
       // No question: the files are ready, the reader writes one now. Never invented.
       attach.clear();
       setChoice(undefined);
       newChat?.onSelect(id);
+      if (moving) onOwnCollection?.(id);
       setFocusAsk((n) => n + 1);
       return;
     }
     attach.setStep("asking");
     toBottom();
-    const ok = await chat.send(sent, id);
+    const ok = await (moving ? chat.send(sent, id, true) : chat.send(sent, id));
     attach.setStep(null);
     if (!ok) return;
     attach.clear();
     setText((now) => (now === sent ? "" : now));
   };
 
-  const submit = () => {
+  const submit = () => ask(text);
+  const ask = (sent: string) => {
     if (busy) return;
-    if (attached) return void sendFiles();
-    const sent = text;
+    if (attached) return void sendFiles(sent);
     attach.dismiss();
     toBottom();
     void chat.send(sent).then((ok) => {
@@ -240,6 +260,41 @@ export function ChatPanel({
           <h2 className="text-center text-2xl font-medium sm:text-3xl">
             What would you like to know?
           </h2>
+          <p className="mt-2 text-center text-base text-muted">
+            Add a PDF, Markdown or text file (up to {demo ? "5 MB, about 12 pages" : "50 MB"}) and
+            ask about it. Every answer links to the passage it came from.
+          </p>
+          <div className="mt-4 flex flex-wrap justify-center gap-2">
+            {!indexed && !attached && !loading && (
+              <label className="cursor-pointer rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-neutral-500">
+                Add a document
+                <input
+                  type="file"
+                  multiple
+                  accept={ACCEPT}
+                  className="sr-only"
+                  disabled={busy}
+                  onChange={(e) => {
+                    addFiles(Array.from(e.target.files ?? []));
+                    e.target.value = "";
+                  }}
+                />
+              </label>
+            )}
+            {(indexed || attached) &&
+              starters.map((q) => (
+                <button
+                  key={q}
+                  lang={detectLang(q)}
+                  type="button"
+                  className="rounded-full border border-line px-4 py-2 text-sm hover:bg-hover disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-500"
+                  disabled={busy}
+                  onClick={() => ask(q)}
+                >
+                  {q}
+                </button>
+              ))}
+          </div>
         </div>
       ) : (
         <div
@@ -273,6 +328,7 @@ export function ChatPanel({
               onOpenSource={onOpenSource}
               onRegenerate={(id) => void chat.regenerate(id)}
               regenerateDisabled={busy}
+              onAsk={ask}
             />
           </div>
         </div>
@@ -315,14 +371,16 @@ export function ChatPanel({
             className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300"
           >
             <span className="min-w-0 break-words">{attach.error}</span>
-            <button
-              type="button"
-              className="shrink-0 underline disabled:opacity-40"
-              disabled={busy}
-              onClick={submit}
-            >
-              Retry
-            </button>
+            {!attach.errorFinal && (
+              <button
+                type="button"
+                className="shrink-0 underline disabled:opacity-40"
+                disabled={busy}
+                onClick={submit}
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
         {chat.error && !sending && !attach.error && (
@@ -331,13 +389,15 @@ export function ChatPanel({
             className="mb-2 flex items-center justify-between gap-2 rounded-2xl bg-red-50 px-4 py-2 text-sm text-red-800 dark:bg-red-950/40 dark:text-red-300"
           >
             <span>{chat.error}</span>
-            <button
-              type="button"
-              className="shrink-0 underline"
-              onClick={() => (chat.errorKind === "send" && (text.trim() || attached) ? submit() : onReload())}
-            >
-              Retry
-            </button>
+            {!chat.errorFinal && (
+              <button
+                type="button"
+                className="shrink-0 underline"
+                onClick={() => (chat.errorKind === "send" && (text.trim() || attached) ? submit() : onReload())}
+              >
+                Retry
+              </button>
+            )}
           </div>
         )}
         {notice && !attached && <div className="mb-2 px-2 text-center text-sm text-muted">{notice}</div>}
@@ -374,7 +434,8 @@ export function ChatPanel({
           footer={
             newChat && (newChat.collections.length > 0 || attached) ? (
               <CollectionPicker
-                collections={newChat.collections}
+                // Files cannot go into a sample, so samples are not offered for them.
+                collections={attached ? newChat.collections.filter((c) => !c.sample) : newChat.collections}
                 selectedId={attached ? target : newChat.selectedId}
                 newName={newName}
                 onSelect={(id) => {
@@ -387,8 +448,13 @@ export function ChatPanel({
             ) : undefined
           }
         />
+        <DemoUploadNote className="mt-2 px-2 text-center" />
       </div>
-      {empty && <div className="flex-[3]" />}
+      {empty && (
+        <div className="flex-[3]">
+          <ChatGuide />
+        </div>
+      )}
     </section>
   );
 }

@@ -1,5 +1,8 @@
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
+import { SystemDiagram } from "@/components/system-diagram";
 
-export default function WorkbenchIndex() {
-  redirect("/workbench/runs");
+export const metadata: Metadata = { title: "How it works" };
+
+export default function WorkbenchPage() {
+  return <SystemDiagram />;
 }

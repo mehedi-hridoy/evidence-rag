@@ -15,6 +15,7 @@ from uuid import UUID
 
 import psycopg.errors
 
+from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import conversations as repo
 from evidencerag.adapters.storage import generations as gen_repo
@@ -22,7 +23,9 @@ from evidencerag.adapters.storage import index_builds as builds_repo
 from evidencerag.adapters.storage import messages as messages_repo
 from evidencerag.adapters.storage import traces as traces_repo
 from evidencerag.adapters.storage.db import Pool
+from evidencerag.core.app_help import match_app_help
 from evidencerag.core.claims import parse_citations, resolve, verification_sentences
+from evidencerag.core.embedding import EmbeddingServiceError
 from evidencerag.core.events import (
     GenerationCancelled,
     GenerationFailed,
@@ -32,6 +35,7 @@ from evidencerag.core.events import (
     RetrievalCompleted,
     VerificationCompleted,
 )
+from evidencerag.core.general import GENERAL
 from evidencerag.core.llm import LLMError
 from evidencerag.core.small_talk import SMALL_TALK, match_small_talk
 from evidencerag.core.verification import apply_verdicts, verdict_json
@@ -48,10 +52,13 @@ from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import ContextChunk
 from evidencerag.domain.trace import GenerateStage, VerifyStage
 from evidencerag.domain.verification import LlmCallRecord, Verdict
+from evidencerag.domain.visitor import Visitor
 from evidencerag.services.config import ChatSetup, load_chat_config
+from evidencerag.services.document_requests import read_request
 from evidencerag.services.engine import (
     Answered,
     EngineDeps,
+    OverviewOf,
     Prepared,
     TextDelta,
     answer_question,
@@ -78,6 +85,7 @@ from evidencerag.services.generations import (
     failure_info,
     generation_slot,
 )
+from evidencerag.services.quota import Meter
 from evidencerag.services.verify import (
     UNSUPPORTED_LANGUAGE,
     VerifyResult,
@@ -107,22 +115,31 @@ def _check_text(name: str, value: str) -> None:
 async def create_conversation(
     pool: Pool,
     *,
+    visitor: Visitor | None,
     collection_id: UUID,
     pipeline_config_id: UUID | None,
     setup: ChatSetup,
     title: str | None,
+    meter: Meter | None = None,
 ) -> Conversation:
     default_config_id = await setup.ensure()
     if title is not None:
         _check_text("title", title)
     async with pool.connection() as conn, conn.transaction():
-        if not await collections_repo.exists(conn, collection_id):
+        if not await collections_repo.exists(conn, collection_id, lock=True):
             raise CollectionNotFound(f"Collection {collection_id} not found")
         config_id = pipeline_config_id or default_config_id
         await load_chat_config(conn, config_id)  # 404 / 422 when unusable
-        return await repo.insert(
-            conn, collection_id=collection_id, pipeline_config_id=config_id, title=title
+        conversation = await repo.insert(
+            conn,
+            owner=None if visitor is None else visitor.owner,
+            collection_id=collection_id,
+            pipeline_config_id=config_id,
+            title=title,
         )
+        if meter is not None:
+            await meter.charge(conn, "items")
+        return conversation
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -134,6 +151,7 @@ class ConversationPage:
 async def list_conversations(
     pool: Pool,
     *,
+    visitor: Visitor | None,
     after: tuple[datetime, UUID] | None,
     limit: int,
     collection_id: UUID | None = None,
@@ -143,7 +161,12 @@ async def list_conversations(
     patterns = None if q is None else repo.like_patterns(q.split())
     async with pool.connection() as conn:
         rows = await repo.list_page(
-            conn, after=after, limit=limit + 1, collection_id=collection_id, patterns=patterns
+            conn,
+            owner=None if visitor is None else visitor.owner,
+            after=after,
+            limit=limit + 1,
+            collection_id=collection_id,
+            patterns=patterns,
         )
     if len(rows) > limit:
         items = rows[:limit]
@@ -180,6 +203,17 @@ async def delete_conversation(
         running = await gen_repo.streaming_id(conn, conversation_id)
     if running is not None:
         registry.request_cancel(running)
+
+
+async def remove_collection(pool: Pool, registry: GenerationRegistry, collection_id: UUID) -> None:
+    """Hide a collection with its documents and chats (ADR-0056). Rows, runs and traces are kept.
+    Running answers are told to stop, as in ``delete_conversation``."""
+    async with pool.connection() as conn, conn.transaction():
+        if not await collections_repo.soft_delete(conn, collection_id):
+            raise CollectionNotFound(f"Collection {collection_id} not found")
+        running = await repo.soft_delete_in_collection(conn, collection_id)
+    for generation_id in running:
+        registry.request_cancel(generation_id)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -231,11 +265,22 @@ async def send_message(
     conversation_id: UUID,
     content: str,
     idempotency_key: str | None,
+    *,
+    meter: Meter | None = None,
 ) -> SendResult:
     """Cap-checked send: 503 ``busy`` over ``max_concurrent_generations``."""
     with generation_slot(registry, settings.max_concurrent_generations) as slot:
         return await _send_message(
-            pool, registry, deps, settings, setup, conversation_id, content, idempotency_key, slot
+            pool,
+            registry,
+            deps,
+            settings,
+            setup,
+            conversation_id,
+            content,
+            idempotency_key,
+            slot,
+            meter,
         )
 
 
@@ -249,6 +294,7 @@ async def _send_message(
     content: str,
     idempotency_key: str | None,
     slot: Slot,
+    meter: Meter | None,
 ) -> SendResult:
     """T1: one transaction; the task starts only after it commits."""
     await setup.ensure()  # the startup sweep must have run before any generation starts
@@ -301,6 +347,8 @@ async def _send_message(
             # Small talk does not title a chat (ADR-0050 §9); the first real question does.
             title = None if match_small_talk(content) else " ".join(content.split())[:TITLE_CHARS]
             await repo.touch(conn, conversation_id, title=title)
+            if meter is not None:  # last in the transaction; a refusal rolls all of it back
+                await meter.charge(conn, "questions")
     except psycopg.errors.UniqueViolation as exc:
         if exc.diag.constraint_name == ONE_STREAMING:
             raise GenerationInProgress(
@@ -358,6 +406,8 @@ async def regenerate_message(
     setup: ChatSetup,
     assistant_message_id: UUID,
     idempotency_key: str | None,
+    *,
+    meter: Meter | None = None,
 ) -> SendResult:
     """T1 for a regenerate: a new generation on the same assistant message.
 
@@ -366,7 +416,15 @@ async def regenerate_message(
     """
     with generation_slot(registry, settings.max_concurrent_generations) as slot:
         return await _regenerate_message(
-            pool, registry, deps, settings, setup, assistant_message_id, idempotency_key, slot
+            pool,
+            registry,
+            deps,
+            settings,
+            setup,
+            assistant_message_id,
+            idempotency_key,
+            slot,
+            meter,
         )
 
 
@@ -379,6 +437,7 @@ async def _regenerate_message(
     assistant_message_id: UUID,
     idempotency_key: str | None,
     slot: Slot,
+    meter: Meter | None,
 ) -> SendResult:
     await setup.ensure()
     if idempotency_key is not None:
@@ -431,6 +490,8 @@ async def _regenerate_message(
                 idempotency_key=idempotency_key,
             )
             await repo.touch(conn, conversation_id)
+            if meter is not None:
+                await meter.charge(conn, "questions")
     except psycopg.errors.UniqueViolation as exc:
         if exc.diag.constraint_name == ONE_STREAMING:
             raise GenerationInProgress(
@@ -506,6 +567,41 @@ def chunk_payloads(chunks: tuple[ContextChunk, ...]) -> tuple[dict[str, Any], ..
     )
 
 
+PREVIEW_CHARS = 160
+
+
+def candidate_payloads(prepared: Prepared) -> tuple[dict[str, Any], ...]:
+    """Every ranked passage; ``marker`` is set on the ones given to the model (ADR-0057)."""
+    markers = {c.chunk_id: c.marker for c in prepared.chunks}
+    return tuple(
+        {
+            "rank": i + 1,
+            "chunk_id": str(c.chunk_id),
+            "document_id": str(c.document_id),
+            "filename": c.filename,
+            "heading_path": list(c.heading_path),
+            "score": c.score,
+            "token_count": c.token_count,
+            "preview": c.text[:PREVIEW_CHARS],
+            "marker": markers.get(c.chunk_id),
+        }
+        for i, c in enumerate(prepared.candidates)
+    )
+
+
+def rewrite_payload(prepared: Prepared) -> dict[str, Any] | None:
+    r = prepared.rewrite
+    if r is None:
+        return None
+    return {
+        "original": r.original,
+        "rewritten": r.rewritten,
+        "ms": r.latency_ms,
+        "skipped": r.skipped,
+        "fallback": r.fallback,
+    }
+
+
 def _failure(code: str) -> _Outcome:
     code, message, retryable = failure_info(code)
     return _Outcome(
@@ -539,13 +635,26 @@ async def run_generation(
         if live.cancel_requested:  # Stop/shutdown arrived before the first step
             raise asyncio.CancelledError
         talk = match_small_talk(question)
-        if talk is not None:  # ADR-0050: no history, rewrite, retrieval or model call
-            _reply_fixed(live, progress, talk.reply)
-        else:
+        fixed = (
+            match_app_help(question, general=bool(deps.general_below))
+            if talk is None
+            else talk.reply
+        )
+        about: OverviewOf | None = None
+        if fixed is None:
             async with pool.connection() as conn:
                 history = await messages_repo.history(
                     conn, conversation_id, before_seq=user_seq, limit=config.history_max_turns
                 )
+                documents = await chunks_repo.documents_of_build(conn, build.id)
+            request = await read_request(pool, question, documents)
+            if isinstance(request, str):
+                fixed = request
+            else:
+                about = request
+        if fixed is not None:  # ADR-0050: no history, rewrite, retrieval or model call
+            _reply_fixed(live, progress, fixed)
+        else:
             async with deadline:
                 events = answer_question(
                     deps,
@@ -555,6 +664,11 @@ async def run_generation(
                     question=question,
                     history=history,
                     seed=seed,
+                    overview_of=about,
+                    chat_rules=True,
+                    several_files=len(documents) > 1,
+                    # A regenerated answer always comes from the files, in case the route was wrong.
+                    filenames=[name for _, name in documents] if seed == LLM_SEED else (),
                 )
                 try:
                     async for ev in events:
@@ -566,7 +680,13 @@ async def run_generation(
                             )
                             live.emit(
                                 RetrievalCompleted(
-                                    ms=ev.retrieval_ms, chunks=chunk_payloads(ev.chunks)
+                                    ms=ev.retrieval_ms,
+                                    chunks=chunk_payloads(ev.chunks),
+                                    build_id=str(build.id),
+                                    query=ev.query,
+                                    rewrite=rewrite_payload(ev),
+                                    candidates=candidate_payloads(ev),
+                                    general=ev.general,
                                 )
                             )
                         elif isinstance(ev, TextDelta):
@@ -612,6 +732,9 @@ async def run_generation(
             outcome = _failure("llm_timeout")
     except LLMError as exc:
         outcome = _failure(exc.code if exc.code in FAILURE_MESSAGES else "llm_error")
+    except EmbeddingServiceError as exc:
+        logger.warning("%s", exc, extra={"generation_id": str(generation_id)})
+        outcome = _failure("search_unavailable")
     except ContextWindowExceeded as exc:
         logger.warning("%s", exc, extra={"generation_id": str(generation_id)})
         outcome = _failure(exc.code)
@@ -779,6 +902,8 @@ async def _terminal_transaction(
         finish_reason = "cancelled" if outcome.status is GenerationStatus.CANCELLED else "error"
         last_seq = live.log.last_seq + 1
         generate = None
+        if prepared is not None and prepared.general:  # the page must still say so
+            finish_reason = GENERAL
         if prepared is not None:
             started = progress.llm_started or time.perf_counter()
             generate = GenerateStage(
@@ -830,7 +955,7 @@ async def _terminal_transaction(
         llm_call = gen_repo.LlmCall(
             stage="generate",
             provider=deps.llm_provider,
-            model=config.model,
+            model=generate.model,
             prompt_hash=prepared.prompt_hash,
             input_tokens=None if usage is None else usage.prompt_tokens,
             output_tokens=None if usage is None else usage.completion_tokens,
@@ -840,6 +965,9 @@ async def _terminal_transaction(
         )
     rewrite_call = None if prepared is None else prepared.rewrite_call
     async with pool.connection() as conn, conn.transaction():
+        # First, so this locks the conversation before the generation (ADR-0059). A send holds
+        # the conversation while it waits for this generation to leave 'streaming'.
+        await repo.touch(conn, conversation_id)
         trace_id = await traces_repo.insert_trace(conn, trace)
         if rewrite_call is not None:
             ru = rewrite_call.usage
@@ -879,7 +1007,6 @@ async def _terminal_transaction(
         await gen_repo.insert_citations(conn, generation_id, citations)
         if outcome.status is GenerationStatus.COMPLETED:
             await messages_repo.activate_generation(conn, generation_id)
-        await repo.touch(conn, conversation_id)
     return _Final(
         outcome=outcome,
         text=text,

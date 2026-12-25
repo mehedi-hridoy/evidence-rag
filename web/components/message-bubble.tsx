@@ -14,7 +14,11 @@ import {
 } from "lucide-react";
 import { listGenerations } from "@/lib/api";
 import { fromApiMessage, isAbstain, type ChatMessage, type Source } from "@/lib/chat-model";
+import { citingSentences } from "@/lib/evidence";
 import { langAttr } from "@/lib/lang";
+import { SUMMARISE } from "@/components/chat-guide";
+import { ClosestPassages } from "@/components/closest-passages";
+import { useDemo } from "@/components/demo-gate";
 import { traceHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { MarkdownText } from "@/components/markdown-text";
@@ -73,22 +77,25 @@ const action =
 
 /**
  * Shown until the first token. A local model can take a minute, so it moves and counts instead of
- * looking frozen; the counter is hidden from screen readers so it is not announced every second.
+ * looking frozen. `passages` comes from `retrieval.completed`; the counter is hidden from screen
+ * readers so it is not announced every second.
  */
-function Waiting({ retrieved }: { retrieved: boolean }) {
+function Waiting({ passages }: { passages: number }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setSeconds((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, []);
   return (
-    <div className="text-muted">
-      <p role="status" className="flex items-center gap-2">
-        <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-current" />
-        <span className="animate-pulse">
-          {retrieved ? "Writing the answer..." : "Searching your documents..."}
+    <div role="status" className="text-muted">
+      <p className="flex items-center gap-2">
+        <span aria-hidden="true" className="h-3 w-3 animate-pulse rounded-full bg-current motion-reduce:animate-none" />
+        <span className="animate-pulse motion-reduce:animate-none">
+          {passages > 0
+            ? `Reading ${passages} ${passages === 1 ? "passage" : "passages"}...`
+            : "Searching your documents..."}
         </span>
-        {seconds >= 3 && (
+        {seconds >= 5 && (
           <span aria-hidden="true" data-testid="elapsed" className="text-sm tabular-nums">
             {seconds}s
           </span>
@@ -128,6 +135,9 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
+const chip =
+  "rounded-full border border-line px-3 py-1.5 text-sm hover:bg-hover disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-neutral-500";
+
 /** Memoized: finished messages keep their object identity, so only the streaming one re-renders. */
 export const MessageBubble = memo(function MessageBubble({
   m,
@@ -136,6 +146,7 @@ export const MessageBubble = memo(function MessageBubble({
   onRegenerate,
   regenerateDisabled = false,
   latest = false,
+  onAsk,
 }: {
   m: ChatMessage;
   activeMarker: string | null;
@@ -145,11 +156,17 @@ export const MessageBubble = memo(function MessageBubble({
   regenerateDisabled?: boolean;
   /** The newest answer keeps its actions on screen; older ones show them on hover or focus. */
   latest?: boolean;
+  /** Sends a suggested question. Set only on the last answer. */
+  onAsk?: (question: string) => void;
 }) {
+  const demo = useDemo();
   const shown = useOlderGeneration(m);
   const view = shown.view;
   const abstain = isAbstain(view) && view.status !== "streaming";
-  const open = useCallback((src: Source) => onOpenSource(m.id, src), [onOpenSource, m.id]);
+  const open = useCallback(
+    (src: Source) => onOpenSource(m.id, { ...src, claims: citingSentences(view.text, src.marker) }),
+    [onOpenSource, m.id, view.text],
+  );
 
   if (view.role === "user") {
     return (
@@ -165,7 +182,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const hasNav = (m.generationCount ?? 0) > 1;
   const showActions =
-    m.status !== "streaming" && !!(view.text || onRegenerate || hasNav || view.traceId);
+    m.status !== "streaming" && !!(view.text || onRegenerate || hasNav || (view.traceId && !demo));
   return (
     <div
       lang={langAttr(view)}
@@ -185,15 +202,48 @@ export const MessageBubble = memo(function MessageBubble({
           onOpenSource={open}
         />
       ) : view.status === "streaming" ? (
-        <Waiting retrieved={Object.keys(view.sources).length > 0} />
+        <Waiting passages={Object.keys(view.sources).length} />
       ) : null}
+      {abstain && (
+        <div className="mt-3 text-sm">
+          <p className="text-muted">
+            It may be written in other words. Name the thing you are looking for, or look for yourself:
+          </p>
+          <div className="mt-2 flex flex-wrap items-start gap-2">
+            {view.traceId && <ClosestPassages traceId={view.traceId} onOpen={open} />}
+            {onAsk && (
+              <button type="button" className={chip} disabled={regenerateDisabled} onClick={() => onAsk(SUMMARISE)}>
+                Summarise the document
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {view.finishReason === "general" && (
+        <div className="mt-2 text-sm text-muted">
+          <p>General answer, not from your documents. It can be wrong or out of date.</p>
+          {onRegenerate && view.status !== "streaming" && (
+            <button type="button" className={cn(chip, "mt-2")} disabled={regenerateDisabled} onClick={() => onRegenerate(m.id)}>
+              Search my documents instead
+            </button>
+          )}
+        </div>
+      )}
+      {view.finishReason === "overview_partial" && (
+        <p className="mt-2 text-sm text-muted">
+          This overview read passages spread from start to end, not every page.
+        </p>
+      )}
+      {view.finishReason === "length" && (
+        <p className="mt-2 text-sm text-muted">This answer reached its length limit and stops early.</p>
+      )}
       {view.unsupported.length > 0 && (
         <details data-testid="unsupported" className="mt-2 text-sm text-muted">
           <summary className="flex w-fit cursor-pointer items-center gap-1.5">
             <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" />
             {view.unsupported.length === 1
-              ? "1 statement is not supported by the sources"
-              : `${view.unsupported.length} statements are not supported by the sources`}
+              ? "1 statement could not be confirmed in the sources"
+              : `${view.unsupported.length} statements could not be confirmed in the sources`}
           </summary>
           <ul className="mt-1 space-y-1 border-l-2 border-amber-400/60 pl-3">
             {view.unsupported.map((r) => (
@@ -208,6 +258,11 @@ export const MessageBubble = memo(function MessageBubble({
               </li>
             ))}
           </ul>
+          {view.traceId && (
+            <div className="mt-2">
+              <ClosestPassages traceId={view.traceId} onOpen={open} />
+            </div>
+          )}
         </details>
       )}
       {view.status === "cancelled" && <em className="block text-sm text-muted">Stopped</em>}
@@ -265,7 +320,7 @@ export const MessageBubble = memo(function MessageBubble({
               </button>
             </span>
           )}
-          {view.traceId && (
+          {view.traceId && !demo && (
             <Link href={traceHref(view.traceId)} className={action} aria-label="Trace" title="Trace">
               <Activity className="h-4 w-4" />
             </Link>
@@ -287,6 +342,7 @@ export function Thread({
   onOpenSource,
   onRegenerate,
   regenerateDisabled = false,
+  onAsk,
 }: {
   messages: ChatMessage[];
   active: ActiveSource | null;
@@ -294,6 +350,7 @@ export function Thread({
   /** When set, the last assistant message gets a Regenerate button. */
   onRegenerate?: (messageId: string) => void;
   regenerateDisabled?: boolean;
+  onAsk?: (question: string) => void;
 }) {
   const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
   const lastId = messages[messages.length - 1]?.id === lastAssistant?.id ? lastAssistant?.id : undefined;
@@ -308,6 +365,7 @@ export function Thread({
           onRegenerate={m.id === lastId ? onRegenerate : undefined}
           regenerateDisabled={m.id === lastId ? regenerateDisabled : false}
           latest={m.id === lastId}
+          onAsk={m.id === lastId ? onAsk : undefined}
         />
       ))}
     </>

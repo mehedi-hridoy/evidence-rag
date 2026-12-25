@@ -10,6 +10,9 @@ import logging
 from dataclasses import dataclass
 from uuid import UUID
 
+from psycopg import AsyncConnection
+from psycopg.rows import TupleRow
+
 from evidencerag.adapters.embedders.cache import CachedEmbedder
 from evidencerag.adapters.storage import collections as collections_repo
 from evidencerag.adapters.storage import index_builds as repo
@@ -21,7 +24,9 @@ from evidencerag.core.embedding import Embedder
 from evidencerag.domain.index_build import IndexBuild, Tokenizer
 from evidencerag.services.chunkers import chunker_spec
 from evidencerag.services.errors import BuildInProgress, BuildNotFound, CollectionNotFound
-from evidencerag.services.index_build import build_index
+from evidencerag.services.index_build import Throttle, build_index
+from evidencerag.services.pacing import PassagePacer
+from evidencerag.services.quota import Meter
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +46,11 @@ class IndexBuildJobs:
         *,
         max_concurrent: int = 1,
         shutdown_grace_s: float = 5.0,
+        pacer: PassagePacer | None = None,  # the public demo; None: no throttle
+        batch: int = 20,
     ) -> None:
+        self._pacer = pacer
+        self._batch = batch
         self._pool = pool
         self._max_concurrent = max_concurrent
         self._shutdown_grace_s = shutdown_grace_s
@@ -50,7 +59,11 @@ class IndexBuildJobs:
         self._running: dict[UUID, asyncio.Task[None]] = {}
 
     async def start(
-        self, collection_id: UUID, config: FixedChunkerConfig | StructureChunkerConfig
+        self,
+        collection_id: UUID,
+        config: FixedChunkerConfig | StructureChunkerConfig,
+        *,
+        meter: Meter | None = None,
     ) -> BuildView:
         """Start a build and return its row as soon as it exists (status 'building').
 
@@ -71,6 +84,15 @@ class IndexBuildJobs:
             if not started.done():
                 started.set_result(build)
 
+        async def charge(conn: AsyncConnection[TupleRow], n: int) -> None:
+            if meter is not None:
+                await meter.charge(conn, "passages", n)
+
+        throttle = None
+        if self._pacer is not None:
+            batch = min(self._batch, self._pacer.per_minute)
+            throttle = Throttle(batch=batch, pace=self._pacer, charge=charge)
+
         async def run() -> None:
             try:
                 outcome = await build_index(
@@ -81,6 +103,7 @@ class IndexBuildJobs:
                     embedder=self._embedder,
                     activate=True,
                     on_started=on_started,
+                    throttle=throttle,
                 )
                 if not started.done():
                     started.set_result(outcome.build)
@@ -109,6 +132,12 @@ class IndexBuildJobs:
         async with self._pool.connection() as conn:
             active = await repo.active_build_id(conn, collection_id)
         return BuildView(build=build, active=build.id == active)
+
+    def cancel(self, collection_id: UUID) -> None:
+        """Stop a running build; its row is marked failed."""
+        task = self._running.get(collection_id)
+        if task is not None:
+            task.cancel()
 
     def _forget(self, collection_id: UUID, task: asyncio.Task[None]) -> None:
         if self._running.get(collection_id) is task:

@@ -52,12 +52,17 @@ def _to_conversation(row: TupleRow) -> Conversation:
 
 
 async def insert(
-    conn: Conn, *, collection_id: UUID, pipeline_config_id: UUID, title: str | None
+    conn: Conn,
+    *,
+    owner: str | None,
+    collection_id: UUID,
+    pipeline_config_id: UUID,
+    title: str | None,
 ) -> Conversation:
     cur = await conn.execute(
-        "INSERT INTO conversations (collection_id, pipeline_config_id, title)"
-        " VALUES (%s, %s, %s) RETURNING " + _COLS,
-        (collection_id, pipeline_config_id, title),
+        "INSERT INTO conversations (collection_id, pipeline_config_id, title, owner)"
+        " VALUES (%s, %s, %s, %s) RETURNING " + _COLS,
+        (collection_id, pipeline_config_id, title, owner),
     )
     row = await cur.fetchone()
     if row is None:
@@ -77,6 +82,7 @@ async def get(conn: Conn, conversation_id: UUID) -> Conversation | None:
 async def list_page(
     conn: Conn,
     *,
+    owner: str | None,
     after: tuple[datetime, UUID] | None,
     limit: int,
     collection_id: UUID | None = None,
@@ -86,14 +92,26 @@ async def list_page(
 
     ``patterns`` (from ``like_patterns``) keeps the chats where all of them occur in the title,
     or all in one message (user text, or the shown answer).
+    ``owner``: only that owner's chats. None (demo off): all.
     """
     ts, last_id = after if after is not None else (None, None)
     query = (
         "SELECT " + _COLS + " FROM conversations WHERE deleted_at IS NULL"
+        # Chats about a test set are not a person's chats (ADR-0058).
+        " AND NOT EXISTS (SELECT 1 FROM collections t"
+        " WHERE t.id = conversations.collection_id AND t.test_data)"
         " AND (%s::timestamptz IS NULL OR (last_activity_at, id) < (%s::timestamptz, %s::uuid))"
         " AND (%s::uuid IS NULL OR collection_id = %s)"
     )
     params: list[object] = [ts, ts, last_id, collection_id, collection_id]
+    if owner is not None:
+        # The same rule as ``ownership``: the list must not show a chat that then answers 404.
+        query += (
+            " AND owner = %s AND EXISTS (SELECT 1 FROM collections s"
+            " WHERE s.id = conversations.collection_id AND s.deleted_at IS NULL"
+            " AND (s.owner = conversations.owner OR s.owner = 'sample'))"
+        )
+        params.append(owner)
     if patterns is not None:
         query += _SEARCH
         params += [_ZERO_WIDTH, patterns, _ZERO_WIDTH, patterns]
@@ -120,6 +138,21 @@ async def soft_delete(conn: Conn, conversation_id: UUID) -> bool:
         (conversation_id,),
     )
     return cur.rowcount == 1
+
+
+async def soft_delete_in_collection(conn: Conn, collection_id: UUID) -> list[UUID]:
+    """Delete every chat of a collection; returns the generations still running in them."""
+    await conn.execute(
+        "UPDATE conversations SET deleted_at = NOW()"
+        " WHERE collection_id = %s AND deleted_at IS NULL",
+        (collection_id,),
+    )
+    cur = await conn.execute(
+        "SELECT g.id FROM generations g JOIN conversations c ON c.id = g.conversation_id"
+        " WHERE c.collection_id = %s AND g.status = 'streaming'",
+        (collection_id,),
+    )
+    return [UUID(str(row[0])) for row in await cur.fetchall()]
 
 
 async def lock(conn: Conn, conversation_id: UUID) -> Conversation | None:

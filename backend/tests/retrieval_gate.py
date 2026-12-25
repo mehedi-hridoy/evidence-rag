@@ -116,7 +116,7 @@ def fixture_golden(directory: Path) -> GoldenSet:
 async def fixture_subject(pool: Pool, directory: Path) -> Subject:
     text = CORPUS.read_text("utf-8").rstrip("\n")
     async with pool.connection() as conn, conn.transaction():
-        coll = await collections_repo.insert(conn, "gate")
+        coll = await collections_repo.insert(conn, "gate", owner=None)
         await documents_repo.insert_or_get(
             conn,
             collection_id=coll.id,
@@ -159,7 +159,7 @@ async def golden_subject(pool: Pool) -> Subject:
     assert not verify_subset()
     manifest = json.loads((SUBSET / "MANIFEST.json").read_text("utf-8"))
     async with pool.connection() as conn, conn.transaction():
-        coll = await collections_repo.insert(conn, "gate-golden")
+        coll = await collections_repo.insert(conn, "gate-golden", owner=None)
         for f in manifest["files"]:
             data = (SUBSET / f["path"]).read_bytes()
             await documents_repo.insert_or_get(

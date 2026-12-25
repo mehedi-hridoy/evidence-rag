@@ -8,6 +8,7 @@ from fastapi import APIRouter, Header, Query, Request
 from evidencerag.core.language import text_language
 from evidencerag.domain.conversation import Citation, Conversation, Generation, Message
 from evidencerag.interfaces.api.cursor import InvalidCursor, decode_keyset, encode_keyset
+from evidencerag.interfaces.api.demo import meter
 from evidencerag.interfaces.api.errors import ValidationFailed
 from evidencerag.interfaces.api.schemas import (
     CitationOut,
@@ -104,10 +105,12 @@ async def create_conversation(body: CreateConversationRequest, request: Request)
     state = request.app.state
     conversation = await service.create_conversation(
         state.pool,
+        visitor=request.state.visitor,
         collection_id=body.collection_id,
         pipeline_config_id=body.pipeline_config_id,
         setup=state.chat_setup,
         title=body.title,
+        meter=meter(request),
     )
     return conversation_out(conversation)
 
@@ -127,7 +130,12 @@ async def list_conversations(
     except InvalidCursor as exc:
         raise ValidationFailed("Invalid request: query.cursor (invalid_cursor)") from exc
     page = await service.list_conversations(
-        request.app.state.pool, after=after, limit=limit, collection_id=collection_id, q=q
+        request.app.state.pool,
+        visitor=request.state.visitor,
+        after=after,
+        limit=limit,
+        collection_id=collection_id,
+        q=q,
     )
     return ConversationListOut(
         items=[conversation_out(c) for c in page.items],
@@ -188,6 +196,7 @@ async def send_message(
         conversation_id,
         body.content,
         idempotency_key,
+        meter=meter(request),
     )
     return SendMessageOut(
         user_message=message_out(result.user_message),
@@ -213,6 +222,7 @@ async def regenerate_message(
         state.chat_setup,
         assistant_message_id,
         idempotency_key,
+        meter=meter(request),
     )
     return SendMessageOut(
         user_message=message_out(result.user_message),

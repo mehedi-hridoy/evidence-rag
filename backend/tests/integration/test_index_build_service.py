@@ -57,7 +57,7 @@ class GatedEmbedder(FakeEmbedder):
 
 async def _seed(pool: Pool, texts: Sequence[str]) -> UUID:
     async with pool.connection() as conn, conn.transaction():
-        coll = await collections_repo.insert(conn, "c")
+        coll = await collections_repo.insert(conn, "c", owner=None)
         for t in texts:
             await documents_repo.insert_or_get(
                 conn,
@@ -132,6 +132,15 @@ def test_build_stores_chunks_activates_and_rerun_makes_zero_model_calls(
             await _scalar(pool, "SELECT environment FROM index_builds WHERE id=%s", first.build.id)
         )["libraries"]
         calls, tok_calls = fake.calls, tok.calls
+        # -1 means never analysed; the planner needs real counts once the build is live (#214)
+        for table, rows in (("chunks", 7), ("embeddings", first.embedded)):
+            assert (
+                await _scalar(
+                    pool, "SELECT reltuples::int FROM pg_class WHERE oid = %s::regclass", table
+                )
+                == rows
+            )
+
         again = await svc.build_index(
             pool, collection_id=cid, chunker=chunker, tokenizer=tok, embedder=emb, activate=True
         )
@@ -360,7 +369,7 @@ def test_stale_building_row_is_failed_and_rebuilt(migrated_db_url: str) -> None:
 def test_empty_collection_doc_with_zero_chunks_and_activate_errors(migrated_db_url: str) -> None:
     async def scenario(pool: Pool) -> None:
         async with pool.connection() as conn:
-            empty = await collections_repo.insert(conn, "empty")
+            empty = await collections_repo.insert(conn, "empty", owner=None)
         _, emb = _embedder(pool)
         with pytest.raises(CollectionEmpty):
             await svc.build_index(

@@ -2,7 +2,7 @@ import Link from "next/link";
 import { chatHref } from "@/lib/routes";
 import type { TraceHit, TraceView } from "@/lib/workbench-api";
 import { Button } from "@/components/ui/button";
-import { TABLE, TD, TH, fmt } from "./common";
+import { TABLE, TableScroll, TD, TH, fmt, metricLabel } from "./common";
 
 export const STAGE_ORDER = ["rewrite", "vector", "bm25", "fused", "reranked", "context", "generate", "verify"];
 
@@ -24,14 +24,15 @@ function StagePanel({ name, stage, chunks }: { name: string; stage: unknown; chu
       <h2 className="mb-2 font-medium">{name}</h2>
       {hits ? (
         hits.length === 0 ? (
-          <p className="text-sm text-neutral-500">No hits.</p>
+          <p className="text-sm text-muted">No hits.</p>
         ) : (
-          <table className={TABLE}>
+          <TableScroll label={name}>
+<table className={TABLE}>
             <thead>
               <tr>
                 {["Rank", "Score", "File", "Heading", "Preview"].map((h) => (
                   <th key={h} className={TH}>
-                    {h}
+                    {metricLabel(h)}
                   </th>
                 ))}
               </tr>
@@ -51,9 +52,10 @@ function StagePanel({ name, stage, chunks }: { name: string; stage: unknown; chu
               })}
             </tbody>
           </table>
+</TableScroll>
         )
       ) : (
-        <pre className="overflow-x-auto text-xs">{JSON.stringify(stage, null, 2)}</pre>
+        <pre tabIndex={0} className="overflow-x-auto text-xs focus-visible:outline-2 focus-visible:outline-neutral-500">{JSON.stringify(stage, null, 2)}</pre>
       )}
     </section>
   );
@@ -75,20 +77,18 @@ export function TraceDetail({
 }) {
   const canPromote = trace.origin === "chat";
   const done = promoted || trace.draft_id != null;
-  const generate = trace.stages.generate as { finish_reason?: unknown } | undefined;
-  const fixedReply = generate?.finish_reason === "small_talk";
   return (
     <div className="space-y-4">
       <section className="space-y-1 text-sm">
         <p>
-          <span className="text-neutral-500">Query:</span> {trace.query}
+          <span className="text-muted">Query:</span> {trace.query}
         </p>
         {trace.rewritten_query && (
           <p>
-            <span className="text-neutral-500">Rewritten:</span> {trace.rewritten_query}
+            <span className="text-muted">Rewritten:</span> {trace.rewritten_query}
           </p>
         )}
-        <p className="text-neutral-500">
+        <p className="text-muted">
           origin {trace.origin}; config {trace.config_hash.slice(0, 8)}; schema v{trace.schema_version}
         </p>
         <p className="flex gap-3">
@@ -108,33 +108,33 @@ export function TraceDetail({
             {done ? "Promoted to golden draft" : "Promote to golden draft"}
           </Button>
           {promoted && (
-            <span role="status" className="text-xs text-neutral-500">
+            <span role="status" className="text-xs text-muted">
               {alreadyPromoted ? "Already promoted; showing the existing draft." : "Golden draft created."}
             </span>
           )}
-          {!canPromote && <span className="text-xs text-neutral-500">Only chat traces can be promoted.</span>}
+          {!canPromote && <span className="text-xs text-muted">Only chat traces can be promoted.</span>}
         </div>
       </section>
-      {fixedReply && (
-        <p className="text-sm text-muted">
-          Fixed reply to a greeting or similar message. No documents were searched and no model was
-          called.
-        </p>
-      )}
+      <details>
+        <summary className="cursor-pointer rounded font-medium focus-visible:outline-2 focus-visible:outline-neutral-500">
+          All recorded data
+        </summary>
+        <div className="mt-4 space-y-4">
       {orderStages(trace.stages).map((name) => (
         <StagePanel key={name} name={name} stage={trace.stages[name]} chunks={trace.chunks} />
       ))}
       <section>
         <h2 className="mb-1 font-medium">LLM calls</h2>
         {trace.llm_calls.length === 0 ? (
-          <p className="text-sm text-neutral-500">None.</p>
+          <p className="text-sm text-muted">None.</p>
         ) : (
-          <table className={TABLE}>
+          <TableScroll label="LLM calls">
+<table className={TABLE}>
             <thead>
               <tr>
                 {["Stage", "Model", "In", "Out", "ms", "Cost (USD)", "Cache"].map((h) => (
                   <th key={h} className={TH}>
-                    {h}
+                    {metricLabel(h)}
                   </th>
                 ))}
               </tr>
@@ -153,8 +153,11 @@ export function TraceDetail({
               ))}
             </tbody>
           </table>
+</TableScroll>
         )}
       </section>
+        </div>
+      </details>
     </div>
   );
 }

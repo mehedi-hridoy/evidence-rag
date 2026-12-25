@@ -31,6 +31,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 FROM python:3.12-slim-bookworm AS runtime-base
 ARG WITH_MODEL
 RUN useradd --create-home --uid 10001 app
+# pdftotext reads Bangla PDFs; it is run as a separate program (ADR-0054).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/.venv /app/.venv
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 HF_HOME=/home/app/.cache/huggingface
 # Fake embedder unless the image was built with the model extra; env_file/environment can override.

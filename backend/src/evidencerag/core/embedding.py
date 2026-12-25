@@ -14,6 +14,11 @@ class InvalidTextError(ValueError):
     """Text that cannot be encoded as UTF-8 (e.g. a lone surrogate)."""
 
 
+class EmbeddingServiceError(RuntimeError):
+    """A hosted embedder failed after its retries. The message never holds the response body: it
+    could echo the key."""
+
+
 class Embedder(Protocol):
     """Turns text into L2-normalised float32 vectors of ``dim`` dimensions.
 

@@ -1,6 +1,9 @@
+import json
+from pathlib import Path
+
 import pytest
 
-from evidencerag.core.language import evidence_language, has_bengali, text_language
+from evidencerag.core.language import evidence_language, has_bengali, is_banglish, text_language
 from evidencerag.domain.answer import ABSTAIN_PHRASE, ABSTAIN_PHRASES, is_abstention
 
 
@@ -112,3 +115,30 @@ def test_document_dominant_language_rule() -> None:
     assert text_language(bn + " " + "a" * 45) == "en"
     # 40% Bangla: 5 / (5 + 8) = 38.5% >= 30% -> bn
     assert text_language(bn + " " + "a" * 8) == "bn"
+
+
+def test_is_banglish() -> None:
+    for text in (
+        "kevin ke koto mash er jail dise",
+        "ei boi ta ki niye",
+        "boi er lekhok ke",
+        "ami bangla te jante chai kevin koto din jail e chilo",
+    ):
+        assert is_banglish(text), text
+    for text in (
+        "what is the key to a door",
+        "who is Ken",
+        "What is the ER ETA?",
+        "who is Den Kar",
+        "ke",
+        "",
+        "কেভিন কে",
+    ):
+        assert not is_banglish(text), text
+
+
+def test_no_evaluation_question_is_taken_for_banglish() -> None:
+    golden = Path(__file__).resolve().parents[4] / "golden"
+    rows = [line for f in golden.glob("*/v*.jsonl") for line in f.read_text().splitlines() if line]
+    assert len(rows) > 100
+    assert not [q for r in rows if is_banglish(q := json.loads(r)["question"])]

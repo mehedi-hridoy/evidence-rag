@@ -21,6 +21,8 @@ MultilingualKind = Literal["mnli", "llm", "fake"]
 def resolve_kind(requested: VerifierKind | None, embedder: str) -> VerifierKind:
     if requested is not None:
         return requested
+    if embedder == "gemini":  # no local models there; the fake must never judge real answers
+        return "llm"
     return "nli" if embedder == "e5" and e5_available() else "fake"
 
 
@@ -112,7 +114,7 @@ def make_chat_multilingual_verifier(
     verification call takes about 1 min, over chat's timeout); ``fake`` when the models are
     not installed (tests, CI)."""
     kind: MultilingualKind = requested or (
-        "mnli" if embedder == "e5" and e5_available() else "fake"
+        "llm" if embedder == "gemini" else "mnli" if embedder == "e5" and e5_available() else "fake"
     )
     logger.info("multilingual claim verifier: %s", kind)
     cfg = (

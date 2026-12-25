@@ -1,18 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import comparison from "./fixtures/workbench/comparison.json";
-import configs from "./fixtures/workbench/configs.json";
 import runDetail from "./fixtures/workbench/run-detail.json";
 import runItems from "./fixtures/workbench/run-items.json";
 import runs from "./fixtures/workbench/runs.json";
 import traceChat from "./fixtures/workbench/trace-chat.json";
 import {
   ApiError,
-  createPipelineConfig,
   getComparison,
   getRun,
   getRunItems,
   getTrace,
-  listPipelineConfigs,
+  getSimilarities,
   listRuns,
   promoteTrace,
 } from "./workbench-api";
@@ -36,7 +34,6 @@ describe("workbench fetchers", () => {
     const calls = stub((url) => {
       if (url.includes("/comparisons")) return jsonRes(comparison);
       if (url.includes("/items")) return jsonRes(runItems);
-      if (url.includes("/pipeline-configs")) return jsonRes(configs);
       if (url.includes("/traces/")) return jsonRes(traceChat);
       if (url.includes("/runs/")) return jsonRes(runDetail);
       return jsonRes(runs);
@@ -46,16 +43,15 @@ describe("workbench fetchers", () => {
     expect((await getRunItems("r1")).items[0].values.recall_at_budget).toBe(1.0);
     expect((await getComparison("a", "b", { metric: "hit_at_budget" })).verdict).toBe("no_detectable_difference");
     expect((await getTrace("t1")).origin).toBe("chat");
-    expect((await listPipelineConfigs()).items[1].name).toBe("hybrid-60");
     expect(calls[1].url).toMatch(/\/api\/v1\/runs\/r1\?budget=500&theta=0\.3$/);
     expect(calls[3].url).toMatch(/\/comparisons\?a=a&b=b&metric=hit_at_budget$/);
   });
 
-  it("POSTs configs as JSON and promotes without a body", async () => {
+  it("POSTs the question as JSON and promotes without a body", async () => {
     const calls = stub(() => jsonRes({}, 201));
-    await createPipelineConfig("x", { retriever: "bm25" });
+    await getSimilarities("b1", "what is a path?");
     await promoteTrace("t1");
-    expect(JSON.parse(calls[0].init?.body as string)).toEqual({ name: "x", body: { retriever: "bm25" } });
+    expect(JSON.parse(calls[0].init?.body as string)).toEqual({ query: "what is a path?" });
     expect(calls[1].init).toEqual({ method: "POST" });
     expect(calls[1].url).toMatch(/\/traces\/t1\/promote$/);
   });

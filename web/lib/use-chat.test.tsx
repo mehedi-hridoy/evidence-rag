@@ -118,6 +118,28 @@ describe("useConversation", () => {
     expect(seen).toBe("bn");
   });
 
+  it("forgets that the old answer was a general one when regenerating", async () => {
+    const done = assistant("completed", "Paris.");
+    done.generation!.finish_reason = "general";
+    m.listMessages.mockResolvedValue({ items: [user, done], next_before_seq: null });
+    m.regenerateMessage.mockResolvedValue({ generation_id: "g2" } as never);
+    m.streamGeneration.mockImplementation(async (_g, onEvent) => {
+      onEvent(ev("retrieval.completed", { chunks: [], general: false }));
+      onEvent(ev("message.delta", { text: "It ends in May." }));
+      await new Promise(() => {});
+    });
+    const { result } = renderHook(
+      () => useConversation({ collectionId: "c", initialConversationId: "conv" }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.messages[1]?.finishReason).toBe("general"));
+    await act(async () => {
+      await result.current.regenerate("a1");
+    });
+    await waitFor(() => expect(result.current.messages[1]?.text).toBe("It ends in May."));
+    expect(result.current.messages[1]?.finishReason).toBeNull();
+  });
+
   it("reconciles over REST when the stream answers 409", async () => {
     m.listMessages
       .mockResolvedValueOnce({ items: [user, assistant("streaming")], next_before_seq: null })
@@ -194,5 +216,32 @@ describe("useConversation", () => {
       await result.current.send("q");
     });
     expect(m.sendMessage.mock.calls[0][2]).toBe(m.sendMessage.mock.calls[1][2]);
+  });
+});
+
+describe("a fresh conversation", () => {
+  it("leaves the open chat and starts one on the other collection", async () => {
+    m.listMessages.mockResolvedValue({ items: [user, assistant("completed", "Hi.")], next_before_seq: null });
+    m.createConversation.mockResolvedValue({ id: "new" } as Awaited<ReturnType<typeof api.createConversation>>);
+    m.sendMessage.mockResolvedValue({
+      user_message: { ...user, id: "u2" },
+      assistant_message_id: "a2",
+      generation_id: "g2",
+      events_url: "",
+    });
+    m.streamGeneration.mockResolvedValue();
+    const onCreated = vi.fn();
+    const { result } = renderHook(
+      () => useConversation({ collectionId: "sample", initialConversationId: "old", onCreated }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.messages).toHaveLength(2));
+    await act(async () => {
+      await result.current.send("q2", "mine", true);
+    });
+    expect(m.createConversation).toHaveBeenCalledWith("mine");
+    expect(m.sendMessage.mock.calls[0][0]).toBe("new");
+    expect(onCreated).toHaveBeenCalledWith("new", "mine");
+    expect(result.current.messages.map((x) => x.id)).not.toContain("a1");
   });
 });

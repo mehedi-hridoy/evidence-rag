@@ -162,7 +162,7 @@ describe("runAttach", () => {
     busy.retryAfter = 15;
     const stored = { documents: Array.from({ length: 10 }, () => ({ status: "stored" })) };
     api.uploadDocuments.mockResolvedValueOnce(stored).mockRejectedValueOnce(busy);
-    const big = Array.from({ length: 12 }, (_, i) => new File([new Uint8Array(2 * 1024 * 1024)], `${i}.md`));
+    const big = Array.from({ length: 12 }, (_, i) => new File([new Uint8Array(5 * 1024 * 1024)], `${i}.md`));
     await settle(run(newJob("c1"), big));
     expect(api.uploadDocuments.mock.calls.map((c) => c[1].length)).toEqual([10, 2, 2]);
   });
@@ -175,8 +175,8 @@ describe("runAttach", () => {
   });
 
   it("uploads in several requests when the files exceed the request limit", async () => {
-    // Twelve files of 2 MiB: ten fit under 20.5 MiB, two go in a second request.
-    const big = Array.from({ length: 12 }, (_, i) => new File([new Uint8Array(2 * 1024 * 1024)], `${i}.md`));
+    // Twelve files of 5 MiB: ten fit under 50.5 MiB, two go in a second request.
+    const big = Array.from({ length: 12 }, (_, i) => new File([new Uint8Array(5 * 1024 * 1024)], `${i}.md`));
     await settle(run(newJob("c1"), big));
     expect(api.uploadDocuments.mock.calls.map((c) => c[1].length)).toEqual([10, 2]);
   });

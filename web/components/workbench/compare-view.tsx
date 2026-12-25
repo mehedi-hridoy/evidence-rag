@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { CompareSplits, Comparison, RunRef } from "@/lib/workbench-api";
-import { IntervalBar, TABLE, TD, TH, VerdictBadge, fmt } from "./common";
+import { IntervalBar, TABLE, TableScroll, TD, TH, VerdictBadge, fmt, metricLabel } from "./common";
 
 const runName = (r: RunRef) => r.config.name ?? r.config.hash.slice(0, 8);
 
@@ -23,12 +23,13 @@ function SplitTable({
   return (
     <div>
       <h3 className="mb-1 text-sm font-medium">{title}</h3>
-      <table className={TABLE}>
+      <TableScroll label={title}>
+<table className={TABLE}>
         <thead>
           <tr>
-            {["Cell", "n", "Status", "A", "B", diffHead, "95% CI", "Verdict", mcnemarMetric ? `McNemar p (${mcnemarMetric})` : "McNemar p"].map((h) => (
+            {["Cell", "n", "Status", "A", "B", diffHead, "95% CI", "Verdict", mcnemarMetric ? `McNemar p (${metricLabel(mcnemarMetric)})` : "McNemar p"].map((h) => (
               <th key={h} className={TH}>
-                {h}
+                {metricLabel(h)}
               </th>
             ))}
           </tr>
@@ -54,6 +55,7 @@ function SplitTable({
           })}
         </tbody>
       </table>
+</TableScroll>
     </div>
   );
 }
@@ -72,12 +74,12 @@ export function SplitsSection({
   return (
     <section data-testid="compare-splits" className="space-y-3">
       <h2 className="text-sm font-medium">Exploratory, uncorrected per-cell comparisons</h2>
-      <p className="text-xs text-neutral-500">
+      <p className="text-xs text-muted">
         Cells with fewer than {splits.min_n} questions are skipped. Many cells are tested without
         multiple-comparison correction, so treat verdicts as leads, not findings.
       </p>
       {!higherIsBetter && (
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-muted">
           Lower is better for this metric: differences are shown as improvement (B vs A).
         </p>
       )}
@@ -121,8 +123,8 @@ export function CompareView({ data }: { data: Comparison }) {
   return (
     <div className="space-y-5">
       <section>
-        <p className="mb-2 text-sm text-neutral-500">
-          {metric.name} ({params}) over {data.n} paired questions
+        <p className="mb-2 text-sm text-muted">
+          {metricLabel(metric.name)} ({params}) over {data.n} paired questions
           {data.excluded.missing_a + data.excluded.missing_b > 0 &&
             `; excluded: ${data.excluded.missing_a} missing in A, ${data.excluded.missing_b} missing in B`}
         </p>
@@ -132,12 +134,12 @@ export function CompareView({ data }: { data: Comparison }) {
         <div>
           <h2 className="text-sm font-medium">A: {runName(data.a)}</h2>
           <p className="text-lg">{fmt(data.mean_a)}</p>
-          <p className="text-xs text-neutral-500">n={data.n}</p>
+          <p className="text-xs text-muted">n={data.n}</p>
         </div>
         <div>
           <h2 className="text-sm font-medium">B: {runName(data.b)}</h2>
           <p className="text-lg">{fmt(data.mean_b)}</p>
-          <p className="text-xs text-neutral-500">n={data.n}</p>
+          <p className="text-xs text-muted">n={data.n}</p>
         </div>
         <div>
           <h2 className="text-sm font-medium">
@@ -154,7 +156,7 @@ export function CompareView({ data }: { data: Comparison }) {
           mean={data.mean_diff}
           confidence={data.interval.confidence}
         />
-        <p className="text-xs text-neutral-500">
+        <p className="text-xs text-muted">
           {data.interval.resamples} resamples, seed {data.interval.seed}
         </p>
       </section>
@@ -164,7 +166,7 @@ export function CompareView({ data }: { data: Comparison }) {
         </p>
         {data.mcnemar ? (
           <p>
-            McNemar ({data.mcnemar.metric}, n={data.mcnemar.n}): A only{" "}
+            McNemar ({metricLabel(data.mcnemar.metric)}, n={data.mcnemar.n}): A only{" "}
             {data.mcnemar.a_only}, B only {data.mcnemar.b_only}, p ={" "}
             {fmt(data.mcnemar.p_value)}
           </p>
@@ -181,7 +183,8 @@ export function CompareView({ data }: { data: Comparison }) {
         <h2 className="mb-1 text-sm font-medium">
           Questions (regressions first)
         </h2>
-        <table className={TABLE}>
+        <TableScroll label="Questions">
+<table className={TABLE}>
           <thead>
             <tr>
               {[
@@ -195,7 +198,7 @@ export function CompareView({ data }: { data: Comparison }) {
                 "Traces",
               ].map((h) => (
                 <th key={h} className={TH}>
-                  {h}
+                  {metricLabel(h)}
                 </th>
               ))}
             </tr>
@@ -240,6 +243,7 @@ export function CompareView({ data }: { data: Comparison }) {
             ))}
           </tbody>
         </table>
+</TableScroll>
       </section>
     </div>
   );

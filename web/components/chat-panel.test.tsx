@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render as rtlRender, screen } from "@testing-l
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatMessage } from "@/lib/chat-model";
 
-const chat = vi.hoisted(() => ({ messages: [] as ChatMessage[] }));
+const chat = vi.hoisted(() => ({ messages: [] as ChatMessage[], send: vi.fn(async () => true) }));
 vi.mock("@/lib/use-chat", () => ({
   useConversation: () => ({
     messages: chat.messages,
@@ -14,7 +14,7 @@ vi.mock("@/lib/use-chat", () => ({
     error: null,
     errorKind: null,
     hasOlder: false,
-    send: vi.fn(async () => true),
+    send: chat.send,
     regenerate: vi.fn(),
     stop: vi.fn(),
     loadOlder: vi.fn(),
@@ -72,6 +72,15 @@ describe("ChatPanel", () => {
   it("greets on an empty chat", () => {
     render(panel());
     expect(screen.getByRole("heading", { name: "What would you like to know?" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "What it cannot do" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Summarise this document" }));
+    expect(chat.send).toHaveBeenCalledWith("Summarise this document");
+  });
+
+  it("asks for a document first when there is none", () => {
+    render(<ChatPanel {...panel().props} indexed={false} />);
+    expect(screen.getByLabelText("Add a document")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Summarise this document" })).toBeNull();
   });
 
   it("follows the answer only while the reader is at the bottom", () => {
@@ -97,18 +106,21 @@ describe("ChatPanel", () => {
     expect(el.scrollTop).toBe(1000);
   });
 
-  it("shows that it is searching, counts, and then says it is writing", () => {
+  it("shows that it is searching, counts, and then says how many passages it reads", () => {
     vi.useFakeTimers();
     chat.messages = [answer("")];
     const view = render(panel());
     expect(screen.getByRole("status").textContent).toBe("Searching your documents...");
-    act(() => void vi.advanceTimersByTime(20_000));
+    act(() => void vi.advanceTimersByTime(4_000));
+    expect(screen.queryByTestId("elapsed")).toBeNull();
+    act(() => void vi.advanceTimersByTime(16_000));
     expect(screen.getByTestId("elapsed").textContent).toBe("20s");
     expect(screen.getByText(/can take a minute or more/)).toBeTruthy();
 
     const source = { marker: "c1", chunk_id: null, document_id: null, filename: null, start_char: null, end_char: null };
     chat.messages = [answer("", { sources: { c1: source } })];
     view.rerender(panel());
-    expect(screen.getByRole("status").textContent).toContain("Writing the answer...");
+    expect(screen.getByRole("status").textContent).toContain("Reading 1 passage...");
+    expect(screen.getByTestId("elapsed").getAttribute("aria-hidden")).toBe("true");
   });
 });

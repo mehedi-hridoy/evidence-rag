@@ -37,7 +37,7 @@ vi.mock("@/lib/use-chat", () => ({
 import { ApiError } from "@/lib/api";
 import { ChatPanel, type ChatPanelProps } from "./chat-panel";
 
-const handbook: Collection = { id: "c1", name: "Handbook", created_at: "", document_count: 1, active_build_id: "b" };
+const handbook: Collection = { id: "c1", name: "Handbook", created_at: "", document_count: 1, active_build_id: "b", test_data: false };
 const onSelect = vi.fn();
 
 beforeEach(() => {
@@ -302,5 +302,53 @@ describe("drag and drop", () => {
     // fireEvent returns true when the default (inserting the text) was not prevented.
     expect(fireEvent.dragOver(section, { dataTransfer })).toBe(true);
     expect(fireEvent.drop(section, { dataTransfer })).toBe(true);
+  });
+});
+
+describe("adding a file while on a sample", () => {
+  const sample: Collection = { ...handbook, id: "s1", name: "Sample book", sample: true };
+
+  it("makes a collection of the reader's own from a new chat, even if the sample was chosen", async () => {
+    setup({
+      collectionId: "s1",
+      newChat: { collections: [sample], selectedId: "s1", chosen: true, onSelect },
+    });
+    attach(file("mine.md"));
+    expect(target()).toBe("Files will go into a new collection, mine");
+    type("What is it?");
+    send();
+    await waitFor(() => expect(chat.send).toHaveBeenCalledWith("What is it?", "n1"));
+    expect(api.uploadDocuments).toHaveBeenCalledWith("n1", expect.anything());
+  });
+
+  it("offers questions that the sample can answer, until a file is attached", () => {
+    setup({
+      collectionId: "s1",
+      newChat: { collections: [sample], selectedId: "s1", chosen: true, onSelect },
+    });
+    const rent = { name: "How much is the rent, and when is it due?" };
+    expect(screen.getByRole("button", rent)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Summarise this document" })).toBeNull();
+    attach(file("mine.md"));
+    expect(screen.queryByRole("button", rent)).toBeNull();
+    expect(screen.getByRole("button", { name: "Summarise this document" })).toBeTruthy();
+  });
+
+  it("starts a new chat from a chat about a sample", async () => {
+    setup({ collectionId: "s1", conversationId: "old", sample: true, newChat: undefined });
+    attach(file("mine.md"));
+    type("What is it?");
+    send();
+    await waitFor(() => expect(chat.send).toHaveBeenCalledWith("What is it?", "n1", true));
+    expect(api.uploadDocuments).toHaveBeenCalledWith("n1", expect.anything());
+  });
+
+  it("opens a new chat on the collection when there is no question", async () => {
+    const onOwnCollection = vi.fn();
+    setup({ collectionId: "s1", conversationId: "old", sample: true, newChat: undefined, onOwnCollection });
+    attach(file("mine.md"));
+    send();
+    await waitFor(() => expect(onOwnCollection).toHaveBeenCalledWith("n1"));
+    expect(chat.send).not.toHaveBeenCalled();
   });
 });

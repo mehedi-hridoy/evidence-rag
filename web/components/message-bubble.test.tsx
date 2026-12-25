@@ -11,6 +11,7 @@ vi.mock("react-markdown", () => ({
     return <div>{children}</div>;
   },
 }));
+vi.mock("@/lib/workbench-api", () => ({ getTrace: vi.fn() }));
 vi.mock("@/lib/api", () => ({
   listGenerations: vi.fn(async () => []),
   getPassage: vi.fn(async () => ({
@@ -25,6 +26,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { Thread } from "./message-bubble";
+import { getTrace } from "@/lib/workbench-api";
 import { SourcePane } from "./source-pane";
 
 afterEach(() => {
@@ -74,11 +76,13 @@ describe("message states", () => {
   });
   it("marks unsupported sentences and links the trace", () => {
     render(
-      <Thread
+      <QueryClientProvider client={new QueryClient()}>
+        <Thread
         messages={[msg("a", 1, "Good. Bad claim.", { unsupported: [{ start: 6, end: 16, verdict: "misattributed" }], traceId: "t9" })]}
         active={null}
         onOpenSource={vi.fn()}
-      />,
+      />
+      </QueryClientProvider>,
     );
     expect(screen.getByTestId("unsupported").textContent).toContain("Bad claim.");
     const flagged = screen.getByTestId("flagged");
@@ -112,8 +116,10 @@ describe("SourcePane", () => {
     expect(screen.getByText("Intro > Setup")).toBeTruthy();
     const mark = await waitFor(() => screen.getByText("cited span"));
     expect(mark.tagName).toBe("MARK");
-    expect(mark.previousSibling?.textContent).toBe("before ctx ");
-    expect(mark.nextSibling?.textContent).toBe(" after ctx");
+    const passage = screen.getByTestId("cited-passage");
+    expect(passage.textContent).toBe("cited span");
+    expect(passage.previousSibling?.textContent).toBe("before ctx ");
+    expect(passage.nextSibling?.textContent).toBe(" after ctx");
     fireEvent.click(screen.getByLabelText("Close source"));
   });
 
@@ -240,5 +246,42 @@ describe("small talk answer (ADR-0050)", () => {
     expect(screen.queryByText("Not found in your documents")).toBeNull();
     expect(screen.getByRole("button", { name: "Copy" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Trace" })).toBeTruthy();
+  });
+});
+
+describe("when nothing was found", () => {
+  const none = msg("a", 1, "I could not find this in your documents.", { traceId: "t1" });
+  const show = (m: ChatMessage, onAsk = vi.fn(), onOpen = vi.fn()) => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Thread messages={[m]} active={null} onOpenSource={onOpen} onAsk={onAsk} />
+      </QueryClientProvider>,
+    );
+    return { onAsk, onOpen };
+  };
+  it("offers a summary and the closest passages, which open in the source pane", async () => {
+    vi.mocked(getTrace).mockResolvedValue({
+      query: "q", rewritten_query: null, build_id: "b", stages: { vector: { ms: 1, hits: [{ chunk: "k1", rank: 1, score: 0.8 }] } },
+      chunks: { k1: { document_id: "d1", filename: "lease.pdf", heading_path: ["Page 4"], start: 5, end: 50, token_count: 9, preview: "Rent is due" } },
+    } as never);
+    const { onAsk, onOpen } = show(none);
+    fireEvent.click(screen.getByRole("button", { name: "Summarise the document" }));
+    expect(onAsk).toHaveBeenCalledWith("Summarise this document");
+    fireEvent.click(screen.getByRole("button", { name: "Show the closest passages" }));
+    fireEvent.click(await screen.findByRole("button", { name: /lease.pdf, Page 4/ }));
+    expect(onOpen.mock.lastCall?.[1]).toMatchObject({ document_id: "d1", start_char: 5, end_char: 50 });
+  });
+  it("says when an answer did not come from the documents", () => {
+    show(msg("a", 1, "Paris.", { finishReason: "general" }));
+    expect(screen.getByText(/not from your documents/)).toBeTruthy();
+    cleanup();
+    show(msg("a", 1, "Par", { finishReason: "general", status: "cancelled" }));
+    expect(screen.getByText(/not from your documents/)).toBeTruthy();
+    expect(screen.queryByText("Not found in your documents")).toBeNull();
+  });
+  it("says when an overview did not read every page", () => {
+    show(msg("a", 1, "It is a lease.", { finishReason: "overview_partial" }));
+    expect(screen.getByText(/not every page/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Summarise the document" })).toBeNull();
   });
 });

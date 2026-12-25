@@ -13,9 +13,8 @@ async function requestWithStatus<T>(path: string, init?: RequestInit): Promise<{
   try {
     res = await fetch(`${V1}${path}`, withAuth(init));
   } catch {
-    throw new ApiError(0, "network_error", "Cannot reach the API server", true);
+    throw new ApiError(0, "network_error", "Cannot reach the server. If this keeps happening, something in your text or file may be blocked on the way.", true);
   }
-  if (res.status === 401) notifyUnauthorized();
   if (!res.ok) {
     let body: unknown = null;
     try {
@@ -23,7 +22,9 @@ async function requestWithStatus<T>(path: string, init?: RequestInit): Promise<{
     } catch {
       /* non-JSON error body */
     }
-    throw envelopeError(res.status, body);
+    const error = envelopeError(res.status, body);
+    if (res.status === 401) notifyUnauthorized(error.code, error.message);
+    throw error;
   }
   return { data: (await res.json()) as T, status: res.status };
 }
@@ -70,6 +71,7 @@ export interface RunCounts {
 }
 export interface RunBase {
   id: string;
+  mode: "retrieval" | "answer";
   status: RunStatus;
   created_at: string;
   finished_at: string | null;
@@ -221,7 +223,11 @@ export interface TraceView {
   draft_id: string | null;
 }
 export type GoldenDraft = Schema["GoldenDraftOut"];
-export type PipelineConfig = Schema["PipelineConfigOut"];
+export type EvaluationSummary = Schema["EvaluationSummaryOut"];
+export type TestSet = Schema["TestSetOut"];
+export type Setup = Schema["SetupOut"];
+export type AnswerCounts = Schema["AnswerCountsOut"];
+export type Similarities = Schema["SimilaritiesOut"];
 
 // ---- fetchers ----
 
@@ -251,6 +257,8 @@ export const promoteTrace = async (id: string): Promise<{ draft: GoldenDraft; cr
   const { data, status } = await requestWithStatus<GoldenDraft>(`/traces/${enc(id)}/promote`, post());
   return { draft: data, created: status === 201 };
 };
-export const listPipelineConfigs = () => request<{ items: PipelineConfig[] }>("/pipeline-configs");
-export const createPipelineConfig = (name: string, body: Record<string, unknown>) =>
-  request<PipelineConfig>("/pipeline-configs", post({ name, body }));
+export const getEvaluationSummary = (budget: number) =>
+  request<EvaluationSummary>(`/evaluation/summary${qs({ budget })}`);
+/** How close every passage of a build is to `query`, nearest first. */
+export const getSimilarities = (buildId: string, query: string) =>
+  request<Similarities>(`/index-builds/${enc(buildId)}/similarities`, post({ query }));

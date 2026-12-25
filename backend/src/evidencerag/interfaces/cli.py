@@ -1,6 +1,7 @@
 import asyncio
 from pathlib import Path
 from typing import Annotated
+from uuid import UUID
 
 import typer
 
@@ -79,15 +80,21 @@ def backfill_language(
 INGEST_BATCH = 50
 
 
-async def _find_or_create_collection(pool: Pool, name: str, *, create: bool) -> Collection | None:
+async def _find_or_create_collection(
+    pool: Pool, name: str, *, create: bool, test_data: bool = False
+) -> Collection | None:
     async with pool.connection() as conn:
         found = await collections_repo.get_by_name(conn, name)
     if found is not None or not create:
         return found
-    return await collections_service.create_collection(pool, name)
+    return await collections_service.create_collection(
+        pool, name, visitor=None, test_data=test_data
+    )
 
 
-async def _ingest(folder: Path, name: str, settings: Settings) -> tuple[Collection, int, int]:
+async def _ingest(
+    folder: Path, name: str, settings: Settings, *, test_set: bool = False
+) -> tuple[Collection, int, int]:
     parsers = parser_registry.PARSERS
     suffixes = set(parsers.keys())
     files = sorted(
@@ -106,7 +113,7 @@ async def _ingest(folder: Path, name: str, settings: Settings) -> tuple[Collecti
     pool = create_pool(settings.database_url)
     await pool.open(wait=True)
     try:
-        collection = await _find_or_create_collection(pool, name, create=True)
+        collection = await _find_or_create_collection(pool, name, create=True, test_data=test_set)
         assert collection is not None
         created = duplicate = 0
         for i in range(0, len(incoming), INGEST_BATCH):
@@ -129,10 +136,15 @@ def ingest(
     collection: Annotated[
         str, typer.Option("--collection", help="Collection name (created if new).")
     ],
+    test_set: Annotated[
+        bool, typer.Option("--test-set", help="A new collection is test data, hidden in the app.")
+    ] = False,
 ) -> None:
     """Upload every .md, .txt and .pdf file under FOLDER into a collection."""
     try:
-        coll, created, duplicate = asyncio.run(_ingest(folder, collection, Settings()))
+        coll, created, duplicate = asyncio.run(
+            _ingest(folder, collection, Settings(), test_set=test_set)
+        )
     except ServiceError as exc:
         typer.echo(f"error: {exc.message}", err=True)
         raise typer.Exit(1) from exc
@@ -146,7 +158,9 @@ async def _build(name: str, settings: Settings, *, activate: bool) -> BuildOutco
         coll = await _find_or_create_collection(pool, name, create=False)
         if coll is None:
             raise CollectionNotFound(f"Collection {name!r} not found")
-        embedder, tokenizer = make_embedder_pair(settings.embedder)
+        embedder, tokenizer = make_embedder_pair(
+            settings.embedder, api_key=settings.embedder_api_key.get_secret_value()
+        )
         return await build_index(
             pool,
             collection_id=coll.id,
@@ -182,6 +196,42 @@ def build(
         f"build {b.id} {b.status.value} ({state}): {outcome.chunks} chunks, "
         f"{outcome.embedded} embedded, {outcome.cache_hits} cache hits"
     )
+
+
+samples = typer.Typer(no_args_is_help=True, help="Sample collections of the public demo.")
+app.add_typer(samples, name="samples")
+
+CollectionRef = Annotated[str, typer.Argument(help="Collection id or name.")]
+
+
+async def _set_sample(ref: str, settings: Settings, *, sample: bool) -> UUID:
+    pool = create_pool(settings.database_url)
+    await pool.open(wait=True)
+    try:
+        return await collections_service.set_sample(pool, ref, sample=sample)
+    finally:
+        await pool.close()
+
+
+def _run_set_sample(ref: str, *, sample: bool) -> None:
+    try:
+        collection_id = asyncio.run(_set_sample(ref, Settings(), sample=sample))
+    except ServiceError as exc:
+        typer.echo(f"error: {exc.message}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"{'marked' if sample else 'unmarked'} sample: {collection_id}")
+
+
+@samples.command("mark")
+def samples_mark(collection: CollectionRef) -> None:
+    """Show a collection to every visitor of the demo, read only."""
+    _run_set_sample(collection, sample=True)
+
+
+@samples.command("unmark")
+def samples_unmark(collection: CollectionRef) -> None:
+    """Make a sample the operator's own again (hidden from visitors)."""
+    _run_set_sample(collection, sample=False)
 
 
 def _repo_root() -> Path:

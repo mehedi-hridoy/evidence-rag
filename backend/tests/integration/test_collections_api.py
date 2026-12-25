@@ -221,6 +221,7 @@ def test_list_has_document_count_and_active_build_id(client: TestClient) -> None
     assert items[empty]["document_count"] == 0
     assert items[full]["document_count"] == 2
     assert items[full]["active_build_id"] is None
+    assert items[full]["test_data"] is False
 
 
 def test_list_documents_and_404(client: TestClient) -> None:

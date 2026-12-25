@@ -3,6 +3,7 @@
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import NamedTuple
 from uuid import UUID
 
 from psycopg import AsyncConnection
@@ -118,6 +119,35 @@ async def count_without_embedding(conn: Conn, build_id: UUID, *, model: str, rev
     )
     row = await cur.fetchone()
     return int(row[0]) if row else 0
+
+
+async def documents_of_build(conn: Conn, build_id: UUID) -> list[tuple[DocumentId, str]]:
+    """``(id, filename)`` of the documents that have passages in the build, newest first."""
+    cur = await conn.execute(
+        "SELECT d.id, d.filename FROM documents d"
+        " WHERE d.id IN (SELECT document_id FROM chunks WHERE build_id = %s) ORDER BY d.id DESC",
+        (build_id,),
+    )
+    return [(DocumentId(r[0]), r[1]) for r in await cur.fetchall()]
+
+
+class PassageRow(NamedTuple):
+    id: ChunkId
+    token_count: int
+    start: int
+
+
+async def in_reading_order(
+    conn: Conn, build_id: UUID, document_ids: Sequence[UUID]
+) -> list[PassageRow]:
+    """The documents' passages, document by document."""
+    cur = await conn.execute(
+        "SELECT id, token_count, start_char FROM chunks"
+        " WHERE build_id = %s AND document_id = ANY(%s)"
+        " ORDER BY document_id, ord",
+        (build_id, list(document_ids)),
+    )
+    return [PassageRow(ChunkId(r[0]), r[1], r[2]) for r in await cur.fetchall()]
 
 
 async def load_context(conn: Conn, hits: Sequence[Hit]) -> list[ContextChunk]:

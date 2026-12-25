@@ -4,6 +4,26 @@
  */
 
 export interface paths {
+    "/api/v1/alive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Alive
+         * @description The process answers. No database: a caller every few minutes must not keep it awake.
+         */
+        get: operations["alive_api_v1_alive_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/collections": {
         parameters: {
             query?: never;
@@ -32,7 +52,11 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete Collection */
+        /**
+         * Delete Collection
+         * @description Without ``with_contents`` only an empty collection is deleted (409 otherwise). With it the
+         *     collection, its documents and its chats are removed from the app (ADR-0056).
+         */
         delete: operations["delete_collection_api_v1_collections__collection_id__delete"];
         options?: never;
         head?: never;
@@ -182,6 +206,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/evaluation/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Summary */
+        get: operations["get_summary_api_v1_evaluation_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/generations/{generation_id}/cancel": {
         parameters: {
             query?: never;
@@ -250,6 +291,42 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/index-builds/{build_id}/similarities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Post Similarities */
+        post: operations["post_similarities_api_v1_index_builds__build_id__similarities_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Signed In */
+        get: operations["signed_in_api_v1_login_get"];
+        put?: never;
+        /** Sign In */
+        post: operations["sign_in_api_v1_login_post"];
+        /** Sign Out */
+        delete: operations["sign_out_api_v1_login_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/messages/{assistant_message_id}/regenerate": {
         parameters: {
             query?: never;
@@ -279,6 +356,27 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/my-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete My Data
+         * @description Public demo only (ADR-0069 §7): the caller's files and chats disappear now and are deleted
+         *     at the next sweep. Outside demo mode there is no such thing: 404.
+         */
+        delete: operations["delete_my_data_api_v1_my_data_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -409,6 +507,27 @@ export interface components {
             recall: number | null;
             /** Tp */
             tp: number;
+        };
+        /** AnswerCountsOut */
+        AnswerCountsOut: {
+            /** Answerable */
+            answerable: number;
+            /** Correctly Refused */
+            correctly_refused: number;
+            /** Judge Model */
+            judge_model: string;
+            /** Partly */
+            partly: number;
+            /** Refused */
+            refused: number;
+            /** Right */
+            right: number;
+            /** Unanswerable */
+            unanswerable: number;
+            /** Ungraded */
+            ungraded: number;
+            /** Wrong */
+            wrong: number;
         };
         /** AnswerLanguageCellOut */
         AnswerLanguageCellOut: {
@@ -562,6 +681,10 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Sample */
+            sample: boolean;
+            /** Test Data */
+            test_data: boolean;
         };
         /** CompareSplitsOut */
         CompareSplitsOut: {
@@ -743,6 +866,15 @@ export interface components {
             /** Language */
             language: string | null;
         };
+        /** EvaluationSummaryOut */
+        EvaluationSummaryOut: {
+            /** Budget */
+            budget: number;
+            /** Test Sets */
+            test_sets: components["schemas"]["TestSetOut"][];
+            /** Theta */
+            theta: number;
+        };
         /** ExcludedOut */
         ExcludedOut: {
             /** Missing A */
@@ -849,6 +981,16 @@ export interface components {
             embed_model: string;
             /** Embed Revision */
             embed_revision: string;
+            /**
+             * Error
+             * @description Why a failed build failed, for people.
+             */
+            error?: string | null;
+            /**
+             * Error Code
+             * @description daily_limit: retrying now is useless.
+             */
+            error_code?: ("daily_limit" | "failed") | null;
             /** Finished At */
             finished_at: string | null;
             /**
@@ -891,6 +1033,29 @@ export interface components {
             output_tokens: number | null;
             /** Stage */
             stage: string;
+        };
+        /** LoginIn */
+        LoginIn: {
+            /**
+             * Credential
+             * Format: password
+             */
+            credential: string;
+        };
+        /** LoginOut */
+        LoginOut: {
+            /** Account */
+            account: boolean;
+        };
+        /** MapDocumentOut */
+        MapDocumentOut: {
+            /** Filename */
+            filename: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
         };
         /** McNemarOut */
         McNemarOut: {
@@ -1340,6 +1505,53 @@ export interface components {
             /** Theta */
             theta: number;
         };
+        /** SetupOut */
+        SetupOut: {
+            /** Baseline */
+            baseline: boolean;
+            /** Chunker */
+            chunker: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Mean */
+            mean: number;
+            /** N */
+            n: number;
+            /** Reranked */
+            reranked: boolean;
+            /** Retriever */
+            retriever: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            versus: components["schemas"]["VersusOut"] | null;
+        };
+        /**
+         * SimilaritiesOut
+         * @description Passages nearest first; the three lists run in parallel (ADR-0057).
+         */
+        SimilaritiesOut: {
+            /** Chunk Ids */
+            chunk_ids: string[];
+            /** Document Index */
+            document_index: number[];
+            /** Documents */
+            documents: components["schemas"]["MapDocumentOut"][];
+            /** Scores */
+            scores: number[];
+            /** Total */
+            total: number;
+        };
+        /** SimilaritiesRequest */
+        SimilaritiesRequest: {
+            /** Query */
+            query: string;
+        };
         /**
          * StartIndexBuildRequest
          * @description Chunker settings; omitted fields default from settings (chunker defaults to fixed).
@@ -1355,6 +1567,43 @@ export interface components {
             chunker: "fixed" | "structure";
             /** Overlap Tokens */
             overlap_tokens?: number | null;
+        };
+        /** StepTimesOut */
+        StepTimesOut: {
+            /** Check Ms */
+            check_ms: number | null;
+            /** First Word Ms */
+            first_word_ms: number | null;
+            /** N */
+            n: number;
+            /** Search Ms */
+            search_ms: number | null;
+            /** Writing Ms */
+            writing_ms: number | null;
+        };
+        /** SummaryAnswersOut */
+        SummaryAnswersOut: {
+            counts: components["schemas"]["AnswerCountsOut"] | null;
+            /** Model */
+            model: string | null;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+            times: components["schemas"]["StepTimesOut"] | null;
+        };
+        /** TestSetOut */
+        TestSetOut: {
+            answers: components["schemas"]["SummaryAnswersOut"] | null;
+            /** Dataset */
+            dataset: string;
+            /** Dataset Version */
+            dataset_version: string;
+            /** Setups */
+            setups: components["schemas"]["SetupOut"][];
+            /** Split */
+            split: string;
         };
         /** TraceChatLinkOut */
         TraceChatLinkOut: {
@@ -1522,6 +1771,27 @@ export interface components {
             /** Unsupported */
             unsupported: number;
         };
+        /** VersusOut */
+        VersusOut: {
+            /**
+             * Baseline Run Id
+             * Format: uuid
+             */
+            baseline_run_id: string;
+            /** High */
+            high: number;
+            /** Low */
+            low: number;
+            /** Mean Diff */
+            mean_diff: number;
+            /** N */
+            n: number;
+            /**
+             * Verdict
+             * @enum {string}
+             */
+            verdict: "better" | "worse" | "unclear";
+        };
     };
     responses: never;
     parameters: never;
@@ -1531,6 +1801,28 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    alive_api_v1_alive_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+    };
     list_collections_api_v1_collections_get: {
         parameters: {
             query?: {
@@ -1598,7 +1890,9 @@ export interface operations {
     };
     delete_collection_api_v1_collections__collection_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                with_contents?: boolean;
+            };
             header?: never;
             path: {
                 collection_id: string;
@@ -2127,6 +2421,37 @@ export interface operations {
             };
         };
     };
+    get_summary_api_v1_evaluation_summary_get: {
+        parameters: {
+            query?: {
+                budget?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EvaluationSummaryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     cancel_api_v1_generations__generation_id__cancel_post: {
         parameters: {
             query?: never;
@@ -2207,7 +2532,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        [key: string]: string;
+                        [key: string]: string | boolean | null;
                     };
                 };
             };
@@ -2241,6 +2566,112 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    post_similarities_api_v1_index_builds__build_id__similarities_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                build_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SimilaritiesRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SimilaritiesOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    signed_in_api_v1_login_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginOut"];
+                };
+            };
+        };
+    };
+    sign_in_api_v1_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_out_api_v1_login_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -2305,6 +2736,24 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
+            };
+        };
+    };
+    delete_my_data_api_v1_my_data_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

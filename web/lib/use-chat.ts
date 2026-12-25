@@ -6,6 +6,7 @@ import {
   ApiError,
   cancelGeneration,
   createConversation,
+  isFinal,
   listMessages,
   regenerateMessage,
   sendMessage,
@@ -56,7 +57,7 @@ export function useConversation({
   const [loading, setLoading] = useState(initialConversationId !== null);
   const [sending, setSending] = useState(false);
   const [stopping, setStopping] = useState(false);
-  const [failure, setFailure] = useState<{ message: string; kind: "send" | "load" } | null>(null);
+  const [failure, setFailure] = useState<{ message: string; kind: "send" | "load"; final?: boolean } | null>(null);
   const [olderBefore, setOlderBefore] = useState<number | null>(null);
 
   const convId = useRef<string | null>(initialConversationId);
@@ -171,9 +172,12 @@ export function useConversation({
 
   const busy = sending || messages.some((m) => m.role === "assistant" && m.status === "streaming");
 
-  /** Resolves true when the message was accepted (so the caller can clear its input). */
+  /**
+   * Resolves true when the message was accepted (so the caller can clear its input). `fresh` leaves
+   * the open conversation and starts a new one in `inCollection`.
+   */
   const send = useCallback(
-    async (text: string, inCollection: string = collectionId): Promise<boolean> => {
+    async (text: string, inCollection: string = collectionId, fresh = false): Promise<boolean> => {
       const content = text.trim();
       if (!content || busy || inFlight.current) return false;
       inFlight.current = true;
@@ -184,8 +188,14 @@ export function useConversation({
         pendingKey.current = { content, key: crypto.randomUUID() };
       }
       try {
-        if (!convId.current) {
+        if (!convId.current || fresh) {
           const c = await createConversation(inCollection);
+          if (convId.current) {
+            abort.current?.abort();
+            streamingGen.current = null;
+            setMessages([]);
+            setOlderBefore(null);
+          }
           convId.current = c.id;
           onCreatedRef.current?.(c.id, inCollection);
           void qc.invalidateQueries({ queryKey: ["conversations"] });
@@ -211,7 +221,7 @@ export function useConversation({
         return true;
       } catch (err) {
         if (err instanceof ApiError) {
-          setFailure({ message: describeSendError(err.code, err.message), kind: "send" });
+          setFailure({ message: describeSendError(err.code, err.message), kind: "send", final: isFinal(err) });
           if (err.code === "generation_in_progress") void reconcile(0, lifeRef.current.signal);
         } else {
           setFailure({ message: errText(err), kind: "send" });
@@ -238,14 +248,14 @@ export function useConversation({
         setMessages((ms) =>
           ms.map((m) =>
             m.id === messageId
-              ? { ...m, generationId: res.generation_id, text: "", sources: {}, status: "streaming", error: null, unsupported: [], traceId: null }
+              ? { ...m, generationId: res.generation_id, text: "", sources: {}, status: "streaming", error: null, unsupported: [], traceId: null, finishReason: null }
               : m,
           ),
         );
         void streamGen(res.generation_id, 0, reconcile, lifeRef.current.signal);
       } catch (err) {
         if (err instanceof ApiError) {
-          setFailure({ message: describeSendError(err.code, err.message), kind: "load" });
+          setFailure({ message: describeSendError(err.code, err.message), kind: "load", final: isFinal(err) });
           if (err.code === "generation_in_progress" || err.code === "conflict") {
             void reconcile(0, lifeRef.current.signal);
           }
@@ -290,5 +300,5 @@ export function useConversation({
     }
   }, [olderBefore]);
 
-  return { messages, loading, busy, stopping, error: failure?.message ?? null, errorKind: failure?.kind ?? null, hasOlder: olderBefore != null, send, regenerate, stop, loadOlder };
+  return { messages, loading, busy, stopping, error: failure?.message ?? null, errorKind: failure?.kind ?? null, errorFinal: failure?.final ?? false, hasOlder: olderBefore != null, send, regenerate, stop, loadOlder };
 }

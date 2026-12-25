@@ -5,8 +5,9 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getConversation, listCollections, type Collection } from "@/lib/api";
+import { ownCollections } from "@/lib/collections";
 import type { Source } from "@/lib/chat-model";
-import { NEW_CHAT, chatHref, initialSession, onCreated, onParamChange } from "@/lib/routes";
+import { NEW_CHAT, chatHref, initialSession, newChatHref, onCreated, onParamChange } from "@/lib/routes";
 import { COLLECTION_KEY, readStored, writeStored } from "@/lib/use-stored";
 import { AppShell } from "@/components/app-shell";
 import { ChatPanel, type ChatPanelProps } from "@/components/chat-panel";
@@ -86,7 +87,8 @@ export function ChatRoute() {
     currentMount.current = mount;
   }, [mount]);
 
-  const justCreated = !isNew && param === session.created;
+  // Also while the address still names the chat that this one was started from.
+  const justCreated = !isNew && session.created !== null;
   const conv = useQuery({
     queryKey: ["conversation", param],
     queryFn: () => getConversation(param),
@@ -95,10 +97,14 @@ export function ChatRoute() {
   });
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
   const items = collections.data?.items ?? [];
+  const own = ownCollections(items); // a new chat; an old one may still be about a test set
+  // A link or Back can name a collection that was deleted since. Judged only on a fresh, whole list.
+  const whole = collections.isSuccess && !collections.isFetching && !collections.data.next_cursor;
+  const linked = whole && !own.some((c) => c.id === qCollection) ? null : qCollection;
   const newId =
     (picked?.mount === mount ? picked.id : null) ??
-    qCollection ??
-    defaultCollection(items, lastUsed.id);
+    linked ??
+    defaultCollection(own, lastUsed.id);
   const collectionId = isNew
     ? newId
     : (justCreated ? createdCollection : (conv.data?.collection_id ?? null));
@@ -129,14 +135,16 @@ export function ChatRoute() {
   if (collections.isError) {
     notice = (
       <span role="alert">
-        Could not load collections.{" "}
+        Could not load collections: {collections.error.message}{" "}
         <button type="button" className="underline" onClick={() => void collections.refetch()}>
           Retry
         </button>
       </span>
     );
-  } else if (collections.isSuccess && isNew && items.length === 0) {
+  } else if (collections.isSuccess && isNew && own.length === 0) {
     notice = <>No collections yet. Attach files here, or add them on the {documentsLink} page.</>;
+  } else if (collection?.sample && !indexed) {
+    notice = <>This sample is not ready yet. Attach a file, or pick another collection.</>;
   } else if (collections.isSuccess && collection && !indexed) {
     notice = <>This collection has no index yet. Attach a file, or build it on the {documentsLink} page.</>;
   }
@@ -147,6 +155,16 @@ export function ChatRoute() {
       <div role="status" aria-label="Loading conversation" className="mx-auto w-full max-w-3xl space-y-4 px-4 py-6">
         <div className="ml-auto h-10 w-1/3 animate-pulse rounded-3xl bg-hover" />
         <div className="h-20 animate-pulse rounded-lg bg-hover" />
+      </div>
+    );
+  } else if (!isNew && !justCreated && !collectionId && conv.isError && "status" in conv.error && conv.error.status === 404) {
+    // Trying again cannot help: it was deleted, or the link is another person's.
+    main = (
+      <div role="alert" className="m-auto flex flex-col items-center gap-2 p-4 text-sm">
+        <p>This chat is not here. It was deleted, or it belongs to someone else.</p>
+        <Link href={`/chat/${NEW_CHAT}`} className="underline">
+          New chat
+        </Link>
       </div>
     );
   } else if (!isNew && !justCreated && conv.isError && !collectionId) {
@@ -169,12 +187,15 @@ export function ChatRoute() {
         onCreated={handleCreated}
         notice={notice}
         collectionName={collection?.name}
+        sample={collection?.sample}
+        // Native history: Next follows it, and the new chat mounts on that collection.
+        onOwnCollection={(id) => window.history.pushState(null, "", newChatHref(id))}
         newChat={
           isNew
             ? {
-                collections: items,
+                collections: own,
                 selectedId: collectionId,
-                chosen: picked?.mount === mount || qCollection !== null,
+                chosen: picked?.mount === mount || linked !== null,
                 onSelect: (id) => {
                   setPicked({ mount, id });
                   writeStored(COLLECTION_KEY, id);

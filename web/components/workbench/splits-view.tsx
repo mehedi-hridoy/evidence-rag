@@ -1,6 +1,6 @@
 import type { AnswerSplits, RunSplits, SplitCell } from "@/lib/workbench-api";
 import { detectLang } from "@/lib/lang";
-import { CLAIM_VERDICTS, COLS, TABLE, TD, TH, fmtMetric, rate } from "./common";
+import { CLAIM_VERDICTS, COLS, TABLE, TableScroll, TD, TH, fmtMetric, metricLabel, rate } from "./common";
 
 const LANG_NAMES: Record<string, string> = { en: "English", bn: "বাংলা", other: "other" };
 
@@ -33,13 +33,14 @@ function SplitTable<T extends SplitCell>({
 }) {
   return (
     <div data-testid={`split-${title}`}>
-      <table className={TABLE}>
-        <caption className="mb-1 text-left text-sm text-neutral-500">{title}</caption>
+      <TableScroll label={title}>
+<table className={TABLE}>
+        <caption className="mb-1 text-left text-sm text-muted">{title}</caption>
         <thead>
           <tr>
             {[head, "Questions", ...COLS].map((h) => (
               <th key={h} scope="col" className={TH}>
-                {h}
+                {metricLabel(h)}
               </th>
             ))}
           </tr>
@@ -60,6 +61,7 @@ function SplitTable<T extends SplitCell>({
           ))}
         </tbody>
       </table>
+</TableScroll>
     </div>
   );
 }
@@ -135,9 +137,9 @@ function AnswerTable<T extends AnswerCell>({
   unlabelled: number;
 }) {
   return (
-    <div data-testid={`answer-split-${title}`} className="overflow-x-auto">
+    <div data-testid={`answer-split-${title}`} tabIndex={0} role="region" aria-label={title} className="overflow-x-auto">
       <table className={TABLE}>
-        <caption className="mb-1 text-left text-sm text-neutral-500">{title}</caption>
+        <caption className="mb-1 text-left text-sm text-muted">{title}</caption>
         <thead>
           <tr>
             {[head, "Questions", "Done", ...ANSWER_COLS.map(([h]) => h)].map((h) => (

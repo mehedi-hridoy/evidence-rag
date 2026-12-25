@@ -153,7 +153,7 @@ def test_activate_build_from_another_collection_is_rejected(migrated_db_url: str
     async def scenario(pool: Pool) -> None:
         a = await _seed(pool, ["0123456789"])
         async with pool.connection() as conn, conn.transaction():
-            b: Any = (await collections_repo.insert(conn, "other")).id
+            b: Any = (await collections_repo.insert(conn, "other", owner=None)).id
         _, emb = _embedder(pool)
         out = await svc.build_index(
             pool,

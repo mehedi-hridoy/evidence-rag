@@ -170,6 +170,7 @@ class VerifyStage:
     thresholds: tuple[tuple[str, float], ...] | None = None  # nli/fake, sorted by name
     prompt_version: int | None = None  # llm
     error: str | None = None  # e.g. parse_error: then ``verdicts`` is None
+    window_version: int | None = None  # nli/mnli/fake, how chunks were windowed (ADR-0052, 0055)
     verdicts: tuple[Verdict, ...] | None = None
 
     def __post_init__(self) -> None:
@@ -276,6 +277,8 @@ class Trace:
                 v["thresholds"] = dict(self.verify.thresholds)
             if self.verify.prompt_version is not None:
                 v["prompt_version"] = self.verify.prompt_version
+            if self.verify.window_version is not None:
+                v["window_version"] = self.verify.window_version
             if self.verify.error is not None:
                 v["error"] = self.verify.error
             if self.verify.verdicts is not None:
@@ -414,6 +417,7 @@ class Trace:
                     else tuple(sorted((k, float(x)) for k, x in v["thresholds"].items()))
                 ),
                 prompt_version=v.get("prompt_version"),
+                window_version=v.get("window_version"),
                 error=v.get("error"),
                 verdicts=(
                     None

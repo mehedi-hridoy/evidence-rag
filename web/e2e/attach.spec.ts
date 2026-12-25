@@ -18,7 +18,7 @@ test("attach a file in a new chat: index, ask, cite", async ({ page, consoleErro
 
   const answer = page.getByTestId("message-assistant").last();
   await answer.getByRole("button", { name: /^\[?c\d+\]?$/ }).first().click();
-  await expect(page.getByRole("complementary", { name: "Source" }).locator("mark")).toHaveText(/\S/);
+  await expect(page.getByRole("complementary", { name: "Source" }).locator("mark").first()).toHaveText(/\S/);
 
   expect(consoleErrors).toEqual([]);
 });

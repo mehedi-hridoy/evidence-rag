@@ -45,3 +45,13 @@ def parse_rewrite(
     if not text or len(text) > max_chars or "\n\n" in text:
         return original, True
     return " ".join(text.split()), False
+
+
+def build_translation_prompt(question: str, target: str) -> tuple[Message, ...]:
+    """Ask for the question in the language of the documents, to search with (ADR-0063)."""
+    system = (
+        f"Translate the user's question into {target}, as one search query. The question may be "
+        "Bangla typed in Latin letters. Keep names as they are usually written in "
+        f"{target}. Do not answer it. Reply with the {target} question only."
+    )
+    return (Message(role="system", content=system), Message(role="user", content=question))

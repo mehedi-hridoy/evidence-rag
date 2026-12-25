@@ -4,24 +4,27 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileText, Pencil, Plus, Trash2, Upload } from "lucide-react";
 import Link from "next/link";
 import { useRef, useState } from "react";
-import { patiently } from "@/lib/attach-flow";
+import { uploadGroup } from "@/lib/attach-flow";
 import {
   ApiError,
   createCollection,
-  deleteCollection,
   deleteDocument,
   listCollections,
   listDocuments,
+  removeCollection,
   renameCollection,
-  uploadDocuments,
 } from "@/lib/api";
-import { ACCEPT, batches, checkFiles } from "@/lib/files";
+import { ownCollections } from "@/lib/collections";
+import { ACCEPT, checkFiles, uploadGroups } from "@/lib/files";
 import { newChatHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { useDemo } from "@/components/demo-gate";
+import { DemoUploadNote } from "@/components/demo-upload-note";
 import { IndexBuildControl } from "@/components/index-build-control";
+import { SampleTag } from "@/components/sample-tag";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong");
 const isNotFound = (e: unknown) => e instanceof ApiError && e.notFound;
@@ -73,6 +76,9 @@ export function CollectionsManager({
   onSelect: (id: string | null) => void;
 }) {
   const qc = useQueryClient();
+  const demo = useDemo();
+  // The demo says what is wrong with an upload beside the upload button.
+  const [refused, setRefused] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
@@ -81,6 +87,7 @@ export function CollectionsManager({
   const fileInput = useRef<HTMLInputElement>(null);
 
   const collections = useQuery({ queryKey: ["collections"], queryFn: listCollections });
+  const own = collections.data && ownCollections(collections.data.items);
   const documents = useQuery({
     queryKey: ["documents", selectedId],
     queryFn: () => listDocuments(selectedId as string),
@@ -117,11 +124,12 @@ export function CollectionsManager({
     },
   });
   const remove = useMutation({
-    mutationFn: deleteCollection,
+    mutationFn: removeCollection,
     onSettled: () => setPending(null),
     onSuccess: (_d, id) => {
       if (id === selectedId) onSelect(null);
-      return refresh();
+      // Its chats went with it.
+      return Promise.all([refresh(), qc.invalidateQueries({ queryKey: ["conversations"] })]);
     },
     onError: (e, id) => {
       if (!isNotFound(e)) return;
@@ -133,7 +141,18 @@ export function CollectionsManager({
     mutationFn: async (v: { id: string; files: File[] }) => {
       // A busy server is asked again for the same batch: it stored nothing of it.
       const { signal } = new AbortController();
-      for (const batch of batches(v.files)) await patiently(() => uploadDocuments(v.id, batch), signal);
+      const groups = uploadGroups(v.files);
+      for (const [i, group] of groups.entries()) {
+        try {
+          await uploadGroup(v.id, group, signal);
+        } catch (err) {
+          const rest = groups.slice(i + 1).flat();
+          if (!demo || !rest.length || !(err instanceof ApiError)) throw err;
+          const names = rest.map((f) => f.name).join(", ");
+          const message = `${err.message} Not uploaded: ${names}.`;
+          throw new ApiError(err.status, err.code, message, err.retryable);
+        }
+      }
     },
     // Settled: earlier batches stay uploaded when a later one fails.
     onSettled: refreshDocs,
@@ -145,11 +164,15 @@ export function CollectionsManager({
     onError: (e) => (isNotFound(e) ? gone("Document") : undefined),
   });
 
-  const error = [create, rename, remove, upload, removeDoc]
-    .map((m) => m.error)
+  const uploadError =
+    demo && upload.variables?.id === selectedId && upload.error && !isNotFound(upload.error)
+      ? upload.error
+      : null;
+  const error = [create, rename, remove, demo ? null : upload, removeDoc]
+    .map((m) => m?.error)
     .find((e) => e && !isNotFound(e));
 
-  const current = collections.data?.items.find((c) => c.id === selectedId);
+  const current = own?.find((c) => c.id === selectedId);
   const query = filter.cid === selectedId ? filter.text : "";
   const all = documents.data?.items ?? [];
   const needle = query.trim().toLocaleLowerCase();
@@ -169,7 +192,7 @@ export function CollectionsManager({
             if (name.trim()) create.mutate(name.trim());
           }}
         >
-          <Input placeholder="New collection" value={name} onChange={(e) => setName(e.target.value)} />
+          <Input aria-label="New collection name" placeholder="New collection" value={name} onChange={(e) => setName(e.target.value)} />
           <Button size="icon" type="submit" aria-label="Create collection" disabled={create.isPending} className="h-9 w-9 shrink-0">
             <Plus className="h-4 w-4" />
           </Button>
@@ -203,12 +226,12 @@ export function CollectionsManager({
             </button>
           </p>
         )}
-        {collections.data?.items.length === 0 && (
+        {own?.length === 0 && (
           <p className="px-2 text-sm text-muted">No collections yet. Create one above.</p>
         )}
 
         <ul className="flex min-h-0 flex-col gap-0.5 overflow-y-auto max-md:max-h-56">
-          {collections.data?.items.map((c) => (
+          {own?.map((c) => (
             <li
               key={c.id}
               className={cn(
@@ -232,31 +255,34 @@ export function CollectionsManager({
                 >
                   <span className="truncate">{c.name}</span>
                   <span className="text-xs text-muted">({c.document_count})</span>
+                  {c.sample && <SampleTag />}
                 </button>
               )}
-              <span className={reveal}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Rename ${c.name}`}
-                  title="Rename"
-                  onClick={() => {
-                    rename.reset();
-                    setRenamingId(c.id);
-                  }}
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  aria-label={`Delete ${c.name}`}
-                  title="Delete"
-                  onClick={() => setPending({ kind: "collection", id: c.id, name: c.name })}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              </span>
+              {!c.sample && (
+                <span className={reveal}>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Rename ${c.name}`}
+                    title="Rename"
+                    onClick={() => {
+                      rename.reset();
+                      setRenamingId(c.id);
+                    }}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    aria-label={`Delete ${c.name}`}
+                    title="Delete"
+                    onClick={() => setPending({ kind: "collection", id: c.id, name: c.name })}
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                </span>
+              )}
             </li>
           ))}
         </ul>
@@ -278,16 +304,20 @@ export function CollectionsManager({
                 hidden
                 onChange={(e) => {
                   const { accepted, problems } = checkFiles(Array.from(e.target.files ?? []));
-                  setNotice(problems.length ? problems.join(" ") : null);
+                  const said = problems.length ? problems.join(" ") : null;
+                  if (demo) setRefused(said);
+                  else setNotice(said);
                   if (accepted.length) upload.mutate({ id: selectedId, files: accepted });
                   e.target.value = "";
                 }}
               />
-              <Button size="sm" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
-                <Upload className="h-3.5 w-3.5" />
-                {upload.isPending ? "Uploading..." : "Upload documents"}
-              </Button>
-              {current && (
+              {!current?.sample && (
+                <Button size="sm" disabled={upload.isPending} onClick={() => fileInput.current?.click()}>
+                  <Upload className="h-3.5 w-3.5" />
+                  {upload.isPending ? "Uploading..." : "Upload documents"}
+                </Button>
+              )}
+              {current && !current.sample && (
                 <IndexBuildControl
                   key={current.id}
                   collectionId={current.id}
@@ -307,7 +337,18 @@ export function CollectionsManager({
                 )
               )}
             </div>
-            {current && current.active_build_id === null && (
+            {!current?.sample && <DemoUploadNote />}
+            {demo && (refused || uploadError) && (
+              <p role="alert" className="text-sm break-words text-red-700 dark:text-red-400">
+                {[refused, uploadError && msg(uploadError)].filter(Boolean).join(" ")}
+              </p>
+            )}
+            {current?.sample && (
+              <p className="text-sm text-muted">
+                This is a sample that everyone can read. To add your own files, create a collection.
+              </p>
+            )}
+            {current && !current.sample && current.active_build_id === null && (
               <p className="text-sm text-muted">
                 Ask is available once an index build is ready. Upload documents, then build the index.
               </p>
@@ -346,19 +387,21 @@ export function CollectionsManager({
                   <span className="min-w-0 flex-1 truncate" title={d.filename}>
                     {d.filename}
                   </span>
-                  <span className={reveal}>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete ${d.filename}`}
-                      title="Delete"
-                      onClick={() =>
-                        setPending({ kind: "document", cid: selectedId, id: d.id, name: d.filename })
-                      }
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </span>
+                  {!current?.sample && (
+                    <span className={reveal}>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Delete ${d.filename}`}
+                        title="Delete"
+                        onClick={() =>
+                          setPending({ kind: "document", cid: selectedId, id: d.id, name: d.filename })
+                        }
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>
@@ -371,7 +414,7 @@ export function CollectionsManager({
           title={`Delete ${pending.kind} "${pending.name}"?`}
           description={
             pending.kind === "collection"
-              ? "The collection must be empty. This cannot be undone."
+              ? "Its documents and all its chats are removed from the app too. You cannot undo this here."
               : "The document is removed from the collection. Rebuild the index afterwards."
           }
           busy={remove.isPending || removeDoc.isPending}

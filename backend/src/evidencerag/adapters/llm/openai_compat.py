@@ -16,6 +16,7 @@ import structlog
 from evidencerag.core.llm import (
     Completion,
     Delta,
+    LLMAccessError,
     LLMBadRequestError,
     LLMError,
     LLMProviderError,
@@ -38,6 +39,8 @@ def _map_status(status: int) -> LLMError:
         return LLMRateLimitError(detail)
     if status >= 500:
         return LLMProviderError(detail)
+    if status in {401, 403, 404}:
+        return LLMAccessError(detail)
     return LLMBadRequestError(detail)
 
 
@@ -74,6 +77,7 @@ def build_body(
     response_format: dict[str, Any] | None = None,
     reasoning_effort: str | None = None,
     stream: bool = True,
+    send_seed: bool = True,
 ) -> dict[str, Any]:
     """The ``/chat/completions`` request body (also used by the live smoke test)."""
     body: dict[str, Any] = {
@@ -86,7 +90,8 @@ def build_body(
         body["stream_options"] = {"include_usage": True}
     if max_tokens is not None:
         body["max_tokens"] = max_tokens
-    body["seed"] = LLM_SEED if seed is None else seed  # ADR-0041 §3
+    if send_seed:
+        body["seed"] = LLM_SEED if seed is None else seed  # ADR-0041 §3
     if reasoning_effort is not None:
         body["reasoning_effort"] = reasoning_effort
     if response_format is not None:
@@ -108,6 +113,7 @@ class OpenAICompatClient:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         price_per_mtok: tuple[float, float] | None = None,
         reasoning_effort: str | None = None,
+        send_seed: bool = True,
     ) -> None:
         # Local runtimes send no bytes, not even headers, until the prompt is processed. httpx's
         # read timeout must therefore not fire before the first-token deadline. Between later
@@ -131,6 +137,7 @@ class OpenAICompatClient:
         self._backoff = backoff_base_s
         self._sleep = sleep
         self._price = price_per_mtok
+        self._send_seed = send_seed
         self._effort = reasoning_effort  # None for providers that reject the field
 
     async def aclose(self) -> None:
@@ -181,6 +188,7 @@ class OpenAICompatClient:
             seed=seed,
             response_format=response_format,
             reasoning_effort=self._effort,
+            send_seed=self._send_seed,
         )
         started = time.monotonic()
         usage: Usage | None = None
@@ -227,12 +235,17 @@ class OpenAICompatClient:
                         finish = delta.finish_reason or finish
                         if delta.text:
                             yielded = True
-                            yield Delta(text=delta.text)
+                            yield Delta(text=delta.text, unseeded=not self._send_seed)
                 if not done and finish is None:
                     raise LLMProviderError("stream ended before completion")
                 cost = self._cost(usage)
                 self._log_usage(model, usage, cost, started, attempt, True)
-                yield Delta(finish_reason=finish, usage=usage, cost_usd=cost)
+                yield Delta(
+                    finish_reason=finish,
+                    usage=usage,
+                    cost_usd=cost,
+                    unseeded=not self._send_seed,
+                )
                 return
             except httpx.TimeoutException as exc:
                 err: LLMError = LLMTimeoutError("provider timed out")

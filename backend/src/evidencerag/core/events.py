@@ -29,9 +29,23 @@ class RetrievalCompleted:
     type: ClassVar[str] = "retrieval.completed"
     ms: float
     chunks: tuple[dict[str, Any], ...]
+    # For the live view (ADR-0057): what was searched, with which text, and everything ranked.
+    build_id: str
+    query: str
+    rewrite: dict[str, Any] | None
+    candidates: tuple[dict[str, Any], ...]
+    general: bool = False  # answered without the files (ADR-0065)
 
     def payload(self) -> dict[str, Any]:
-        return {"ms": self.ms, "chunks": list(self.chunks)}
+        return {
+            "ms": self.ms,
+            "chunks": list(self.chunks),
+            "build_id": self.build_id,
+            "query": self.query,
+            "rewrite": self.rewrite,
+            "candidates": list(self.candidates),
+            "general": self.general,
+        }
 
 
 @dataclass(frozen=True, slots=True)

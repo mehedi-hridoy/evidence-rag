@@ -1,3 +1,4 @@
+import shutil
 from pathlib import Path
 
 import psycopg
@@ -5,6 +6,7 @@ import pytest
 from typer.testing import CliRunner
 
 from evidencerag.adapters.storage.migrate import (
+    DEFAULT_DIR,
     ChecksumMismatchError,
     MigrationError,
     run_migrations,
@@ -228,7 +230,10 @@ def test_applied_migration_with_missing_file_is_rejected(empty_db_url: str, tmp_
     run_migrations(empty_db_url, tmp_path)
     gone.unlink()
 
-    with pytest.raises(MigrationError, match=r"\[2\]"):
+    with pytest.raises(
+        MigrationError,
+        match=r"\[2\].*older than the database.*--profile app up -d --build.*docs/deploy.md",
+    ):
         run_migrations(empty_db_url, tmp_path)
 
 
@@ -252,3 +257,29 @@ def test_non_utf8_migration_is_rejected_naming_file(empty_db_url: str, tmp_path:
 
     with pytest.raises(MigrationError, match="0001_bin.sql"):
         run_migrations(empty_db_url, tmp_path)
+
+
+def test_0014_marks_only_collections_with_a_test_run(empty_db_url: str, tmp_path: Path) -> None:
+    for path in sorted(DEFAULT_DIR.glob("*.sql")):
+        if path.name < "0014":
+            shutil.copy(path, tmp_path)
+    run_migrations(empty_db_url, tmp_path)
+    with psycopg.connect(empty_db_url) as conn:
+        for name in ("tested", "mine"):
+            conn.execute(
+                "WITH c AS (INSERT INTO collections (name) VALUES (%s) RETURNING id)"
+                " INSERT INTO index_builds (collection_id, doc_set_hash, config_hash,"
+                " chunker_config, embed_model, embed_revision)"
+                " SELECT id, 'd', 'c', '{}', 'm', 'r' FROM c",
+                (name,),
+            )
+        conn.execute(
+            "INSERT INTO runs (build_id, config_hash, dataset, dataset_version, split, git_commit)"
+            " SELECT b.id, 'c', 'd', 'v1', 'dev', 'g' FROM index_builds b"
+            " JOIN collections c ON c.id = b.collection_id WHERE c.name = 'tested'"
+        )
+    shutil.copy(DEFAULT_DIR / "0014_collections_test_data.sql", tmp_path)
+    run_migrations(empty_db_url, tmp_path)
+    with psycopg.connect(empty_db_url) as conn:
+        rows = conn.execute("SELECT name, test_data FROM collections ORDER BY name").fetchall()
+    assert rows == [("mine", False), ("tested", True)]

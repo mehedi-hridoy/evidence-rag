@@ -20,7 +20,7 @@ test("create collection, upload, index, ask, cite, reload", async ({ page, conso
   await marker.click();
   const pane = page.getByRole("complementary", { name: "Source" });
   await expect(pane).toBeVisible();
-  await expect(pane.locator("mark")).toHaveText(/\S/);
+  await expect(pane.locator("mark").first()).toHaveText(/\S/);
 
   await expect(page).toHaveURL(/\/chat\/[0-9a-f-]{36}/);
   // New chat after an answer is an empty thread, not the one just used.

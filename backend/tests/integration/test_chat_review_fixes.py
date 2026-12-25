@@ -43,7 +43,12 @@ def _service_run(db_url: str, coll: UUID, action: str) -> None:
             registry = GenerationRegistry(cancel_wait_s=10.0)
             deps = EngineDeps(pool=pool, query_embedder=FakeEmbedder(), llm=RecordingLLM())
             conv = await service.create_conversation(
-                pool, collection_id=coll, pipeline_config_id=None, setup=setup, title=None
+                pool,
+                visitor=None,
+                collection_id=coll,
+                pipeline_config_id=None,
+                setup=setup,
+                title=None,
             )
             res = await service.send_message(
                 pool, registry, deps, settings, setup, conv.id, "How do paths work?", None

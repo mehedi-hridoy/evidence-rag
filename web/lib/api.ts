@@ -1,5 +1,5 @@
 /** Thin typed client for the FastAPI backend (ADR-017: the browser calls it directly). */
-import { getAccessKey, notifyUnauthorized, withAuth } from "./access-key";
+import { authHeaders, notifyUnauthorized, withAuth } from "./access-key";
 import type { components } from "./api-schema";
 import { SseHttpError, streamSse, type SseEvent } from "./sse";
 
@@ -26,6 +26,10 @@ export class ApiError extends Error {
   }
 }
 
+/** A limit of the public demo: the server's message is final and asking again does not help. */
+export const isFinal = (err: unknown): boolean =>
+  err instanceof ApiError && (err.code === "daily_limit" || err.code === "too_long_for_demo");
+
 export function envelopeError(status: number, body: unknown): ApiError {
   const e = (body as { error?: { code?: unknown; message?: unknown; retryable?: unknown } } | null)
     ?.error;
@@ -48,11 +52,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch(`${V1}${path}`, withAuth(init));
   } catch {
-    throw new ApiError(0, "network_error", "Cannot reach the API server", true);
+    throw new ApiError(0, "network_error", "Cannot reach the server. If this keeps happening, something in your text or file may be blocked on the way.", true);
   }
-  if (res.status === 401) notifyUnauthorized();
   if (!res.ok) {
     const error = await toError(res);
+    if (res.status === 401) notifyUnauthorized(error.code, error.message);
     error.retryAfter = Number(res.headers.get("Retry-After")) || undefined;
     throw error;
   }
@@ -68,9 +72,10 @@ const json = (method: string, body: unknown): RequestInit => ({
 
 // ---- collections and documents (implemented in the backend) ----
 
-export type Collection = Schema["CollectionSummaryOut"];
+/** `sample`: shared by all visitors of the public demo and read only. */
+export type Collection = Omit<Schema["CollectionSummaryOut"], "sample"> & { sample?: boolean };
 export type DocumentSummary = Schema["DocumentOut"];
-export type CollectionList = Schema["CollectionListOut"];
+export type CollectionList = Omit<Schema["CollectionListOut"], "items"> & { items: Collection[] };
 export interface UploadedDocument {
   id: string;
   filename: string;
@@ -96,17 +101,21 @@ export async function listAllCollections(): Promise<Collection[]> {
 export const listDocuments = (collectionId: string) =>
   request<{ items: DocumentSummary[] }>(`/collections/${collectionId}/documents`);
 export const createCollection = (name: string) =>
-  request<Omit<Collection, "document_count" | "active_build_id">>(
+  request<Omit<Collection, "document_count" | "active_build_id" | "test_data">>(
     "/collections",
     json("POST", { name }),
   );
 export const renameCollection = (id: string, name: string) =>
-  request<Omit<Collection, "document_count" | "active_build_id">>(
+  request<Omit<Collection, "document_count" | "active_build_id" | "test_data">>(
     `/collections/${id}`,
     json("PATCH", { name }),
   );
+/** Deletes only an empty collection (409 otherwise). */
 export const deleteCollection = (id: string) =>
   request<void>(`/collections/${id}`, { method: "DELETE" });
+/** Removes a collection with its documents and chats from the app. */
+export const removeCollection = (id: string) =>
+  request<void>(`/collections/${id}?with_contents=true`, { method: "DELETE" });
 export const deleteDocument = (collectionId: string, documentId: string) =>
   request<void>(`/collections/${collectionId}/documents/${documentId}`, { method: "DELETE" });
 export function uploadDocuments(collectionId: string, files: File[]) {
@@ -117,6 +126,20 @@ export function uploadDocuments(collectionId: string, files: File[]) {
     body: form,
   });
 }
+
+/** Public demo: everything of this visitor is gone at once. */
+export const deleteMyData = () => request<void>("/my-data", { method: "DELETE" });
+
+/** Public demo: optional sign-in with Google. */
+export const getLogin = () => request<{ account: boolean }>("/login");
+export const loginWithGoogle = (credential: string, secret: string) =>
+  request<{ account: boolean }>("/login", {
+    method: "POST",
+    // Named here: on the welcome page the secret is not stored yet.
+    headers: { "Content-Type": "application/json", "X-Visitor": secret },
+    body: JSON.stringify({ credential }),
+  });
+export const logout = () => request<void>("/login", { method: "DELETE" });
 
 // ---- index builds (POST -> 202, GET -> {items} newest first) ----
 
@@ -241,9 +264,8 @@ export async function streamGeneration(
   fetchImpl?: typeof fetch,
 ): Promise<void> {
   try {
-    const key = getAccessKey();
     await streamSse(`${V1}/generations/${generationId}/events`, {
-      headers: key ? { Authorization: `Bearer ${key}` } : undefined,
+      headers: authHeaders(),
       onEvent,
       signal,
       lastEventId,
@@ -251,8 +273,9 @@ export async function streamGeneration(
     });
   } catch (err) {
     if (err instanceof SseHttpError) {
-      if (err.status === 401) notifyUnauthorized();
-      throw envelopeError(err.status, err.body);
+      const error = envelopeError(err.status, err.body);
+      if (err.status === 401) notifyUnauthorized(error.code, error.message);
+      throw error;
     }
     throw new ApiError(0, "network_error", "Lost connection to the API server", true);
   }

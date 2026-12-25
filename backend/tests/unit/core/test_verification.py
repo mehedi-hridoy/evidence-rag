@@ -41,10 +41,21 @@ def test_supported_by_cited_chunk() -> None:
     assert (v.verdict, v.chunk_id, v.score) == ("supported", A, 1.0)
 
 
-def test_supported_picks_best_of_several_cited() -> None:
-    scores = {"alpha passage": 0.6, "beta passage": 0.9}
-    [v] = verify_claims([_claim("x", (A, B))], TEXTS, lambda p, h: scores[p])
-    assert (v.verdict, v.chunk_id) == ("supported", B)
+def test_search_of_cited_chunks_stops_at_the_first_supporting_score() -> None:
+    seen: list[str] = []
+
+    def scorer(premise: str, hypothesis: str) -> float:
+        seen.append(premise)
+        return {"alpha passage": 0.6, "beta passage": 0.9}[premise]
+
+    [v] = verify_claims([_claim("x", (A, B))], TEXTS, scorer)
+    assert (v.verdict, v.chunk_id, seen) == ("supported", A, ["alpha passage"])
+
+
+def test_best_of_several_cited_below_the_threshold() -> None:
+    scores = {"alpha passage": 0.2, "beta passage": 0.4}
+    [v] = verify_claims([_claim("x", (A, B))], TEXTS, lambda p, h: scores.get(p, 0.0))
+    assert (v.verdict, v.score) == ("unsupported", 0.4)
 
 
 def test_misattributed_when_only_another_chunk_entails() -> None:
@@ -151,3 +162,77 @@ def test_bangla_abstain_sentence_is_not_a_claim() -> None:
     from evidencerag.domain.answer import ABSTAIN_PHRASES
 
     assert build_claims(ABSTAIN_PHRASES["bn"], []) == []
+
+
+# five sentences: two windows, "Leave is 22 days. ... " (1-3) and "Gamma three. ... " (3-5)
+MIXED = "Leave is 22 days. Beta two. Gamma three. Delta four. Epsilon five."
+
+
+def _window_scorer(scores: dict[str, float], seen: list[str]):  # type: ignore[no-untyped-def]
+    def scorer(premise: str, hypothesis: str) -> float:
+        seen.append(premise)
+        return next((v for k, v in scores.items() if premise.startswith(k)), 0.0)
+
+    return scorer
+
+
+def test_a_window_supports_what_the_whole_chunk_does_not() -> None:
+    seen: list[str] = []
+    scores = {"Leave is 22 days. Beta two. Gamma three.": 0.98, MIXED: 0.06}
+    [v] = verify_claims([_claim("22 days", (A,))], {A: MIXED}, _window_scorer(scores, seen))
+    assert (v.verdict, v.chunk_id, v.score) == ("supported", A, 0.98)
+    # the two likeliest sentences, then the likeliest window, then stop
+    assert seen == ["Leave is 22 days.", "Beta two.", "Leave is 22 days. Beta two. Gamma three."]
+
+
+def test_a_single_sentence_supports_what_its_window_does_not() -> None:
+    seen: list[str] = []
+    scores = {
+        "Leave is 22 days.": 0.98,
+        "Leave is 22 days. Beta two. Gamma three.": 0.78,
+        MIXED: 0.06,
+    }
+    [v] = verify_claims([_claim("22 days", (A,))], {A: MIXED}, _window_scorer(scores, seen))
+    assert (v.verdict, v.score) == ("supported", 0.98)
+    assert seen == ["Leave is 22 days."]
+
+
+def test_list_numbers_do_not_use_up_the_sentence_slots() -> None:
+    seen: list[str] = []
+    text = "1. Lock it.\n2. Label it.\nReport a loss within 2 hours."
+    verify_claims([_claim("২ ঘণ্টার মধ্যে", (A,))], {A: text}, _window_scorer({}, seen))
+    assert seen[0] == "Report a loss within 2 hours."
+    assert "2." not in seen
+
+
+def test_a_one_sentence_section_is_scored_once() -> None:
+    seen: list[str] = []
+    text = "## Leave\nLeave is 22 days."
+    verify_claims([_claim("22 days", (A,))], {A: text}, _window_scorer({}, seen))
+    assert seen == ["Leave is 22 days.", text]
+
+
+def test_weak_window_score_does_not_count() -> None:
+    # a window at 0.8 is over the 0.5 threshold but under WINDOW_MIN_SCORE (0.9)
+    scores = {MIXED: 0.06, "Leave": 0.8}
+    [v] = verify_claims([_claim("30 days", (A,))], {A: MIXED}, _window_scorer(scores, []))
+    assert (v.verdict, v.score) == ("unsupported", 0.06)
+
+
+def test_whole_chunk_alone_still_supports() -> None:
+    [v] = verify_claims([_claim("x", (A,))], {A: MIXED}, _window_scorer({MIXED: 0.7}, []))
+    assert (v.verdict, v.score) == ("supported", 0.7)
+
+
+def test_windows_per_claim_are_capped_and_whole_chunks_always_scored() -> None:
+    long = " ".join(f"S{i}." for i in range(41))  # 20 windows of three, stride two
+    seen: list[str] = []
+    verify_claims([_claim("x", (A,))], {A: long, B: long + " B."}, _window_scorer({}, seen))
+    # cited: 2 sentences + 6 windows + the whole chunk; the other chunk: 2 + 4 + the whole chunk
+    assert len(seen) == 16 and long in seen and long + " B." in seen
+
+
+def test_comma_separated_citations_give_a_clean_claim() -> None:
+    chunks = [_chunk(1, "x"), _chunk(2, "y")]
+    [c] = build_claims("The war ended in 1971. [c1], [c2]", chunks)
+    assert (c.text, c.cited, c.marker_count) == ("The war ended in 1971.", (A, B), 2)

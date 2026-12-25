@@ -74,7 +74,7 @@ def seed_index(
         await pool.open()
         try:
             async with pool.connection() as conn, conn.transaction():
-                coll = await collections_repo.insert(conn, "chat")
+                coll = await collections_repo.insert(conn, "chat", owner=None)
                 for text in docs:
                     await documents_repo.insert_or_get(
                         conn,

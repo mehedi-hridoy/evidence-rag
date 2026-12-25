@@ -9,6 +9,8 @@ export interface Source {
   start_char: number | null;
   end_char: number | null;
   heading_path?: string[];
+  /** Set when a citation is opened: the answer sentences that cite this source. */
+  claims?: string[];
 }
 
 export interface GenerationError {
@@ -81,7 +83,8 @@ export function applyEvent(m: ChatMessage, type: string, p: Payload): ChatMessag
           if (s) sources[s.marker] = s;
         }
       }
-      return { ...m, sources };
+      // Known before the first word, and kept if the answer is stopped (ADR-0065).
+      return { ...m, sources, finishReason: p.general === true ? "general" : m.finishReason };
     }
     case "message.delta":
       return { ...m, text: m.text + (str(p.text) ?? "") };
@@ -124,6 +127,7 @@ const FAILURES: Record<string, [message: string, retryable: boolean]> = {
   llm_timeout: ["The model took too long to answer.", true],
   llm_rate_limited: ["The model provider is rate limiting requests.", true],
   llm_provider_error: ["The model provider failed.", true],
+  search_unavailable: ["Search is not available right now. Try again in a minute.", true],
   llm_bad_request: ["The model rejected the request.", false],
   llm_error: ["The model failed.", false],
   context_overflow: ["The question and its sources do not fit the model's context budget.", false],

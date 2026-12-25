@@ -117,6 +117,13 @@ async def get_text_and_sections(
     return row[0], sections_from_json(row[1])
 
 
+async def get_sections(conn: Conn, document_id: UUID) -> tuple[Section, ...]:
+    """Empty when the document is gone."""
+    cur = await conn.execute("SELECT sections FROM documents WHERE id = %s", (document_id,))
+    row = await cur.fetchone()
+    return () if row is None else sections_from_json(row[0])
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Passage:
     document_id: DocumentId

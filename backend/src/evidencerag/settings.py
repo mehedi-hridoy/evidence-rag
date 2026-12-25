@@ -1,22 +1,26 @@
 from typing import Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, PositiveInt, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="EVIDENCERAG_", env_file=".env")
+    model_config = SettingsConfigDict(
+        env_prefix="EVIDENCERAG_",
+        env_file=".env",
+        hide_input_in_errors=True,  # errors must not print keys
+    )
 
     database_url: str = "postgresql://evidencerag:evidencerag@localhost:5432/evidencerag"
     db_timeout_s: float = 2.0
 
     # Upload limits (ING-1, #15).
-    max_file_bytes: int = 20 * 1024 * 1024
+    max_file_bytes: int = 50 * 1024 * 1024
     max_files_per_request: int = 200
     # One file at the limit plus multipart overhead. deploy/Caddyfile and web/lib/files.ts must
     # agree (tests/unit/test_upload_limits.py).
-    max_request_bytes: int = 21 * 1024 * 1024
-    max_pdf_pages: int = 500
+    max_request_bytes: int = 51 * 1024 * 1024
+    max_pdf_pages: int = 1200
     max_pdf_chars: int = 4 * 1024 * 1024  # characters of text; .md and .txt files too
 
     # LLM (PLT-1, ADR-0032 §8). Default is the deterministic fake: no API key needed.
@@ -27,11 +31,13 @@ class Settings(BaseSettings):
     llm_first_token_timeout_s: float = 30.0
     # Thinking off for every role (ADR-0041 §2). None for providers that reject the field.
     llm_reasoning_effort: str | None = "none"
+    # False for providers that reject ``seed``, such as Gemini (ADR-0067).
+    llm_send_seed: bool = True
     # Cache namespace is f"{provider}:{llm_runtime_id}" (ADR-0041 §3), e.g. "ollama@0.40.22".
     # Empty falls back to the base URL.
     llm_runtime_id: str = ""
 
-    @field_validator("llm_reasoning_effort", mode="before")
+    @field_validator("llm_reasoning_effort", "llm_backup_reasoning_effort", mode="before")
     @classmethod
     def _blank_effort_is_unset(cls, v: object) -> object:
         # Env vars arrive as strings: "" (or "null") is how a deployment turns the field off.
@@ -39,23 +45,66 @@ class Settings(BaseSettings):
             return None
         return v
 
+    # A second provider for chat when the first is rate-limited or down (ADR-0066). All three or
+    # none. Evaluation never uses it.
+    llm_backup_base_url: str = ""
+    llm_backup_api_key: SecretStr = SecretStr("")
+    llm_backup_model: str = ""
+    llm_backup_reasoning_effort: str | None = None  # None: the field is not sent
+
+    @model_validator(mode="after")
+    def _backup_is_complete(self) -> "Settings":
+        given = [
+            bool(self.llm_backup_base_url),
+            bool(self.llm_backup_api_key.get_secret_value()),
+            bool(self.llm_backup_model),
+        ]
+        if any(given) and not all(given):
+            raise ValueError(
+                "set all of EVIDENCERAG_LLM_BACKUP_BASE_URL, _API_KEY and _MODEL, or none"
+            )
+        return self
+
     llm_price_in_per_mtok: float | None = None
     llm_price_out_per_mtok: float | None = None
     # The LLM context window; history is trimmed to fit it (ADR-0047). 8192 matches
     # deploy/llm/models.lock; raise it for remote models.
     llm_num_ctx: int = Field(default=8192, gt=1024)
     llm_model: str = "gpt-4o-mini"
+    # The default chat config (ADR-0053). Smaller values answer faster on CPU but recall less.
+    # A change creates a new config row: existing conversations keep the one they started with.
+    chat_budget_tokens: int = Field(default=2000, ge=256)
+    chat_max_output_tokens: int = Field(default=600, ge=64)
+    # Answer messages that are not about the files from the model's own knowledge (ADR-0065): below
+    # this best similarity the model is asked first. Unset: all are searched. For e5: 0.86.
+    general_below: float | None = Field(default=None, ge=0.0, le=1.0)
+    # Load e5 and prime the LLM in the background after startup.
+    warmup_enabled: bool = True
+
+    @model_validator(mode="after")
+    def _chat_tokens_fit_the_context_window(self) -> "Settings":
+        if self.chat_budget_tokens + self.chat_max_output_tokens >= self.llm_num_ctx:
+            raise ValueError(
+                f"EVIDENCERAG_CHAT_BUDGET_TOKENS ({self.chat_budget_tokens}) plus "
+                f"EVIDENCERAG_CHAT_MAX_OUTPUT_TOKENS ({self.chat_max_output_tokens}) must be "
+                f"below EVIDENCERAG_LLM_NUM_CTX ({self.llm_num_ctx})"
+            )
+        return self
+
     # Index builds. e5 needs the `model` extra and fails at startup without it; tests and CI
     # set EVIDENCERAG_EMBEDDER=fake.
-    embedder: Literal["e5", "fake"] = "e5"
+    # gemini (ADR-0067) sends document text and questions to Google; it needs the key below.
+    embedder: Literal["e5", "gemini", "fake"] = "e5"
+    embedder_api_key: SecretStr = SecretStr("")
     # Cross-encoder reranker (RET-4): needs the `model` extra; "fake" for tests and CI.
     reranker: Literal["cross_encoder", "fake"] = "cross_encoder"
-    # Claim verifier (ANS-4). None follows the embedder: nli with e5, fake otherwise.
+    # Claim verifier (ANS-4). None follows the embedder: nli with e5, llm with gemini, else fake.
     # The local NLI model (nli-deberta-v3-xsmall) is English-only (ADR-0038); llm is the
     # multilingual option (one cached call per answer, logged in llm_calls).
     verifier: Literal["nli", "llm", "fake"] | None = None
     # Verifier for answers or contexts containing Bangla (ADR-0041 §8). None means mnli when the
-    # models are installed (embedder=e5), else fake. The English NLI never sees Bangla.
+    # models are installed (embedder=e5), llm with gemini, else fake. The English NLI never sees
+    # Bangla.
     multilingual_verifier: Literal["mnli", "llm", "fake"] | None = None
     verifier_supported_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
     verifier_misattributed_threshold: float = Field(default=0.5, ge=0.0, le=1.0)
@@ -71,6 +120,29 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
     db_pool_max: int = 10
+
+    # Public demo (ADR-0069): private spaces for strangers. Startup refuses it with docs
+    # exposed, rate limits off or no trusted proxy.
+    demo: bool = False
+    # Optional "Continue with Google" on the demo (ADR-0069 §8). Empty: no login. Public, and
+    # no client secret is needed.
+    google_client_id: str = ""
+    # Daily limits (ADR-0069 §5) as [visitor, network, whole site], per Pacific day.
+    demo_limit_questions: tuple[PositiveInt, PositiveInt, PositiveInt] = (20, 40, 150)
+    demo_limit_passages: tuple[PositiveInt, PositiveInt, PositiveInt] = (120, 180, 480)
+    demo_limit_files: tuple[PositiveInt, PositiveInt, PositiveInt] = (5, 10, 60)
+    demo_limit_items: tuple[PositiveInt, PositiveInt, PositiveInt] = (40, 80, 1000)
+    demo_questions_per_min: int = Field(default=5, ge=1)  # whole site
+    # Uploads (ADR-0069 §6): one file at a time.
+    demo_max_file_bytes: int = Field(default=5 * 1024 * 1024, ge=1)
+    demo_max_pdf_pages: int = Field(default=40, ge=1)
+    # A file that takes longer to read holds a reading lane for too long.
+    demo_parse_timeout_s: float = Field(default=90.0, gt=0)
+    demo_max_passages_per_file: int = Field(default=60, ge=1)
+    demo_embed_batch: int = Field(default=20, ge=1)
+    demo_embed_passages_per_min: int = Field(default=60, ge=1)
+    # Ceiling of each file reader process, in every mode.
+    parse_memory_mb: int = Field(default=1024, ge=64)
 
     # /docs, /redoc, /openapi.json. Prod sets EVIDENCERAG_EXPOSE_DOCS=false.
     expose_docs: bool = True
@@ -95,5 +167,5 @@ class Settings(BaseSettings):
     generation_shutdown_grace_s: float = 5.0
     max_question_chars: int = 4000
     max_concurrent_generations: int = Field(default=8, ge=1)  # process-wide; over it: 503 busy
-    # The local-runtime profile (timeouts 180/300 s, 2 generations, 2 messages/min globally) is
+    # The local-runtime profile (timeouts 180/300 s, 2 generations, 6 messages/min globally) is
     # deploy/llm/local.env; the defaults above stay for the fake LLM and tests (ADR-0041 §8).

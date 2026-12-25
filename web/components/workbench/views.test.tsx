@@ -97,7 +97,7 @@ describe("Compare splits", () => {
   });
   it("labels McNemar with its metric and shows lower-is-better caption", () => {
     render(<SplitsSection splits={splits} />);
-    expect(screen.getAllByText("McNemar p (hit_at_budget)").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("McNemar p (Hit rate@budget)").length).toBeGreaterThan(0);
     expect(screen.queryByText(/Lower is better/)).toBeNull();
     cleanup();
     render(<SplitsSection splits={splits} higherIsBetter={false} />);
@@ -132,11 +132,6 @@ describe("TraceDetail", () => {
       "fused",
       "experimental_rerank",
     ]);
-  });
-  it("explains a fixed small-talk reply", () => {
-    const fixed = { ...chat, stages: { generate: { finish_reason: "small_talk", model: "none" } } };
-    render(<TraceDetail trace={fixed} onPromote={() => {}} />);
-    expect(screen.getByText(/Fixed reply to a greeting/)).toBeTruthy();
   });
   it("renders hit tables for vector, bm25, fused and JSON for an unknown stage", () => {
     render(<TraceDetail trace={chat} onPromote={() => {}} />);

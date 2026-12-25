@@ -79,7 +79,7 @@ async def make_world(
     pool: Pool, *, tokens_per_chunk: int = 1, embedder: Embedder | None = None
 ) -> World:
     async with pool.connection() as conn, conn.transaction():
-        coll = await collections_repo.insert(conn, "c")
+        coll = await collections_repo.insert(conn, "c", owner=None)
         for name, text in (("a.md", DOC_A), ("b.md", DOC_B)):
             await documents_repo.insert_or_get(
                 conn,

@@ -2,12 +2,16 @@
 
 import Link from "next/link";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { FileText, FlaskConical, PanelLeftClose, Search, SquarePen } from "lucide-react";
+import { ChartNoAxesColumn, FileText, PanelLeftClose, Search, SquarePen, Waypoints } from "lucide-react";
 import { listConversations } from "@/lib/api";
 import { groupByDate } from "@/lib/group-conversations";
-import { newChatPath } from "@/lib/routes";
+import { LIVE_PATH, RESULTS_PATH, newChatPath } from "@/lib/routes";
 import { cn } from "@/lib/utils";
+import { AccountControls } from "@/components/account-controls";
 import { ChatRow } from "@/components/chat-row";
+import { DeleteMyData } from "@/components/delete-my-data";
+import { useLeaveDemo } from "@/components/demo-gate";
+import { REPO } from "@/components/welcome";
 
 const row =
   "flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500";
@@ -25,6 +29,8 @@ export function AppSidebar({
   onCollapse: () => void;
   onSearch: () => void;
 }) {
+  // Set only on the public demo.
+  const leaveDemo = useLeaveDemo();
   const q = useInfiniteQuery({
     queryKey: ["conversations"],
     queryFn: ({ pageParam }) => listConversations(pageParam),
@@ -104,10 +110,29 @@ export function AppSidebar({
         <Link href="/collections" className={row} onClick={onNavigate}>
           <FileText className="h-4 w-4" /> Documents
         </Link>
-        <Link href="/workbench" className={row} onClick={onNavigate}>
-          <FlaskConical className="h-4 w-4" /> Workbench
+        <Link href={LIVE_PATH} className={row} onClick={onNavigate}>
+          <Waypoints className="h-4 w-4" /> How it works
         </Link>
+        {!leaveDemo && (
+          <Link href={RESULTS_PATH} className={row} onClick={onNavigate}>
+            <ChartNoAxesColumn className="h-4 w-4" /> Test results
+          </Link>
+        )}
       </nav>
+      {leaveDemo && (
+        <>
+          <a
+            className="self-start rounded-lg px-2.5 py-2 text-xs text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500"
+            href={REPO}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Source code
+          </a>
+          <AccountControls />
+          <DeleteMyData onDeleted={leaveDemo} />
+        </>
+      )}
     </div>
   );
 }

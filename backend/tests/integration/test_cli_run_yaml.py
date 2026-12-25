@@ -153,7 +153,7 @@ def test_unavailable_embedder_is_a_clean_error_and_leaves_no_run(
     f = tmp_path / "e.yaml"
     f.write_text("name: e\n")
 
-    def boom(_kind: object) -> None:
+    def boom(_kind: object, **_options: object) -> None:
         raise RuntimeError("needs the model extra")
 
     monkeypatch.setattr("evidencerag.interfaces.cli_runs.make_embedder_pair", boom)

@@ -8,6 +8,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 
 from evidencerag.adapters.storage import generations as gen_repo
+from evidencerag.core.general import GENERAL
 from evidencerag.core.small_talk import SMALL_TALK
 from evidencerag.domain.conversation import Citation, Generation, Message, Turn
 from evidencerag.domain.ids import ConversationId, MessageId
@@ -217,9 +218,14 @@ async def page_before(
 
 async def history(conn: Conn, conversation_id: UUID, *, before_seq: int, limit: int) -> list[Turn]:
     """The newest ``limit`` turns before ``before_seq``: user turns plus the text of completed
-    assistant turns. Small-talk turns are left out whole (ADR-0050 §8). Returned oldest first."""
+    assistant turns. Small-talk turns are left out whole (ADR-0050 §8)
+    and the turns of general answers are marked (ADR-0065). Returned oldest first."""
     cur = await conn.execute(
-        "SELECT m.role, COALESCE(m.content, g.text), m.id FROM messages m"
+        "SELECT m.role, COALESCE(m.content, g.text), m.id, EXISTS (SELECT 1 FROM messages a"
+        " JOIN generations s ON s.id = a.active_generation_id"
+        " WHERE a.conversation_id = m.conversation_id AND a.role = 'assistant'"
+        " AND a.seq = CASE m.role WHEN 'user' THEN m.seq + 1 ELSE m.seq END"
+        " AND s.finish_reason = %s) FROM messages m"
         " LEFT JOIN generations g ON g.id = m.active_generation_id AND g.status = 'completed'"
         " WHERE m.conversation_id = %s AND m.seq < %s"
         " AND (m.role = 'user' OR g.id IS NOT NULL)"
@@ -229,6 +235,7 @@ async def history(conn: Conn, conversation_id: UUID, *, before_seq: int, limit: 
         " AND a.seq = CASE m.role WHEN 'user' THEN m.seq + 1 ELSE m.seq END"
         " AND s.finish_reason = %s)"
         " ORDER BY m.seq DESC LIMIT %s",
-        (conversation_id, before_seq, SMALL_TALK, limit),
+        (GENERAL, conversation_id, before_seq, SMALL_TALK, limit),
     )
-    return [Turn(role=r[0], text=r[1], id=r[2]) for r in reversed(await cur.fetchall())]
+    rows = reversed(await cur.fetchall())
+    return [Turn(role=r[0], text=r[1], id=r[2], general=r[3]) for r in rows]
