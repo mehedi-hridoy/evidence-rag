@@ -37,6 +37,18 @@ def test_a_heading_over_one_short_section_still_gives_a_window() -> None:
     assert passage_windows("# Only\n## Headings") == []
 
 
+@pytest.mark.parametrize(
+    "heading", ["## 2. Leave", "## What is covered? Read on", "## ১। ছুটি", "   # Leave", "#"]
+)
+def test_the_whole_heading_line_is_left_out(heading: str) -> None:
+    assert passage_windows(f"Intro.\n{heading}\nA one. B two.") == ["Intro.", "A one. B two."]
+
+
+def test_a_hash_inside_a_line_or_indented_as_code_is_not_a_heading() -> None:
+    text = "See the issue. # 5 is open.\n    # code"
+    assert passage_windows(text, size=1, stride=1) == ["See the issue.", "# 5 is open.", "# code"]
+
+
 def test_hash_signs_that_are_not_headings_stay() -> None:
     text = "#tag one. Issue # 5 is open.\n####### seven"
     assert passage_windows(text, size=1, stride=1) == [

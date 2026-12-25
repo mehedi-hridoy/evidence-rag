@@ -1,6 +1,6 @@
 # ADR-0052: The Claim Check Scores Passage Windows
 
-- Status: Accepted (2026-12-25)
+- Status: Accepted (2026-12-25; decisions 1 and 3 partially superseded by ADR-0055)
 - Date: 2026-12-25
 - Relates to: ADR-0038 §6 (partially superseded: no-early-stop rule), ADR-0045, issues #224 and #145.
 
