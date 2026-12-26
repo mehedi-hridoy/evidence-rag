@@ -8,6 +8,7 @@ import type { Source } from "@/lib/chat-model";
 import { evidenceSpans } from "@/lib/evidence";
 import { detectLang } from "@/lib/lang";
 import { useSourceWidth } from "@/lib/panels";
+import { reflow } from "@/lib/reflow";
 import { ResizeHandle } from "@/components/resize-handle";
 
 /**
@@ -60,7 +61,17 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
     queryFn: () => getPassage(docId as string, start as number, end as number),
     enabled: docId !== null && start !== null && end !== null,
   });
-  const path = source.heading_path?.length ? source.heading_path.join(" > ") : null;
+  const path = source.location ?? (source.heading_path?.length ? source.heading_path.join(" > ") : null);
+  // One piece while joining lines: the cuts fall in the middle of them.
+  const passage = useMemo(() => {
+    if (!q.data) return null;
+    const { before, text, after, filename } = q.data;
+    const whole = before + text + after;
+    const shown = /\.pdf$/i.test(filename) ? reflow(whole) : whole;
+    const from = before.length;
+    const to = from + text.length;
+    return { before: shown.slice(0, from), text: shown.slice(from, to), after: shown.slice(to) };
+  }, [q.data]);
   const pane = useRef<HTMLElement>(null);
   const width = useSourceWidth();
   const close = useRef<HTMLButtonElement>(null);
@@ -167,11 +178,11 @@ export function SourcePane({ source, onClose }: { source: Source; onClose: () =>
             </button>
           </div>
         )}
-        {q.data && (
+        {passage && (
           <Passage
-            text={q.data.text}
-            before={q.data.before}
-            after={q.data.after}
+            text={passage.text}
+            before={passage.before}
+            after={passage.after}
             claims={source.claims ?? NO_CLAIMS}
           />
         )}

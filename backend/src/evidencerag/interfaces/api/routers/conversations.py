@@ -78,6 +78,7 @@ def generation_out(g: Generation, citations: Sequence[Citation]) -> GenerationOu
                 start_char=c.start_char,
                 end_char=c.end_char,
                 verdict=c.verdict,
+                location=c.location,
             )
             for c in citations
         ],

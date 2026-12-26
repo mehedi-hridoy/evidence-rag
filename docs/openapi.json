@@ -407,6 +407,17 @@
             ],
             "title": "Filename"
           },
+          "location": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location"
+          },
           "marker": {
             "title": "Marker",
             "type": "string"
@@ -456,7 +467,8 @@
           "filename",
           "start_char",
           "end_char",
-          "verdict"
+          "verdict",
+          "location"
         ],
         "title": "CitationOut",
         "type": "object"
