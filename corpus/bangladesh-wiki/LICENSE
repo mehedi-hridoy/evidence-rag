@@ -1,0 +1,30 @@
+Corpus B (corpus/bangladesh-wiki/): licence notice
+
+The files in this directory are NOT covered by the MIT licence of the repository code.
+
+Source and licence
+  The text of every file is taken from English or Bangla Wikipedia. It was written by the
+  Wikipedia contributors (see each article's page history) and is licensed under the
+  Creative Commons Attribution-ShareAlike 4.0 International licence (CC BY-SA 4.0):
+  https://creativecommons.org/licenses/by-sa/4.0/legalcode
+
+Attribution
+  Title, pinned revision and permanent link of every article are in the attribution table in
+  docs/corpus/bangladesh-wiki.md (section "Attribution"). Fetched 2026-12-19.
+
+Changes made (CC BY-SA 4.0 section 3(a)(1)(B): indicate if you modified the material)
+  The files are modified copies. Each article was converted from HTML to Markdown: headings
+  and paragraphs are kept; links, citations and references, infoboxes, tables, images,
+  navigation boxes and everything from the first "References / See also / External links"
+  style heading onward were removed; text was normalised to Unicode NFC. Small conversion
+  artefacts remain (for example an empty "()" where a pronunciation span was removed).
+  The converter is scripts/corpus_b.py. The content was not otherwise edited.
+
+Share-alike
+  Redistributions of these files, and of adaptations of them (including the evidence quotes
+  in golden/bangladesh-wiki/), must keep the CC BY-SA 4.0 licence and this attribution.
+  Share-alike applies to these files and the quotes, not to the repository's MIT-licensed code,
+  which is a separate work.
+
+No warranty. Wikipedia and Wikimedia are trademarks of the Wikimedia Foundation; this project is
+not endorsed by it.

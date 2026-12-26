@@ -1,0 +1,4 @@
+# Phase 2 baseline: vector-only retrieval, default budget. Same hash as an empty config.
+name: baseline
+retrieval_k: 20
+budget_tokens: 2000

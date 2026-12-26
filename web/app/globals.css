@@ -1,0 +1,96 @@
+@import "tailwindcss";
+
+/* `color-scheme` makes native scrollbars and form controls follow the system theme. */
+:root {
+  color-scheme: light dark;
+  --background: #ffffff;
+  --foreground: #1a1a1a;
+  --muted: #5d5d5d;
+  --sidebar: #f9f9f9;
+  --hover: #ececec;
+  --bubble: #f2f2f2;
+  --composer: #ffffff;
+  --popover: #ffffff;
+  --line: #dcdcdc;
+  /* Evidence: the citation chips and the highlight they open share this colour, nothing else does. */
+  --evidence: #fdeeb5;
+  --evidence-ink: #5c4300;
+  /* Charts: one blue ramp, dark to light. Bad is for wrong answers only. */
+  --viz: #257de0;
+  --viz-1: #0e3d7e;
+  --viz-2: #1b64be;
+  --viz-3: #338ced;
+  --viz-4: #84b9f3;
+  --viz-bad: #dc3c3d;
+  --viz-rest: #a3a3a3;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-sidebar: var(--sidebar);
+  --color-hover: var(--hover);
+  --color-bubble: var(--bubble);
+  --color-composer: var(--composer);
+  --color-popover: var(--popover);
+  --color-line: var(--line);
+  --color-evidence: var(--evidence);
+  --color-evidence-ink: var(--evidence-ink);
+  --color-viz: var(--viz);
+  --color-viz-1: var(--viz-1);
+  --color-viz-2: var(--viz-2);
+  --color-viz-3: var(--viz-3);
+  --color-viz-4: var(--viz-4);
+  --color-viz-bad: var(--viz-bad);
+  --color-viz-rest: var(--viz-rest);
+  --font-sans: var(--font-geist-sans), var(--font-noto-bengali);
+  --font-mono: var(--font-geist-mono), var(--font-noto-bengali);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #212121;
+    --foreground: #ececec;
+    --muted: #b4b4b4;
+    --sidebar: #181818;
+    --hover: #333333;
+    --bubble: #303030;
+    --composer: #2e2e2e;
+    --popover: #2e2e2e;
+    --line: #424242;
+    --evidence: #55430f;
+    --evidence-ink: #fbe08c;
+    --viz: #338ced;
+    --viz-1: #9dc8f7;
+    --viz-2: #519ced;
+    --viz-3: #2370cd;
+    --viz-4: #1757ac;
+    --viz-bad: #eb6263;
+    --viz-rest: #7a7a7a;
+  }
+}
+
+body {
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-geist-sans), var(--font-noto-bengali), Arial, sans-serif;
+}
+
+/* Bangla stacks vowel signs above and below the line; the default leading clips them. LTR only. */
+[lang="bn"] {
+  line-height: 1.75;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .source-pane {
+    animation: slide-in 0.18s ease-out;
+  }
+}
+
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(2rem);
+  }
+}

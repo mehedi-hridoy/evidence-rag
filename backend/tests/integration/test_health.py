@@ -10,7 +10,12 @@ def test_health_ok_when_database_is_up() -> None:
     with TestClient(create_app()) as client:
         response = client.get("/api/v1/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "database": "ok"}
+    assert response.json() == {
+        "status": "ok",
+        "database": "ok",
+        "demo": False,
+        "google_client_id": None,
+    }
 
 
 def test_health_503_with_error_envelope_when_database_is_down() -> None:

@@ -1,7 +1,7 @@
 
 # ADR-0020: Database IDs, Timestamps, and Duplicate Detection
 
-- **Status:** Accepted
+- **Status:** Accepted; §3 HTTP mapping superseded by ADR-0025
 - **Date:** 2026-11-02
 
 ## Context

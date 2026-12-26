@@ -1,0 +1,40 @@
+A route handler receives the request and returns a response object to the client.
+Path parameters are declared in the route path and converted to the annotated type.
+Query parameters that are not part of the path become optional function arguments.
+The request body is parsed as JSON and validated against a model before the handler runs.
+Validation errors produce a response with status 422 and a list of the invalid fields.
+Dependencies are functions that the framework calls before the handler and injects as arguments.
+A dependency can itself declare other dependencies, and the framework resolves the whole tree.
+Dependencies with yield run cleanup code after the response has been sent.
+Security utilities read credentials from headers and pass the result to the handler as a dependency.
+OAuth2 password flow returns a bearer token that the client sends in the authorization header.
+Background tasks run after the response is sent, so the client does not wait for them.
+Middleware wraps every request and can modify the request before and the response after the handler.
+CORS middleware adds headers that tell the browser which origins may call the API.
+The response model filters the returned data and removes fields that are not declared.
+Status codes can be set in the route decorator or on the response object inside the handler.
+Headers and cookies are read with parameters declared like query parameters.
+File uploads are received as form data and the framework streams large files to disk.
+Form fields require the multipart package, and a request cannot mix form fields with a JSON body.
+The interactive documentation is generated from the schema and served at the docs path.
+The OpenAPI schema describes every route, its parameters, request body and responses.
+Tags group routes in the documentation, and a summary describes each route in one line.
+Routers split a large application into modules, and each router is included with a prefix.
+Exception handlers turn a raised exception into a response with a custom status and body.
+Raising an HTTP exception inside a dependency stops the request before the handler runs.
+Lifespan events run code at startup and shutdown, for example to open and close a database pool.
+Async handlers run on the event loop, while plain functions run in a thread pool.
+Blocking calls inside an async handler stall the event loop and delay every other request.
+WebSocket routes accept a connection and exchange messages until either side closes it.
+The test client sends requests to the application in process, without opening a network socket.
+Dependency overrides replace a dependency during tests, for example to use a fake database.
+Settings are loaded from environment variables and validated when the application starts.
+Static files are mounted at a path and served directly without passing through the handlers.
+Streaming responses send the body in pieces, which suits large downloads and server sent events.
+Custom response classes let a route return HTML, plain text or a redirect instead of JSON.
+Pydantic models support nested fields, default values and constraints such as a minimum length.
+Field examples in a model appear in the documentation as sample request bodies.
+Path operations with the same path but different methods share the URL and differ in behavior.
+Deployment runs the application with an ASGI server behind a proxy that terminates TLS.
+Several worker processes use all processor cores, and each worker has its own memory and connections.
+Docker images start the ASGI server with one process per container when an orchestrator scales them.

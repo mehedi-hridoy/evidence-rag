@@ -1,0 +1,5 @@
+# Template: `evidencerag llm setup` writes the real one next to the GGUF with num_thread set.
+FROM /models/Qwen3.5-9B-Q4_K_M.gguf
+PARAMETER num_ctx 8192
+PARAMETER num_thread {{NUM_THREAD}}
+PARAMETER temperature 0

@@ -5,8 +5,14 @@ from psycopg_pool import AsyncConnectionPool
 Pool = AsyncConnectionPool[AsyncConnection[TupleRow]]
 
 
-def create_pool(url: str) -> Pool:
-    return AsyncConnectionPool(conninfo=url, min_size=1, max_size=10, open=False)
+def create_pool(url: str, max_size: int = 10) -> Pool:
+    return AsyncConnectionPool(
+        conninfo=url,
+        min_size=1,
+        max_size=max_size,
+        open=False,
+        check=AsyncConnectionPool.check_connection,  # drop connections the server closed
+    )
 
 
 async def ping(pool: Pool, timeout_s: float) -> None:

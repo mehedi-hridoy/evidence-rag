@@ -1,0 +1,7 @@
+# Baseline plus cross-encoder rerank of the top 20 (RET-4, model pinned by ADR-0038).
+name: baseline-rerank
+retrieval_k: 20
+budget_tokens: 2000
+rerank:
+  enabled: true
+  top_n: 20

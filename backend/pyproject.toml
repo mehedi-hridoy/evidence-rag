@@ -4,19 +4,34 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 authors = [
-    { name = "mehedi-hridoy", email = "mehedi.hridoy101@gmail.com" }
+    { name = "mehedi-hridoy" }
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "anyio>=4.15.1",
     "fastapi>=0.162.0",
+    "httpx>=0.28.1",
+    "numpy>=2.5.5",
+    "pdfplumber>=0.11.11",
+    "regex>=2026.12.10",
     "psycopg[binary,pool]>=3.3.6",
     "pydantic-settings>=2.16.2",
+    "python-multipart>=0.0.34",
+    "pyyaml>=6.0.3",
+    "structlog>=26.1.0",
     "typer>=0.27.3",
     "uvicorn[standard]>=0.54.0",
+    "google-auth>=2.63.7",
 ]
 
 [project.scripts]
 evidencerag = "evidencerag.interfaces.cli:app"
+
+[project.optional-dependencies]
+model = [
+    "sentence-transformers>=6.3.0",
+    "torch",
+]
 
 [build-system]
 requires = ["uv_build>=0.11.18,<0.12.0"]
@@ -27,13 +42,17 @@ dev = [
     "httpx>=0.28.1",
     "import-linter>=2.15",
     "mypy>=2.4.1",
+    "pypdf>=7.3.1",
     "pytest>=9.2.0",
     "ruff>=0.17.3",
+    "types-pyyaml>=6.0.12.20261206",
+    "types-regex>=2026.12.19.20261222",
 ]
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
+extend-exclude = ["tests/baselines/fastapi_gate_subset"]  # verbatim upstream docs, hashed in MANIFEST.json
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
@@ -43,7 +62,13 @@ strict = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: needs a running Postgres"]
+markers = [
+  "integration: needs a running Postgres",
+  "model: loads the real embedding model (skipped by default)",
+  "llm: needs the local Ollama runtime at llm_base_url (skipped by default)",
+  "corpus: needs the downloaded corpus under corpus/",
+]
+addopts = "-m \"not model and not llm\""
 
 [tool.importlinter]
 root_package = "evidencerag"
@@ -58,3 +83,16 @@ layers = [
   "evidencerag.core",
   "evidencerag.domain",
 ]
+
+[[tool.mypy.overrides]]
+module = ["sentence_transformers", "torch", "transformers", "huggingface_hub"]
+ignore_missing_imports = true
+
+# CPU-only torch: keeps CUDA/nvidia/triton wheels out of uv.lock (ADR-0026 is CPU-only).
+[tool.uv.sources]
+torch = { index = "pytorch-cpu", marker = "sys_platform == 'linux'" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true

@@ -1,0 +1,25 @@
+name: promotion-guard
+
+# Enforces ADR-0022: qa only accepts dev (or main as a back-merge);
+# main only accepts qa or hotfix/* branches.
+on:
+  pull_request:
+    branches: [qa, main]
+
+permissions: {}
+
+jobs:
+  promotion-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check source branch is allowed for this target
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+        run: |
+          case "$BASE" in
+            qa)   [[ "$HEAD" == "dev" || "$HEAD" == "main" ]] ;;
+            main) [[ "$HEAD" == "qa" || "$HEAD" == hotfix/* ]] ;;
+            *)    true ;;
+          esac || { echo "::error::PRs into '$BASE' may not come from '$HEAD' (see docs/adr/0022-branching-and-promotion.md)"; exit 1; }
+          echo "OK: $HEAD -> $BASE"

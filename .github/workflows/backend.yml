@@ -2,7 +2,7 @@ name: backend
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, qa, dev]
 
 jobs:
   checks:
@@ -12,7 +12,7 @@ jobs:
         working-directory: backend
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: pgvector/pgvector:0.8.7-pg18-bookworm
         env:
           POSTGRES_USER: evidencerag
           POSTGRES_PASSWORD: evidencerag
@@ -25,9 +25,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - name: Install pdftotext (ADR-0054)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends poppler-utils
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run mypy src
       - run: uv run lint-imports
-      - run: uv run pytest
+      - run: uv run pytest -q --ignore=tests/integration/test_retrieval_gate.py --ignore=tests/integration/test_retrieval_gate_golden.py
+      - name: Retrieval regression gate (WB-8, no LLM calls)
+        run: uv run pytest -q tests/integration/test_retrieval_gate.py tests/integration/test_retrieval_gate_golden.py

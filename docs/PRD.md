@@ -88,8 +88,8 @@ Each requirement has an ID that commits, tests and ADRs can cite.
 - **ING-1** Create, rename and delete collections. Upload files via API (UI) or a folder via CLI.
 - **ING-2** Parsers for Markdown, TXT and text PDF produce normalized text with heading paths. Each parser has a version string.
 - **ING-3** Two hand-written chunkers: fixed-size by tokens with overlap; structure-aware (headings first, then size).
-- **ING-4** An index build = (document set hash, parser versions, chunker config, embedding model + revision). Builds are immutable. A collection has one active build; others are kept for experiments.
-- **ING-5** Embeddings cached by (model, revision, text hash).
+- **ING-4** An index build = (document set hash, parser versions, chunker config, embedding model + revision). Builds are immutable. A collection has one active build; others are kept for experiments (see ADR-0027).
+- **ING-5** Embeddings cached by (model, revision, text hash) (see ADR-0026).
 - **ING-6** Ingestion runs as a background task with a status (queued, parsing, chunking, embedding, ready, failed) and progress the UI can poll.
 
 ### Retrieval
@@ -248,10 +248,12 @@ So: an assistant message has one or more generations, each generation has exactl
 
 ### Tables
 
+Index builds, chunks and embeddings: see ADR-0026/0027. Traces, runs, run items and metric values: see ADR-0028.
+
 | Table | Key columns | Notes |
 | --- | --- | --- |
 | collections | id, name, active_build_id | Active build answers chat |
-| documents | id, collection_id, filename, content_hash, parser_version, text | Normalized text |
+| documents | id, collection_id, filename, content_hash, parser_version, text, sections | Normalized text; sections (JSONB) are heading paths with char ranges tiling text |
 | ingestion_jobs | id, collection_id, status, progress, error | Polled by the UI |
 | index_builds | id, collection_id, doc_set_hash, chunker_config, embed_model, embed_revision, config_hash | Immutable |
 | chunks | id, build_id, document_id, ord, start_char, end_char, token_count, heading_path, text_hash | Offsets power citations and coverage |
@@ -315,7 +317,7 @@ Each SSE event has a monotonically increasing `seq` per generation, so a reconne
 | Event | Payload | When |
 | --- | --- | --- |
 | `generation.started` | generation_id, message_id | Task begins |
-| `retrieval.completed` | chunk IDs with document titles, ms | After context selection |
+| `retrieval.completed` | chunk IDs with document titles, ms; the query searched with, the rewrite and all ranked candidates (ADR-0057) | After context selection |
 | `message.delta` | text fragment | Per streamed chunk of tokens |
 | `message.completed` | finish_reason, token usage, cost | Text done and persisted |
 | `verification.completed` | per-sentence verdicts and citation targets | After verification |
@@ -342,8 +344,16 @@ REST resources plus one SSE stream per generation, all under `/api/v1`. Routers 
 | Method | Path | Purpose |
 | --- | --- | --- |
 | POST | /collections | Create a collection |
-| GET | /collections | List collections |
+| GET | /collections | List collections, newest first, cursor-paginated; each item has `document_count` and `active_build_id` |
+| PATCH | /collections/{id} | Rename a collection (`{"name"}`); 404 `collection_not_found` |
+| DELETE | /collections/{id} | Delete an empty collection (204); 409 `collection_not_empty` while it has documents or other dependent data, no cascade (ADR-0020, ADR-0029). With `?with_contents=true` the collection, its documents and its chats are removed from the app; the rows are kept (ADR-0056) |
+| DELETE | /collections/{id}/documents/{doc_id} | Delete a document (204); 404 `collection_not_found` / `document_not_found`; 409 `document_in_use` while an index build references it (ADR-0029) |
+| GET | /collections/{id}/documents | List documents (`id, filename, content_hash, created_at, size`), oldest first; 404 `collection_not_found` |
 | POST | /collections/{id}/documents | Upload files (multipart); starts an ingestion job |
+| POST | /collections/{id}/index-builds | Start an index build (optional `{"chunk_tokens","overlap_tokens"}`, defaults from settings); 202 with the build (`status: building`); 409 `build_in_progress`; 422 `collection_empty`. A v1 in-process stand-in for the ING-6 job; the build activates itself when ready |
+| GET | /collections/{id}/index-builds | List builds, newest first (`?limit=`, max 100) |
+| GET | /index-builds/{id} | Build status (`building`, `ready`, `failed`) and whether it is the active build |
+| POST | /index-builds/{id}/similarities | Similarity of every passage in the build to `{"query"}`, for the live view (ADR-0057) |
 | GET | /ingestion-jobs/{id} | Job status and progress |
 | GET | /documents/{id}/passages?start=&end= | Source text around a citation, for the preview pane |
 | POST | /conversations | Create, with collection_id and optional pipeline_config_id |
@@ -360,13 +370,14 @@ REST resources plus one SSE stream per generation, all under `/api/v1`. Routers 
 | GET | /runs, /runs/{id} | List runs, run summary with metrics |
 | GET | /runs/{id}/items?cursor= | Per-question results |
 | GET | /comparisons?a=&b= | Paired comparison of two runs |
+| GET | /evaluation/summary?budget= | The results dashboard: newest run per setup, comparisons, graded answers, step times (ADR-0057) |
 
 ### Conventions
 
 - **Errors:** one envelope everywhere: `{"error": {"code": "generation_in_progress", "message": "...", "retryable": false}}`, with matching HTTP status (400 validation, 404, 409 conflict, 422, 502 provider error, 503 overloaded).
 - **Pagination:** cursor-based, never offset, so new messages don't shift pages.
 - **Idempotency:** sending a message accepts an `Idempotency-Key` header so a double-click doesn't ask twice.
-- **Auth:** none locally. The public deployment sits behind a shared access key in a header and per-IP rate limits. Real accounts are out of scope.
+- **Auth:** none locally. The public deployment sits behind a shared access key in a header and per-IP rate limits (see ADR-0037). Real accounts are out of scope.
 - **Schema:** FastAPI's OpenAPI output is the contract; frontend TypeScript types are generated from it in CI, so a breaking change fails the frontend build.
 
 ## 9. Frontend
@@ -379,11 +390,11 @@ One Next.js app with two areas: the chat app at `/`, the workbench at `/workbenc
 | --- | --- |
 | /collections | List, create, upload with ingestion progress |
 | /chat/[conversationId] | Sidebar (collections, conversations), message thread, composer, source pane |
-| /workbench/runs | Runs with headline metrics |
+| /workbench | How it works: an animated diagram of the system, no data needed (ADR-0058) |
+| /workbench/results | Results dashboard: search quality per setup, answer quality, time per step, all runs (ADR-0057) |
 | /workbench/runs/[id] | Run summary, metrics by question type, per-question table |
 | /workbench/compare?a=&b= | Paired comparison: interval, wins and losses, regressed questions |
-| /workbench/traces/[id] | Trace viewer: every stage, hits, scores, context, tokens, cost |
-| /workbench/configs | Pipeline configs |
+| /workbench/traces/[id] | Replay of one answer in the live view, with every stage, hit, score, token count and cost below it |
 
 ### Chat behaviour that must work
 
@@ -471,13 +482,13 @@ Every tool was chosen over named alternatives, with a cost accepted on purpose. 
 | Domain types | Frozen dataclasses | Pydantic everywhere | Core stays dependency-free | Manual validation inside the core |
 | API and config schemas | Pydantic v2, `extra="forbid"` | Manual parsing, attrs | Strict validation at the edges | Runtime cost at boundaries |
 | CLI | Typer | argparse, Click | Commands from type hints | Extra dependency |
-| Database | PostgreSQL 16 + pgvector | SQLite + sqlite-vec, Qdrant | ADR-003 | A server even locally |
+| Database | PostgreSQL 18 + pgvector | SQLite + sqlite-vec, Qdrant | ADR-003, ADR-0020 | A server even locally |
 | DB access | psycopg 3 async, plain SQL, connection pool | SQLAlchemy, asyncpg | ADR-011; psycopg serves both sync CLI and async API | Hand-written mapping |
 | Migrations | Numbered `.sql` files + a small runner you write | Alembic | Teaches what migration tools do | No autogenerate or downgrades |
-| Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
+| Embeddings | sentence-transformers, `multilingual-e5-small`, pinned revision (see ADR-0026) | Hosted embedding APIs | Free, local, deterministic | Lower quality; needs query/passage prefixes |
 | Chunk tokenizer | The embedding model's tokenizer | tiktoken, whitespace | Sizes in the units the model sees | Differs from generator tokens |
-| Reranker | Local cross-encoder (`bge-reranker-base`) | None, hosted rerankers | Free; clean on/off experiment | About a second per query on CPU |
-| Claim verifier | Local NLI cross-encoder | LLM-only | Deterministic and free | 512-token premise limit |
+| Reranker | Local cross-encoder (`ms-marco-MiniLM-L6-v2`, pinned revision, see ADR-0038) | `bge-reranker-base`, none, hosted rerankers | Free; clean on/off experiment; small enough for CPU | English-only; one to two seconds per query on one CPU thread |
+| Claim verifier | Local NLI cross-encoder (`nli-deberta-v3-xsmall`, pinned revision, see ADR-0038) | LLM-only | Deterministic and free | 512-token premise limit |
 | PDF text | pdfplumber | pypdf, PyMuPDF | MIT-licensed, layout-aware text extraction that satisfies v1's text-PDF requirements; see ADR-0019 | Lower throughput than native-library alternatives; measure extraction time during ingestion |
 | Markdown | markdown-it-py | Regex | A real parser | Dependency |
 | LLM calls | httpx against OpenAI-compatible endpoints, streaming | Vendor SDKs | One client for every provider; you learn streaming, timeouts and retries | You write retries and error mapping |
@@ -684,11 +695,11 @@ Each gate must pass, and its "Know" topics be explained out loud, before the nex
 ### Week 1, concretely
 
 - [ ] Repo: uv project, ruff, mypy, pytest, import-linter, GitHub Actions running all four.
-- [ ] Docker Compose with Postgres 16 + pgvector; write the migration runner and the first migration.
+- [ ] Docker Compose with Postgres 18 + pgvector (ADR-0020); write the migration runner and the first migration.
 - [ ] FastAPI app with `/health`, the error envelope, structured logging and a request ID middleware.
 - [ ] Domain dataclasses for Document, Chunk, EvidenceSpan, Question.
 - [ ] Download the FastAPI docs at a pinned commit; write the Markdown parser with tests.
-- [ ] Write the first 20 golden questions by hand.
+- [ ] Curate the first 20 golden questions from agent drafts (see ADR-0023).
 - [ ] Write ADR-019 onward for anything decided this week that isn't already in section 12.
 
 ## 14. Risks and open questions
