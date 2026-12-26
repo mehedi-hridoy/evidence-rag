@@ -129,7 +129,7 @@ class Settings(BaseSettings):
     google_client_id: str = ""
     # Daily limits (ADR-0069 §5) as [visitor, network, whole site], per Pacific day.
     demo_limit_questions: tuple[PositiveInt, PositiveInt, PositiveInt] = (20, 40, 150)
-    demo_limit_passages: tuple[PositiveInt, PositiveInt, PositiveInt] = (180, 270, 600)
+    demo_limit_passages: tuple[PositiveInt, PositiveInt, PositiveInt] = (170, 255, 540)
     demo_limit_files: tuple[PositiveInt, PositiveInt, PositiveInt] = (5, 10, 60)
     demo_limit_items: tuple[PositiveInt, PositiveInt, PositiveInt] = (40, 80, 1000)
     demo_questions_per_min: int = Field(default=5, ge=1)  # whole site
@@ -138,7 +138,7 @@ class Settings(BaseSettings):
     demo_max_pdf_pages: int = Field(default=40, ge=1)
     # A file that takes longer to read holds a reading lane for too long.
     demo_parse_timeout_s: float = Field(default=90.0, gt=0)
-    demo_max_passages_per_file: int = Field(default=90, ge=1)
+    demo_max_passages_per_file: int = Field(default=85, ge=1)
     demo_embed_batch: int = Field(default=20, ge=1)
     demo_embed_passages_per_min: int = Field(default=85, ge=1)
     # Ceiling of each file reader process, in every mode.

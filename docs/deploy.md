@@ -155,7 +155,7 @@ Counted per Pacific day, as `[visitor, network, whole site]`:
 | Variable | Default |
 |---|---|
 | `EVIDENCERAG_DEMO_LIMIT_QUESTIONS` (regenerating counts) | `[20,40,150]` |
-| `EVIDENCERAG_DEMO_LIMIT_PASSAGES` (new passages embedded) | `[180,270,600]` |
+| `EVIDENCERAG_DEMO_LIMIT_PASSAGES` (new passages embedded) | `[170,255,540]` |
 | `EVIDENCERAG_DEMO_LIMIT_FILES` | `[5,10,60]` |
 | `EVIDENCERAG_DEMO_LIMIT_ITEMS` (new collections and chats) | `[40,80,1000]` |
 | `EVIDENCERAG_DEMO_QUESTIONS_PER_MIN` (whole site) | `5` |
@@ -167,7 +167,7 @@ Uploads are one file at a time:
 | `EVIDENCERAG_DEMO_MAX_FILE_BYTES` | `5242880` |
 | `EVIDENCERAG_DEMO_MAX_PDF_PAGES` | `40` |
 | `EVIDENCERAG_DEMO_PARSE_TIMEOUT_S` (reading one file) | `90` |
-| `EVIDENCERAG_DEMO_MAX_PASSAGES_PER_FILE` | `90` |
+| `EVIDENCERAG_DEMO_MAX_PASSAGES_PER_FILE` | `85` |
 | `EVIDENCERAG_DEMO_EMBED_BATCH` | `20` |
 | `EVIDENCERAG_DEMO_EMBED_PASSAGES_PER_MIN` | `85` |
 
