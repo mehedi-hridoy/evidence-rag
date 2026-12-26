@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LOGIN_EXPIRED_EVENT } from "@/lib/access-key";
 import { API_BASE, getLogin } from "@/lib/api";
 import { forgetVisitor } from "@/lib/forget";
-import { newChatPath } from "@/lib/routes";
+import { PRIVACY_PATH, newChatPath } from "@/lib/routes";
 import { createVisitor, getVisitor, pendingVisitor, setDemoMode } from "@/lib/visitor";
 import { GoogleSignIn } from "@/components/google-sign-in";
 import { Welcome } from "@/components/welcome";
@@ -151,6 +151,7 @@ export function DemoGate({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(id);
   }, [welcome, clientId]);
 
+  if (pathname === PRIVACY_PATH) return children;
   if (!state) {
     return waking ? (
       <Centered>
