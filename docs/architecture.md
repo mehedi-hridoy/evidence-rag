@@ -35,8 +35,8 @@ The pages in [web](../web) only talk to the API. Their types come from its OpenA
 ## Adding a document
 
 1. **Read.** `.md`, `.txt` and `.pdf`. PDFs and large text files are read in a worker process with limits on time, memory,
-   pages and characters ([ADR-0051](adr/0051-parse-worker-and-upload-limits.md)). Pages with Bangla text go through
-   Poppler ([ADR-0054](adr/0054-poppler-for-bangla-pdfs.md)). Scanned PDFs, and Bangla in old non-Unicode fonts, are refused
+   pages and characters ([ADR-0051](adr/0051-parse-worker-and-upload-limits.md)). PDFs are read with PDFium
+   ([ADR-0071](adr/0071-pdfium-for-pdf-text.md)), pages with Bangla text with Poppler ([ADR-0054](adr/0054-poppler-for-bangla-pdfs.md)). Scanned PDFs, and Bangla in old non-Unicode fonts, are refused
    with a reason.
 2. **Store.** The text is kept with its headings. The same content twice in one collection is one document
    ([ADR-0025](adr/0025-duplicate-uploads-are-idempotent.md)).
@@ -83,7 +83,9 @@ sequenceDiagram
    makes a second list and Reciprocal Rank Fusion joins them ([ADR-0035](adr/0035-hybrid-retrieval-config-and-trace-stages.md)).
 5. **Is it about the files?** If the best match is weak, the model is asked. A general answer is marked, has no sources and is
    not checked ([ADR-0065](adr/0065-general-answers.md)). It needs `EVIDENCERAG_GENERAL_BELOW`; the local profile sets it.
-6. **Choose passages.** The best ones, in order, until the budget is full: 2,000 tokens by default, 1,000 in the local
+6. **Choose passages.** A topic can be one word or a whole chapter. Room goes to the closest passage, passages that hold a
+   rare word of the question, the section the question is about, then the rest by meaning, with short gaps filled in
+   ([ADR-0070](adr/0070-read-as-much-as-the-topic-needs.md)). The limit is 2,000 tokens by default, 1,000 in the local
    profile, because a CPU reads slowly ([ADR-0053](adr/0053-chat-context-budget-is-a-deployment-setting.md)).
 7. **Write.** Passages are labelled `[c1]`, `[c2]` and so on. The model must use only them, cite them, answer in the language of
    the question, and use one exact phrase when the answer is not there
@@ -98,7 +100,7 @@ sequenceDiagram
 11. **Keep the trace.** Every stage is stored: hits, scores, chosen passages, times, model and seed. It can be opened from the
     chat.
 
-Steps 1, 2, 5 and 8 are for chat only. Test runs leave them out, so the published results describe the plain pipeline.
+Steps 1, 2, 5 and 8, and the choice in step 6, are for chat only: a test run keeps the best passages in order. Test runs leave them out, so the published results describe the plain pipeline.
 
 ## Streaming, stopping and losing the connection
 

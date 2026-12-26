@@ -81,3 +81,16 @@ def test_a_pdf_without_chapters_says_so(migrated_db_url: str) -> None:
         conn.execute("UPDATE documents SET filename = replace(filename, '.md', '.pdf')")
     [got] = _ask(migrated_db_url, coll, RecordingLLM(), "summarise chapter 1")
     assert "cannot tell where the chapters start" in got["text"]
+
+
+def test_a_stored_citation_names_its_chapter_and_page(migrated_db_url: str) -> None:
+    with running(migrated_db_url) as srv:
+        client = srv.client()
+        conv = new_conversation(client, _book(migrated_db_url))
+        gid = send(client, conv, "tell me about chapter 2").json()["generation_id"]
+        read_events(client, gid)
+        wait_status(migrated_db_url, gid, {"completed"})
+        generation = client.get(f"/conversations/{conv}/messages").json()["items"][1]["generation"]
+    places = [c["location"] for c in generation["citations"] if c["chunk_id"]]
+    assert places
+    assert all("Chapter 2: Pins, page 2" in place for place in places)

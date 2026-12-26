@@ -6,6 +6,7 @@ from uuid import UUID
 from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 
+from evidencerag.core.location import describe_location
 from evidencerag.domain.conversation import Citation, Generation, GenerationStatus
 from evidencerag.domain.ids import (
     ChunkId,
@@ -158,7 +159,10 @@ async def insert_citations(
 
 CITATION_SELECT = (
     "SELECT ci.generation_id, ci.sentence_idx, ci.sentence_start, ci.sentence_end, ci.marker,"
-    " ci.chunk_id, ch.document_id, d.filename, ch.start_char, ch.end_char, ci.verdict"
+    " ci.chunk_id, ch.document_id, d.filename, ch.start_char, ch.end_char, ci.verdict,"
+    " (SELECT jsonb_agg(s -> 'heading_path' ORDER BY (s ->> 'start')::int)"
+    " FROM jsonb_array_elements(d.sections) s"
+    " WHERE (s ->> 'start')::int < ch.end_char AND (s ->> 'end')::int > ch.start_char)"
     " FROM citations ci LEFT JOIN chunks ch ON ch.id = ci.chunk_id"
     " LEFT JOIN documents d ON d.id = ch.document_id"
 )
@@ -177,6 +181,7 @@ def to_citation(row: TupleRow) -> Citation:
         start_char=row[8],
         end_char=row[9],
         verdict=row[10],
+        location=describe_location(row[11] or []),
     )
 
 

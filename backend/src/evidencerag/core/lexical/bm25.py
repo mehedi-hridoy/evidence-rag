@@ -76,21 +76,41 @@ class Bm25Index:
                 postings.setdefault(term, []).append((i, tf))
         return cls(tuple(c for c, _ in docs), tuple(lengths), postings, stopwords)
 
-    def lacks_a_word_of(self, text: str) -> bool:
-        """True when a content word of ``text`` is hardly in the passages: in fewer than 1 to 3,
-        growing with their number. Without content words only plain arithmetic is True."""
+    @staticmethod
+    def _content_words(text: str) -> set[str]:
         skipped = {t for w in QUESTION_WORDS for t in tokenize(w)}
-        words = {
+        return {
             t
             for t in tokenize(text, stopwords="english")
             if t not in skipped
             and not any(c.isdigit() for c in t)
             and len(t) >= (2 if has_bengali(t) else 3)
         }
+
+    def rare_words(self, text: str, *, most: int = 3) -> list[tuple[ChunkId, ...]]:
+        """The passages of each content word of ``text`` that at most ``most`` of them hold."""
+        out = []
+        for word in sorted(self._content_words(text)):
+            found = {i for term in self._forms(word) for i, _ in self._postings[term]}
+            if 0 < len(found) <= most:
+                out.append(tuple(self._ids[i] for i in sorted(found)))
+        return out
+
+    def _forms(self, word: str) -> list[str]:
+        if not has_bengali(word):
+            return [word] if word in self._postings else []
+        stem = _stem(word)
+        return [term for term in self._postings if term.startswith(stem)]
+
+    def mostly_lacks(self, text: str) -> bool:
+        """True when at least half of the content words of ``text`` are hardly in the passages: in
+        fewer than 1 to 3, growing with their number. One missing word means little: people say
+        "sun" for "sunlight" (ADR-0070). Without content words only plain arithmetic is True."""
+        words = self._content_words(text)
         if not words:
             return _ARITHMETIC.search(text) is not None
         enough = min(3, 1 + self.n_docs // 500)
-        return any(self._passages_with(w) < enough for w in words)
+        return 2 * sum(self._passages_with(w) < enough for w in words) >= len(words)
 
     def _passages_with(self, word: str) -> int:
         stem = _stem(word)

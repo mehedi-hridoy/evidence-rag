@@ -101,15 +101,16 @@ def _flate_bomb(mib: int) -> bytes:
     return buf.getvalue()
 
 
-@pytest.mark.parametrize("limit_mib", [300, 1024])
-def test_a_small_pdf_that_expands_hugely_is_a_clean_rejection(
-    monkeypatch: pytest.MonkeyPatch, limit_mib: int
+def test_a_small_pdf_that_expands_hugely_only_stops_its_worker(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(ingest, "PARSE_MEMORY_BYTES", limit_mib * 1024 * 1024)
-    data = _flate_bomb(25)
-    assert len(data) < 200_000
-    with pytest.raises(ParseFailed, match="too much memory"):
+    """PDFium ends its process when memory runs out (ADR-0071). The next file is read as usual."""
+    monkeypatch.setattr(ingest, "PARSE_MEMORY_BYTES", 128 * 1024 * 1024)
+    data = _flate_bomb(100)
+    assert len(data) < 500_000
+    with pytest.raises((ParseFailed, ParserUnavailable)):
         _parse(pdf.parse, data)
+    assert _parse(pdf.parse, make_pdf(["still works"])).text == "still works"
 
 
 def test_a_dead_worker_is_the_servers_fault_and_is_logged(
