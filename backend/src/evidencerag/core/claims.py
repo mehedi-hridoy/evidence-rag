@@ -13,6 +13,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
+from evidencerag.core.lexical.tokenize import tokenize
 from evidencerag.domain.conversation import Citation
 from evidencerag.domain.retrieval import ContextChunk
 
@@ -115,6 +116,20 @@ def parse_citations(text: str) -> list[CitationRef]:
                     )
                 )
     return refs
+
+
+def forgotten_citation(text: str, chunks: Sequence[ContextChunk]) -> str | None:
+    """The marker of the first passage that holds the last sentence word for word, if that sentence
+    has no citation (ADR-0073). Models leave it out now and then. Left alone: short sentences, whose
+    words are found anywhere, and a line that is over or a table row, where no marker can follow."""
+    spans = split_sentences(text)
+    if not spans or text.endswith("\n"):
+        return None
+    last = text[slice(*spans[-1])]
+    if "|" in last or _GROUP_RE.search(last) or len(set(tokenize(last, stopwords="english"))) < 3:
+        return None
+    words = f" {' '.join(tokenize(last))} "
+    return next((c.marker for c in chunks if words in f" {' '.join(tokenize(c.text))} "), None)
 
 
 def strip_markers(text: str) -> str:

@@ -93,7 +93,9 @@ sequenceDiagram
 8. **Look again before refusing.** On that phrase, the next unseen passages are read once, found by meaning and keywords
    together, and if needed with the question translated into the language of the documents
    ([ADR-0062](adr/0062-a-second-look-before-refusing.md), [ADR-0063](adr/0063-search-again-in-the-language-of-the-documents.md)).
-9. **Cite.** The answer is split into sentences, and each `[cN]` is tied to its sentence and passage.
+9. **Cite.** The answer is split into sentences, and each `[cN]` is tied to its sentence and passage. If the model forgot
+   the last one, the passage that holds the sentence word for word is cited
+   ([ADR-0073](adr/0073-a-citation-the-model-forgot.md)).
 10. **Check.** An entailment model compares each sentence with its passage: supported, supported by another passage, not
     supported, or no citation ([ADR-0052](adr/0052-claim-check-scores-passage-windows.md),
     [ADR-0055](adr/0055-claim-windows-skip-headings.md)). If time runs out, the answer is shown unchecked.

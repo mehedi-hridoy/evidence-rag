@@ -64,3 +64,14 @@ it("a check that did not finish is not a pass", async () => {
   expect(box.textContent).toContain("could not be checked");
   expect(box.textContent).not.toContain("backed");
 });
+
+it("shortens a title that is a whole paragraph", async () => {
+  const long = { ...trace, chunks: { ...trace.chunks, a: chunk(5, "word ".repeat(40)) } } as unknown as TraceView;
+  vi.mocked(getTrace).mockResolvedValueOnce(long);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HowFound traceId="v" cited={new Set()} flagged={0} onOpen={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findByRole("region")).textContent).toMatch(/about “(word ){13}word...”/);
+});
