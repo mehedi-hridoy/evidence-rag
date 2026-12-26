@@ -19,7 +19,8 @@ pytestmark = pytest.mark.integration
 
 def test_event_has_verdicts_and_reload_returns_them(migrated_db_url: str) -> None:
     coll = seed_index(migrated_db_url)
-    with running(migrated_db_url, verifier="fake") as srv:
+    llm = FakeLLMClient(answer="Path parameters capture values from the [c1].")
+    with running(migrated_db_url, verifier="fake", llm=llm) as srv:  # type: ignore[arg-type]
         client = srv.client()
         conv = new_conversation(client, coll)
         gid = str(send(client, conv, "How do path parameters work?").json()["generation_id"])
@@ -29,7 +30,7 @@ def test_event_has_verdicts_and_reload_returns_them(migrated_db_url: str) -> Non
         assert final.data["verifier"] == "fake" and "error" not in final.data
         sentences = final.data["sentences"]
         assert sentences and all(s["verdict"] == "supported" for s in sentences)
-        assert all(s["chunk_id"] for s in sentences)  # the fake LLM quotes its cited chunk
+        assert all(s["chunk_id"] for s in sentences)  # the answer quotes passage c1
         wait_status(migrated_db_url, gid, {"completed"})
 
         gen = client.get(f"/conversations/{conv}/messages").json()["items"][1]["generation"]
