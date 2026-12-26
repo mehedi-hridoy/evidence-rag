@@ -28,4 +28,22 @@ describe("reflow", () => {
     expect(rest).toEqual([]);
     expect(text.slice(span.start, span.end)).toMatch(/^A Trojan’s power .* come from within\.$/);
   });
+  it("keeps the rows of a table apart, so that one row can be marked", () => {
+    const table = `Savings account 500 taka every year 4.5 percent interest rate
+Current account 900 taka every year no interest is paid at all
+Student account 0 taka every year 3.5 percent interest rate`;
+    expect(reflow(table)).toBe(table);
+    const [span] = evidenceSpans(reflow(table), ["The student account costs 0 taka every year and pays 3.5 percent interest."]);
+    expect(table.slice(span.start, span.end)).toBe("Student account 0 taka every year 3.5 percent interest rate");
+  });
+  it.each([
+    "It starts by itself and does not need any help from the person who runs it.\nTrojans\nA Trojan's power lies in the trust of the people who open it.",
+    "ভাড়াটিয়া প্রতি মাসের সাত তারিখের মধ্যে ভাড়া ব্যাংকের মাধ্যমে পরিশোধ করবেন।\nজামানত\nদুই মাসের ভাড়ার সমান টাকা জামানত হিসেবে আগে দিতে হবে।",
+  ])("keeps a heading after a long last line", (text) => {
+    expect(reflow(text)).toBe(text);
+  });
+  it("joins the lines of a Bangla paragraph", () => {
+    const text = "ভাড়াটিয়া প্রতি মাসের সাত তারিখের মধ্যে ভাড়া ব্যাংকের\nমাধ্যমে পরিশোধ করবেন এবং রসিদ নিজের কাছে রাখবেন।";
+    expect(reflow(text)).toBe(text.replace("\n", " "));
+  });
 });

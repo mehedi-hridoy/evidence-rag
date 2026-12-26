@@ -1,9 +1,9 @@
-import type { Source } from "@/lib/chat-model";
+import { splitCitations, type Source } from "@/lib/chat-model";
 
 /** The files an answer cites, each with the chapter and page of its passages. */
 export function SourceList({ text, sources, onOpen }: { text: string; sources: Record<string, Source>; onOpen: (s: Source) => void }) {
   const files = new Map<string, Source[]>();
-  for (const marker of new Set(text.match(/\bc\d+\b/g) ?? [])) {
+  for (const marker of new Set(splitCitations(text).flatMap((p) => (p.kind === "cite" ? p.markers : [])))) {
     const s = Object.hasOwn(sources, marker) ? sources[marker] : undefined;
     if (!s?.filename || s.document_id === null || !s.location) continue;
     files.set(s.filename, [...(files.get(s.filename) ?? []), s]);

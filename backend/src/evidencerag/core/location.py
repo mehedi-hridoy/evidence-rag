@@ -16,7 +16,7 @@ def describe_location(paths: Sequence[Sequence[str]]) -> str | None:
     first, last = found[0], found[-1]
     a, b = _PAGE.fullmatch(first[-1]), _PAGE.fullmatch(last[-1])
     if a is None or b is None:
-        return first[-1] if first == last else f"{first[-1]} to {last[-1]}"
+        return first[-1] if first[-1] == last[-1] else f"{first[-1]} to {last[-1]}"
     start = ", ".join((*first[:-1], f"page {a[1]}"))
     if first == last:
         return start

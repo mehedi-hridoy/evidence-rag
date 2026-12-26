@@ -16,6 +16,7 @@ from evidencerag.core.location import describe_location
         ([("Page 1",), ("Viruses", "Page 2")], "page 1 to Viruses, page 2"),
         ([("Agreement", "Rent")], "Rent"),
         ([(), ("Agreement", "Rent"), ("Agreement", "Bills")], "Rent to Bills"),
+        ([("Loans", "Overview"), ("Cards", "Overview")], "Overview"),
         ([("ভাড়া",)], "ভাড়া"),
     ],
 )
