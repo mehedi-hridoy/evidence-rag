@@ -23,7 +23,7 @@ cd web && npm ci && npm run dev              # http://localhost:3000
 ```
 
 This uses a fake language model and fake embeddings: everything works, but the answers are placeholders. For real
-ones see [Run it](README.md#run-it).
+ones see [Run it](README.md#run-it-yourself).
 
 ## Checks
 

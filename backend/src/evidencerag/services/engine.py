@@ -40,6 +40,7 @@ from evidencerag.core.language import is_banglish, text_language
 from evidencerag.core.llm import LLMClient, LLMError, Message, Usage
 from evidencerag.core.overview import spread
 from evidencerag.core.retrieval.rrf import rrf
+from evidencerag.core.retrieval.scope import Chosen, choose
 from evidencerag.core.rewrite import (
     build_rewrite_prompt,
     build_translation_prompt,
@@ -53,7 +54,7 @@ from evidencerag.domain.answer import (
 )
 from evidencerag.domain.canonical import canonical_json, sha256_hex
 from evidencerag.domain.conversation import Turn
-from evidencerag.domain.ids import DocumentId
+from evidencerag.domain.ids import ChunkId, DocumentId
 from evidencerag.domain.index_build import IndexBuild
 from evidencerag.domain.pipeline import ChatConfig
 from evidencerag.domain.retrieval import ContextChunk, Hit, Reranker
@@ -253,6 +254,42 @@ async def _read_across(
     return nothing_ranked, ranked, len(picked) < len(passages)
 
 
+@dataclass(frozen=True, slots=True)
+class _Reading:
+    ranked: list[ContextChunk]
+    why: dict[ChunkId, str]
+    places: dict[ChunkId, int]
+
+
+async def _choose_what_to_read(
+    deps: EngineDeps, config: ChatConfig, build: IndexBuild, query: str, retrieved: Retrieved
+) -> _Reading | None:
+    """The passages to read, then the rest of the ranking; and why each was chosen (ADR-0070).
+    None on any failure: the ranking alone is a good answer too."""
+    try:
+        async with deps.pool.connection() as conn:
+            index = await deps.lexical.get(conn, build.id, "none")
+            passages = await chunks_repo.outline(conn, build.id)
+
+            def work() -> list[Chosen]:
+                ranking = [h.chunk_id for h in retrieved.hits]
+                rare = index.rare_words(query)
+                return choose(query, passages, ranking, rare, budget=config.budget_tokens)
+
+            chosen = await asyncio.to_thread(work)
+            why: dict[ChunkId, str] = {c.id: c.reason for c in chosen}
+            score = {h.chunk_id: h.score for h in retrieved.hits}
+            order = [c.id for c in chosen] + [c for c in score if c not in why]
+            hits = [
+                Hit(chunk_id=c, rank=n, score=score.get(c, 0.0)) for n, c in enumerate(order, 1)
+            ]
+            ranked = await chunks_repo.load_context(conn, hits)
+        return _Reading(ranked, why, {p.id: i for i, p in enumerate(passages)})
+    except Exception:
+        logger.warning("choosing passages failed; using the ranking", exc_info=True)
+        return None
+
+
 async def answer_question(
     deps: EngineDeps,
     *,
@@ -317,7 +354,7 @@ async def answer_question(
                 ranked = await chunks_repo.load_context(conn, retrieved.hits)
             except LookupError as exc:
                 raise EngineError(str(exc)) from exc
-        # A distinctive word of the question that is in the files outweighs the model's guess.
+        # Words of the question that are in the files outweigh the model's guess.
         general = chat_rules and await _is_general(
             deps,
             config,
@@ -326,7 +363,7 @@ async def answer_question(
             filenames,
             bare=is_bare_topic(question) and is_bare_topic(query),
         )
-        if general and await _lacks_a_word(deps, build, query):
+        if general and await _mostly_missing(deps, build, query):
             async with aclosing(
                 _answer_generally(
                     deps, config, retrieved, rewrite, rewrite_call, question, query, kept, seed, t0
@@ -358,6 +395,11 @@ async def answer_question(
                         lexical=deps.lexical,
                     )
                     ranked = await chunks_repo.load_context(conn, retrieved.hits)
+    reading: _Reading | None = None
+    if chat_rules and not overview and config.retrieval.retriever == "vector" and ranked:
+        reading = await _choose_what_to_read(deps, config, build, query, retrieved)
+        if reading is not None:
+            ranked = reading.ranked
     rerank_stage: RerankStage | None = None
     rr = config.retrieval.rerank
     if rr is not None and rr.enabled and not overview:
@@ -414,6 +456,11 @@ async def answer_question(
             dropped_turns=dropped,
             tokens=sum(c.token_count for c in selected),
             dropped_message_ids=dropped_ids,
+            reasons=()
+            if reading is None
+            else tuple(reading.why.get(c.chunk_id, "meaning") for c in selected),
+            places=() if reading is None else tuple(reading.places[c.chunk_id] for c in selected),
+            passages=0 if reading is None else len(reading.places),
         ),
         chunks=selected,
         candidates=tuple(ranked),
@@ -568,11 +615,11 @@ async def _is_general(
     return is_general(done.text)
 
 
-async def _lacks_a_word(deps: EngineDeps, build: IndexBuild, query: str) -> bool:
+async def _mostly_missing(deps: EngineDeps, build: IndexBuild, query: str) -> bool:
     try:
         async with deps.pool.connection() as conn:
             index = await deps.lexical.get(conn, build.id, "none")
-        return await asyncio.to_thread(index.lacks_a_word_of, query)
+        return await asyncio.to_thread(index.mostly_lacks, query)
     except Exception:
         logger.warning("word check failed; searching the files", exc_info=True)
         return False
@@ -753,6 +800,9 @@ async def _look_further(
             before.context,
             chunks=tuple(c.chunk_id for c in chosen),
             tokens=sum(c.token_count for c in chosen),
+            reasons=("second_look",) * len(chosen),
+            places=(),
+            passages=0,
             history_turns=len(kept),
             dropped_turns=before.context.dropped_turns + len(history) - len(kept),
             dropped_message_ids=(

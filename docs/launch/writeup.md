@@ -139,5 +139,5 @@ for the sentence check (#145), and a public deployment.
 
 ## Try it
 
-The [README](../../README.md#run-it) runs it locally with a real embedder and a local
+The [README](../../README.md#run-it-yourself) runs it locally with a real embedder and a local
 model, and no paid service.

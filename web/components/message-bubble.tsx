@@ -13,7 +13,7 @@ import {
   SearchX,
 } from "lucide-react";
 import { listGenerations } from "@/lib/api";
-import { fromApiMessage, isAbstain, type ChatMessage, type Source } from "@/lib/chat-model";
+import { fromApiMessage, isAbstain, splitCitations, type ChatMessage, type Source } from "@/lib/chat-model";
 import { citingSentences } from "@/lib/evidence";
 import { langAttr } from "@/lib/lang";
 import { SUMMARISE } from "@/components/chat-guide";
@@ -23,6 +23,7 @@ import { traceHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { MarkdownText } from "@/components/markdown-text";
 import { SourceList } from "@/components/source-list";
+import { HowFound } from "@/components/how-found";
 
 /**
  * Browse the generations kept by regenerate. `position` counts from the oldest (1) to the newest.
@@ -162,6 +163,7 @@ export const MessageBubble = memo(function MessageBubble({
 }) {
   const demo = useDemo();
   const shown = useOlderGeneration(m);
+  const [steps, setSteps] = useState(false);
   const view = shown.view;
   const abstain = isAbstain(view) && view.status !== "streaming";
   const open = useCallback(
@@ -322,12 +324,30 @@ export const MessageBubble = memo(function MessageBubble({
               </button>
             </span>
           )}
+          {view.traceId && view.finishReason !== "small_talk" && view.finishReason !== "general" && (
+            <button
+              type="button"
+              aria-expanded={steps}
+              className="h-8 rounded-lg px-2 text-sm hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500"
+              onClick={() => setSteps(!steps)}
+            >
+              How this was found
+            </button>
+          )}
           {view.traceId && !demo && (
             <Link href={traceHref(view.traceId)} className={action} aria-label="Trace" title="Trace">
               <Activity className="h-4 w-4" />
             </Link>
           )}
         </div>
+      )}
+      {steps && view.traceId && view.status !== "streaming" && (
+        <HowFound
+          traceId={view.traceId}
+          cited={new Set(splitCitations(view.text).flatMap((p) => (p.kind === "cite" ? p.markers : [])))}
+          flagged={view.unsupported.length}
+          onOpen={open}
+        />
       )}
     </div>
   );

@@ -56,3 +56,5 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0067: Gemini for the Public Demo](0067-gemini-for-the-public-demo.md)
 - [ADR-0068: The Router Is Told When a Message Is Only a Name](0068-a-bare-name-the-files-do-not-have.md)
 - [ADR-0069: Private Spaces, Daily Limits and Optional Login for the Public Demo](0069-private-spaces-limits-and-login-for-the-public-demo.md)
+- [ADR-0070: Read as Much as the Topic Needs](0070-read-as-much-as-the-topic-needs.md)
+- [ADR-0071: PDFium for PDF Text](0071-pdfium-for-pdf-text.md)

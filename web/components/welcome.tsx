@@ -49,7 +49,7 @@ export function Welcome({ children }: { children: ReactNode }) {
         <a className={link} href={`${REPO}#how-it-works`}>
           How it works
         </a>
-        <a className={link} href={`${REPO}#measured-results`}>
+        <a className={link} href={`${REPO}#the-problem-it-works-on`}>
           Test results
         </a>
         <Link className={link} href={PRIVACY_PATH}>

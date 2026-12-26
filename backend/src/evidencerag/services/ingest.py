@@ -1,8 +1,7 @@
 """Upload ingestion: parse and hash off the event loop, then store the batch atomically.
 
-PDFs and large text files are read in a worker process. pdfminer is pure Python, so in a thread it
-holds the GIL and every other request, including answer streams, slows down by two orders of
-magnitude; a process also lets memory and time be capped (ADR-0051).
+PDFs and large text files are read in a worker process. A hostile PDF can stop only that process,
+other requests stay fast while it works, and its memory and time are capped (ADR-0051).
 """
 
 import hashlib
@@ -212,7 +211,8 @@ async def _parse(
     except (anyio.BrokenWorkerProcess, OSError) as exc:
         logger.error("parse worker failed (%d bytes, %s lane)", len(data), lane, exc_info=True)
         raise ParserUnavailable(
-            f"The server could not read {filename!r} because its file reader stopped; try again"
+            f"The server could not read {filename!r} because its file reader stopped. "
+            "Try again, or a smaller file"
         ) from exc
 
 
