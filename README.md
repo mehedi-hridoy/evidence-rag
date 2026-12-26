@@ -266,6 +266,7 @@ decides what goes to production. Decision records say who accepted them.
 Render, PostgreSQL on Neon, and Google's Gemini for the answers.
 
 - Each visitor gets a private space without signing up. Daily limits apply, and files and chats are deleted after about a week.
+  Signing in with Google is optional: it keeps them for about 30 days and opens them on other devices.
 - Questions and files are sent to Google, which may use them to train its AI. Do not upload anything private.
 - On a small free server the first answer can take about ten seconds, later ones a few seconds.
 
