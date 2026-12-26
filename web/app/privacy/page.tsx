@@ -45,7 +45,7 @@ export default function PrivacyPage() {
           </li>
         </ul>
       </Part>
-      <Part title="If you sign in with Google">
+      <Part title="Google sign-in">
         <p>
           The first page loads the sign-in button from Google. So Google sees your network address and browser
           even if you do not sign in, and may use its own cookies.
