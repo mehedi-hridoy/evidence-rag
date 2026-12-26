@@ -22,6 +22,7 @@ import { useDemo } from "@/components/demo-gate";
 import { traceHref } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { MarkdownText } from "@/components/markdown-text";
+import { SourceList } from "@/components/source-list";
 
 /**
  * Browse the generations kept by regenerate. `position` counts from the oldest (1) to the newest.
@@ -204,6 +205,7 @@ export const MessageBubble = memo(function MessageBubble({
       ) : view.status === "streaming" ? (
         <Waiting passages={Object.keys(view.sources).length} />
       ) : null}
+      {view.status !== "streaming" && <SourceList text={view.text} sources={view.sources} onOpen={open} />}
       {abstain && (
         <div className="mt-3 text-sm">
           <p className="text-muted">

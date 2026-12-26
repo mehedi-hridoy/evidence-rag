@@ -116,7 +116,7 @@ function Anchor({ href, children }: ComponentProps<"a">) {
         type="button"
         disabled={!resolvable}
         aria-pressed={activeMarker === marker}
-        title={resolvable ? (src.filename ?? "Show source") : "Source not available"}
+        title={resolvable ? ([src.filename, src.location].filter(Boolean).join(", ") || "Show source") : "Source not available"}
         className={cn(
           chipClass,
           !resolvable && "opacity-50",

@@ -169,6 +169,8 @@ export interface ApiCitation {
   start_char: number | null;
   end_char: number | null;
   verdict: string | null;
+  /** "Viruses, page 5"; null for a text without pages or headings. */
+  location?: string | null;
 }
 export type ApiLanguage = "en" | "bn" | "other";
 export interface ApiGeneration {

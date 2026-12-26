@@ -167,6 +167,7 @@ class CitationOut(BaseModel):
     start_char: int | None
     end_char: int | None
     verdict: str | None
+    location: str | None  # pages and chapter of a PDF, else the heading
 
 
 class GenerationOut(BaseModel):

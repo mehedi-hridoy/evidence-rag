@@ -64,6 +64,7 @@ class Citation:
     start_char: int | None = None
     end_char: int | None = None
     verdict: str | None = None
+    location: str | None = None  # "Viruses, page 5"; set when read back, not stored
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
