@@ -1,4 +1,6 @@
+import Link from "next/link";
 import type { ReactNode } from "react";
+import { PRIVACY_PATH } from "@/lib/routes";
 
 export const REPO = "https://github.com/mehedi-hridoy/evidence-rag";
 const link = "underline underline-offset-4 hover:text-foreground focus-visible:outline-2 focus-visible:outline-neutral-500";
@@ -50,6 +52,9 @@ export function Welcome({ children }: { children: ReactNode }) {
         <a className={link} href={`${REPO}#measured-results`}>
           Test results
         </a>
+        <Link className={link} href={PRIVACY_PATH}>
+          Privacy
+        </Link>
       </nav>
     </main>
   );
