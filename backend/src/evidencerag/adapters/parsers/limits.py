@@ -36,7 +36,7 @@ def parse_within(parser: Parser, data: bytes, memory_bytes: int) -> ParsedDocume
 
 
 def _out_of_memory(exc: BaseException | None) -> bool:
-    """A MemoryError anywhere behind ``exc``: parsers and pdfplumber wrap it more than once."""
+    """A MemoryError anywhere behind ``exc``: parsers wrap it more than once."""
     seen: set[int] = set()
     todo = [exc]
     while todo:

@@ -9,6 +9,8 @@ export interface Source {
   start_char: number | null;
   end_char: number | null;
   heading_path?: string[];
+  /** "Viruses, page 5", from the stored answer. */
+  location?: string | null;
   /** Set when a citation is opened: the answer sentences that cite this source. */
   claims?: string[];
 }
@@ -165,6 +167,7 @@ export function citationsToSources(cs: ApiCitation[]): Record<string, Source> {
       filename: c.filename,
       start_char: c.start_char,
       end_char: c.end_char,
+      location: c.location,
     };
   }
   return out;

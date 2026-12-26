@@ -10,6 +10,7 @@ from psycopg import AsyncConnection
 from psycopg.rows import TupleRow
 from psycopg.types.json import Jsonb
 
+from evidencerag.core.retrieval.scope import Passage
 from evidencerag.domain.chunk import Chunk
 from evidencerag.domain.ids import ChunkId, DocumentId, IndexBuildId
 from evidencerag.domain.retrieval import ContextChunk, Hit
@@ -148,6 +149,19 @@ async def in_reading_order(
         (build_id, list(document_ids)),
     )
     return [PassageRow(ChunkId(r[0]), r[1], r[2]) for r in await cur.fetchall()]
+
+
+async def outline(conn: Conn, build_id: UUID) -> list[Passage]:
+    """Every passage of the build in reading order, without its text."""
+    cur = await conn.execute(
+        "SELECT id, document_id, token_count, heading_path FROM chunks WHERE build_id = %s"
+        " ORDER BY document_id, ord",
+        (build_id,),
+    )
+    return [
+        Passage(id=ChunkId(r[0]), document=DocumentId(r[1]), tokens=r[2], path=tuple(r[3]))
+        for r in await cur.fetchall()
+    ]
 
 
 async def load_context(conn: Conn, hits: Sequence[Hit]) -> list[ContextChunk]:

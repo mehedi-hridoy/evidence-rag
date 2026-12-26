@@ -621,6 +621,8 @@ export interface components {
             end_char: number | null;
             /** Filename */
             filename: string | null;
+            /** Location */
+            location: string | null;
             /** Marker */
             marker: string;
             /** Sentence End */
