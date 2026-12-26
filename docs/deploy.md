@@ -155,7 +155,7 @@ Counted per Pacific day, as `[visitor, network, whole site]`:
 | Variable | Default |
 |---|---|
 | `EVIDENCERAG_DEMO_LIMIT_QUESTIONS` (regenerating counts) | `[20,40,150]` |
-| `EVIDENCERAG_DEMO_LIMIT_PASSAGES` (new passages embedded) | `[120,180,480]` |
+| `EVIDENCERAG_DEMO_LIMIT_PASSAGES` (new passages embedded) | `[170,255,540]` |
 | `EVIDENCERAG_DEMO_LIMIT_FILES` | `[5,10,60]` |
 | `EVIDENCERAG_DEMO_LIMIT_ITEMS` (new collections and chats) | `[40,80,1000]` |
 | `EVIDENCERAG_DEMO_QUESTIONS_PER_MIN` (whole site) | `5` |
@@ -167,9 +167,9 @@ Uploads are one file at a time:
 | `EVIDENCERAG_DEMO_MAX_FILE_BYTES` | `5242880` |
 | `EVIDENCERAG_DEMO_MAX_PDF_PAGES` | `40` |
 | `EVIDENCERAG_DEMO_PARSE_TIMEOUT_S` (reading one file) | `90` |
-| `EVIDENCERAG_DEMO_MAX_PASSAGES_PER_FILE` | `60` |
+| `EVIDENCERAG_DEMO_MAX_PASSAGES_PER_FILE` | `85` |
 | `EVIDENCERAG_DEMO_EMBED_BATCH` | `20` |
-| `EVIDENCERAG_DEMO_EMBED_PASSAGES_PER_MIN` | `60` |
+| `EVIDENCERAG_DEMO_EMBED_PASSAGES_PER_MIN` | `85` |
 
 `EVIDENCERAG_PARSE_MEMORY_MB` (default `1024`, in every mode) caps each process that reads a
 PDF or a large text file. There can be two at once, so on a 512 MB server set `128`.

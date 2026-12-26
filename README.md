@@ -72,7 +72,9 @@ No RAG framework is used. Vectors are compared by pgvector inside PostgreSQL; ev
 | Language model and vectors | Gemini online; Qwen and e5 when run locally | Google AI |
 | Tests on every pull request | pytest, Vitest, Playwright | GitHub Actions |
 
-All of it is on free plans, so the API has a tenth of a CPU and daily limits apply. Each visitor gets a private
+All of it is on free plans, so the API has a tenth of a CPU and daily limits apply. Even so, in
+[a live test](docs/adr/0072-longer-files-in-the-public-demo.md) a 21-page PDF was ready for questions 13 seconds after the
+upload began, and the first words of an answer came after about 2 seconds. Each visitor gets a private
 space without an account. **Files and questions go to Google, which may use them to train its AI: do not upload
 anything private.** They are deleted after about a week, or 30 days if you sign in.
 

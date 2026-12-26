@@ -118,7 +118,7 @@ class PassageCap:
         """CPU-bound. The file's passage keys; raises TooLongForDemo."""
         passages = self._hashes(parsed.text, parsed.sections)
         if len(passages) > self.max_passages:
-            # About 12 pages of English to 60 passages (ADR-0069).
+            # About 12 pages of English to 60 passages (ADR-0069, ADR-0072).
             pages = max(1, self.max_passages // 5)
             raise TooLongForDemo(
                 f"The demo takes files of at most {self.max_passages} passages (about {pages}"
