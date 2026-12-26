@@ -69,3 +69,19 @@ def test_uncited_sentence_gets_sentinel_row_and_flag(migrated_db_url: str) -> No
         assert got == [("", None, "uncited")]
         gen = client.get(f"/conversations/{conv}/messages").json()["items"][1]["generation"]
         assert gen["citations"][0]["verdict"] == "uncited"
+
+
+def test_a_forgotten_citation_is_added_and_checked(migrated_db_url: str) -> None:
+    coll = seed_index(migrated_db_url)
+    llm = FakeLLMClient(answer="Path parameters capture values from the")  # the file's own words
+    with running(migrated_db_url, verifier="fake", llm=llm) as srv:  # type: ignore[arg-type]
+        client = srv.client()
+        conv = new_conversation(client, coll)
+        gid = str(send(client, conv, "How do path parameters work?").json()["generation_id"])
+        frames = read_events(client, gid)
+        streamed = "".join(f.data["text"] for f in frames if f.event == "message.delta")
+        assert streamed.endswith(" [c1]")
+        wait_status(migrated_db_url, gid, {"completed"})
+        gen = client.get(f"/conversations/{conv}/messages").json()["items"][1]["generation"]
+        assert gen["text"] == streamed
+        assert [c["verdict"] for c in gen["citations"]] == ["supported"]

@@ -59,3 +59,4 @@ Accepted ADRs are never edited; a changed decision gets a new ADR that supersede
 - [ADR-0070: Read as Much as the Topic Needs](0070-read-as-much-as-the-topic-needs.md)
 - [ADR-0071: PDFium for PDF Text](0071-pdfium-for-pdf-text.md)
 - [ADR-0072: Longer Files in the Public Demo](0072-longer-files-in-the-public-demo.md)
+- [ADR-0073: A Citation the Model Forgot](0073-a-citation-the-model-forgot.md)

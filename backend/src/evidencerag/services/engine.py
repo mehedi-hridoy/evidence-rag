@@ -16,7 +16,7 @@ from evidencerag.adapters.storage import chunks as chunks_repo
 from evidencerag.adapters.storage import documents as documents_repo
 from evidencerag.adapters.storage.db import Pool
 from evidencerag.core.books import Chapter, book_passages, chapters_of, introduction
-from evidencerag.core.claims import strip_markers
+from evidencerag.core.claims import forgotten_citation, strip_markers
 from evidencerag.core.context import (
     GENERATION_RESERVE_TOKENS,
     ContextOverflow,
@@ -876,6 +876,11 @@ async def _generate(
     finish_reason = "length" if looping else (final and final.finish_reason) or "stop"
     if partial and finish_reason != "length":
         finish_reason = OVERVIEW_PARTIAL
+    if stop_loops and finish_reason == "stop" and not is_abstention(text):  # chat only
+        marker = forgotten_citation(text, prepared.chunks)
+        if marker is not None:
+            text += f" [{marker}]"
+            yield TextDelta(text=f" [{marker}]")
     yield Answered(
         text=text,
         finish_reason=finish_reason,

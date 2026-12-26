@@ -18,13 +18,16 @@ const LOOK: Record<Reason, { title: string; color: string }> = {
 };
 const look = (r: Reason | null) => (r ? LOOK[r] : { title: "Read", color: "bg-viz-3" });
 
+/** A PDF without bookmarks can give a whole paragraph as its title. */
+const short = (t: string) => (t.length > 70 ? `${t.slice(0, 70).trimEnd()}...` : t);
+
 function explain(reason: Reason, f: Found): string {
   const reads = f.reads.filter((r) => r.reason === reason);
   const titles = [...new Set(reads.map((r) => r.heading).filter(Boolean))];
   switch (reason) {
     case "section":
       return titles.length === 1
-        ? `The question is about “${titles[0]}”, so as much of that part as fits was read.`
+        ? `The question is about “${short(titles[0] ?? "")}”, so as much of that part as fits was read.`
         : "The question is about one part of the document, so as much of that part as fits was read.";
     case "word":
       return "A word of the question is in only a few places. Those were read, however different the rest is.";
