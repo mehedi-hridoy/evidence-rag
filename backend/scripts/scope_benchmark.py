@@ -146,7 +146,7 @@ def main() -> None:
 
             words = index.rare_words(q)
             systems = {
-                "dense 2000 (live today)": cut(dense, tokens, 2000),
+                "dense 2000 (before)": cut(dense, tokens, 2000),
                 "dense 5000": cut(dense, tokens, 5000),
                 "hybrid RRF 5000": cut(hybrid, tokens, 5000),
                 "ours 5000": [c.id for c in choose(q, passages, dense, words, budget=5000)],

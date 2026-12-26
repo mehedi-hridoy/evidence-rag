@@ -188,6 +188,8 @@ A database provider's history or backups keep deleted rows until their own reten
 - `EVIDENCERAG_WARMUP_ENABLED=false`: no model calls at every start.
 - Use a new, empty Neon database, and its **direct** connection string, not the pooled one (the
   API keeps its own pool and holds session locks, which a transaction pooler breaks).
+- `EVIDENCERAG_LLM_FIRST_TOKEN_TIMEOUT_S=6`: a hosted model that is silent for 6 seconds is given up for the backup
+  model, which gets 6 seconds too. Set it only together with a backup. The default of 30 is for a model on your own computer.
 - Health check path: `/api/v1/alive`. It answers without the database. `/api/v1/health` queries
   it, so a check every few seconds would never let the free database sleep. A cron job may call
   `/api/v1/alive` every 10 minutes to keep the host awake; the database still sleeps, apart from

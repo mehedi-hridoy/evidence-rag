@@ -31,13 +31,13 @@ How often the needed text reached the language model:
 
 | Question | Closest in meaning (the usual way) | With keyword search added | EvidenceRAG |
 |---|---|---|---|
-| A word that occurs once (120 + 120) | 0.23 / 0.33 | 0.71 / 0.68 | **1.00 / 0.94** |
+| A word that occurs once (120 + 120) | 0.23 / 0.33 | 0.71 / 0.68 | **1.00 / 1.00** |
 | A whole section (28 + 60) | 0.21 / 0.28 | 0.26 / 0.35 | **0.93 / 0.96** |
 | Ordinary questions (29 + 43) | 1.00 / 0.90 | 1.00 / 0.83 | 1.00 / 0.90 |
 
 FastAPI docs / English and Bangla Wikipedia, about 2,000 passages each, same room for text (5,000 tokens) in
 every column (the demo uses this; the local setup uses 1,000). The rules were tuned on these two collections. The
-first two sets are generated, and section questions use the section's exact title. In files
+first two sets are generated: the rare words are ones that stand in a single passage, and section questions use the section's exact title. In files
 without headings the section gain disappears (0.27 / 0.36).
 [Method, intervals and limits](docs/experiments/2026-12-26-scope-search.md).
 
@@ -70,6 +70,7 @@ No RAG framework is used. Vectors are compared by pgvector inside PostgreSQL; ev
 | API | Python, FastAPI | [Render](https://evidencerag-api.onrender.com/api/v1/alive) |
 | Database | PostgreSQL with pgvector | Neon |
 | Language model and vectors | Gemini online; Qwen and e5 when run locally | Google AI |
+| Wake-up call every 10 minutes | A scheduled request, so the free API does not fall asleep | cron-job.org |
 | Tests on every pull request | pytest, Vitest, Playwright | GitHub Actions |
 
 All of it is on free plans, so the API has a tenth of a CPU and daily limits apply. Even so, in
@@ -77,6 +78,17 @@ All of it is on free plans, so the API has a tenth of a CPU and daily limits app
 upload began, and the first words of an answer came after about 2 seconds. Each visitor gets a private
 space without an account. **Files and questions go to Google, which may use them to train its AI: do not upload
 anything private.** They are deleted after about a week, or 30 days if you sign in.
+
+## What was optimised
+
+| Problem | The simple way | What this project does |
+|---|---|---|
+| Finding the right text | Take the passages closest in meaning | Choose by rare word, section and meaning, then fill short gaps ([ADR-0070](docs/adr/0070-read-as-much-as-the-topic-needs.md)) |
+| Reading a PDF on a tenth of a CPU | A PDF reader written in Python | PDFium, 8 to 29 times less CPU ([ADR-0071](docs/adr/0071-pdfium-for-pdf-text.md)) |
+| Paying twice for the same text | Turn every upload into vectors again | Vectors are stored by the hash of the text and used again |
+| A wrong "not found" | Refuse at once | Search once more, by keywords too, and in the language of the file ([ADR-0062](docs/adr/0062-a-second-look-before-refusing.md)) |
+| The AI service is busy | Show an error | A second model takes over ([ADR-0066](docs/adr/0066-a-backup-model-for-chat.md)) |
+| The free server falls asleep | The first visitor waits | A wake-up call every 10 minutes; the database may still sleep |
 
 ## Run it yourself
 
