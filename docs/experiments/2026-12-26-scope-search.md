@@ -30,7 +30,7 @@ Every row has the same questions. "2000" and "5000" are the tokens of room. Brac
 | dense 2000 (live today) | 0.175 [0.108, 0.242] | 1885 |
 | dense 5000 | 0.225 [0.150, 0.300] | 4908 |
 | hybrid RRF 5000 | 0.708 [0.625, 0.784] | 4882 |
-| ours 5000 | 1.000 [1.000, 1.000] | 4907 |
+| ours 5000 | 1.000 [1.000, 1.000] | 4906 |
 | ours 5000, no headings | 1.000 [1.000, 1.000] | 4906 |
 
 | scope, n = 28 | in context | tokens |
@@ -46,7 +46,7 @@ Every row has the same questions. "2000" and "5000" are the tokens of room. Brac
 | dense 2000 (live today) | 0.983 [0.948, 1.000] | 1872 |
 | dense 5000 | 1.000 [1.000, 1.000] | 4866 |
 | hybrid RRF 5000 | 1.000 [1.000, 1.000] | 4872 |
-| ours 5000 | 1.000 [1.000, 1.000] | 4867 |
+| ours 5000 | 1.000 [1.000, 1.000] | 4869 |
 | ours 5000, no headings | 1.000 [1.000, 1.000] | 4869 |
 ### Wikipedia, English and Bangla: 1995 passages
 
@@ -55,8 +55,8 @@ Every row has the same questions. "2000" and "5000" are the tokens of room. Brac
 | dense 2000 (live today) | 0.192 [0.125, 0.267] | 1803 |
 | dense 5000 | 0.325 [0.242, 0.408] | 4874 |
 | hybrid RRF 5000 | 0.675 [0.592, 0.758] | 4870 |
-| ours 5000 | 0.942 [0.900, 0.983] | 4874 |
-| ours 5000, no headings | 0.942 [0.900, 0.983] | 4875 |
+| ours 5000 | 1.000 [1.000, 1.000] | 4876 |
+| ours 5000, no headings | 1.000 [1.000, 1.000] | 4876 |
 
 | scope, n = 60 | in context | tokens |
 |---|---|---|
@@ -64,7 +64,7 @@ Every row has the same questions. "2000" and "5000" are the tokens of room. Brac
 | dense 5000 | 0.281 [0.205, 0.357] | 4864 |
 | hybrid RRF 5000 | 0.346 [0.262, 0.433] | 4859 |
 | ours 5000 | 0.955 [0.902, 0.996] | 4858 |
-| ours 5000, no headings | 0.356 [0.258, 0.454] | 4863 |
+| ours 5000, no headings | 0.360 [0.261, 0.460] | 4863 |
 
 | golden, n = 43 | in context | tokens |
 |---|---|---|
@@ -72,7 +72,7 @@ Every row has the same questions. "2000" and "5000" are the tokens of room. Brac
 | dense 5000 | 0.895 [0.791, 0.977] | 4873 |
 | hybrid RRF 5000 | 0.826 [0.709, 0.930] | 4870 |
 | ours 5000 | 0.895 [0.791, 0.977] | 4870 |
-| ours 5000, no headings | 0.895 [0.791, 0.977] | 4873 |
+| ours 5000, no headings | 0.895 [0.791, 0.977] | 4871 |
 
 ## What it means
 
@@ -83,9 +83,13 @@ Every row has the same questions. "2000" and "5000" are the tokens of room. Brac
 
 ## Read these with care
 
+- A needle is a word that stands in one passage, which is exactly what the rule looks for, so a score near 1 is expected.
+  It shows that the rule works and that the usual search does not cover this case, not that every rare fact is found.
 - The needle and scope sets are generated. A needle question is the word itself, and a scope question is the exact title
   of the section, which suits a method that looks at rare words and titles. Real questions are less kind.
 - Only what reaches the model is measured, not the final answer.
 - The rules were tuned on these same collections. A third collection has not been tried.
 - An early version of the script had ambiguous titles (changelog headings) and included held-back questions. Both were
   fixed before these numbers.
+- Later the same day, singular and plural became one word and an exact rare match got priority. The first try, without
+  that priority, lost 6 points on FastAPI needles. The tables show the final code; Wikipedia needles were 0.942 before.

@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from evidencerag.core.lexical.bm25 import QUESTION_WORDS
+from evidencerag.core.lexical.bm25 import QUESTION_WORDS, singular
 from evidencerag.core.lexical.tokenize import tokenize
 from evidencerag.domain.ids import ChunkId, DocumentId
 
@@ -50,7 +50,8 @@ def _section(p: Passage) -> tuple[object, ...] | None:
 
 
 def _content(text: str) -> set[str]:
-    return set(tokenize(text, stopwords="english")) - set(QUESTION_WORDS) - _ASKING
+    words = set(tokenize(text, stopwords="english")) - set(QUESTION_WORDS) - _ASKING
+    return {singular(w) for w in words}
 
 
 def _topic(

@@ -67,6 +67,12 @@ def test_a_section_most_of_which_matches_is_the_topic() -> None:
     assert got[10] == got[12] == "section"
 
 
+def test_a_title_in_the_plural_is_asked_for_in_the_singular() -> None:
+    passages = book(("Keys", 30), ("Chapter 2: Trojans", 6), ("Worms", 30))
+    got = picked(choose("what is a trojan?", passages, [cid(30)], [], budget=2000))
+    assert set(got) == set(range(30, 36))
+
+
 def test_in_a_small_file_most_passages_match_and_that_means_nothing() -> None:
     passages = book(("Locks", 4), ("Gardens", 4), ("Bridges", 4))
     ranking = [cid(n) for n in (5, 0, 6, 1, 2, 3, 4, 7, 8, 9, 10, 11)]
