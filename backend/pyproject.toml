@@ -12,7 +12,6 @@ dependencies = [
     "fastapi>=0.162.0",
     "httpx>=0.28.1",
     "numpy>=2.5.5",
-    "pdfplumber>=0.11.11",
     "regex>=2026.12.10",
     "psycopg[binary,pool]>=3.3.6",
     "pydantic-settings>=2.16.2",
@@ -22,6 +21,7 @@ dependencies = [
     "typer>=0.27.3",
     "uvicorn[standard]>=0.54.0",
     "google-auth>=2.63.7",
+    "pypdfium2>=5.15.2",
 ]
 
 [project.scripts]
@@ -85,7 +85,7 @@ layers = [
 ]
 
 [[tool.mypy.overrides]]
-module = ["sentence_transformers", "torch", "transformers", "huggingface_hub"]
+module = ["pypdfium2.*", "sentence_transformers", "torch", "transformers", "huggingface_hub"]
 ignore_missing_imports = true
 
 # CPU-only torch: keeps CUDA/nvidia/triton wheels out of uv.lock (ADR-0026 is CPU-only).

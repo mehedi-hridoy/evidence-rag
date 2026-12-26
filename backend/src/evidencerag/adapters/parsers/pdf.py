@@ -1,17 +1,16 @@
-"""Text-PDF parser (ING-2) built on pdfplumber (ADR-0019).
+"""Text-PDF parser (ING-2) built on PDFium, the engine of Chrome (ADR-0071).
 
 ``text`` is the non-empty pages' text joined with a blank line; each such page is one
 section with heading path ``("Page N",)`` (N is the 1-based page number), or ``("Chapter 1:
 Title", "Page N")`` when the PDF's bookmarks or printed contents give its chapters (ADR-0061).
 Scanned (image-only) PDFs have no text layer and are rejected.
 
-pdfminer reorders Bengali vowel signs and drops letters, so each page with Bengali characters has
+PDF engines reorder Bengali vowel signs and drop letters, so each page with Bengali characters has
 its text re-extracted with Poppler's ``pdftotext -raw``, run as a separate program (ADR-0054). If
 that fails the file is rejected: garbled text is never returned.
 """
 
 import ctypes
-import io
 import os
 import re
 import selectors
@@ -21,15 +20,13 @@ import sys
 import tempfile
 import time
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Iterator
 from itertools import islice
 
-import pdfplumber
-from pdfminer.pdfdocument import PDFDocument, PDFEncryptionError, PDFPasswordIncorrect
-from pdfminer.pdftypes import resolve1
-from pdfminer.psparser import PSLiteral
+import pypdfium2 as pdfium
+import pypdfium2.raw as raw
 
-from evidencerag.adapters.parsers.common import check_fonts, check_text, nfc
+from evidencerag.adapters.parsers.common import check_fonts, check_text, is_legacy_font, nfc
 from evidencerag.core.books import contents_titles, outline_titles
 from evidencerag.domain.document import (
     ParsedDocument,
@@ -38,7 +35,7 @@ from evidencerag.domain.document import (
     TooManyPages,
 )
 
-PARSER_VERSION: str = "pdf-0.3.0"
+PARSER_VERSION: str = "pdf-0.4.0"
 _SEP = "\n\n"
 _BENGALI = re.compile("[\u0980-\u09ff]")
 
@@ -149,32 +146,60 @@ MAX_BOOKMARKS = 5000
 _BLANK = re.compile(r"[\s\x00-\x1f\x7f\ufeff]+")
 
 
-def _bookmarks(document: PDFDocument, page_ids: Sequence[object]) -> list[tuple[int, str, int]]:
+def _bookmarks(pdf: pdfium.PdfDocument) -> list[tuple[int, str, int]]:
     """``(level, title, page number)`` of the PDF's bookmarks. Many PDFs have none, or broken ones:
-    they only name chapters, so a failure ends the list and never rejects the file."""
-    numbers: dict[object, int] = {pid: n for n, pid in enumerate(page_ids, start=1)}
+    they only name chapters, so a broken one is left out and never rejects the file."""
     found: list[tuple[int, str, int]] = []
     try:
-        for level, title, dest, action, _ in islice(document.get_outlines(), MAX_BOOKMARKS):
+        for mark in islice(pdf.get_toc(), MAX_BOOKMARKS):
             try:
-                if dest is None and action is not None:
-                    dest = (resolve1(action) or {}).get("D")
-                dest = resolve1(dest)
-                if isinstance(dest, bytes):
-                    dest = resolve1(document.get_dest(dest))
-                elif isinstance(dest, PSLiteral):
-                    dest = resolve1(document.get_dest(dest.name))
-                if isinstance(dest, dict):
-                    dest = resolve1(dest.get("D"))
-                page = numbers.get(getattr(dest[0], "objid", None))
-            except Exception:  # noqa: S112 - one bad bookmark
+                dest = mark.get_dest()
+                page = None if dest is None else dest.get_index()
+                name = _BLANK.sub(" ", nfc(mark.get_title())).strip()[:200]
+            except Exception:
                 continue
-            name = _BLANK.sub(" ", nfc(str(title))).strip()[:200]
             if page is not None and name:
-                found.append((level, name, page))
-    except Exception:  # also RecursionError: pdfminer walks siblings recursively
+                found.append((mark.level + 1, name, page + 1))
+    except Exception:
         return found
     return found
+
+
+def _font_name(font: object) -> str:
+    size = raw.FPDFFont_GetBaseFontName(font, None, 0)
+    if size <= 1:
+        return ""
+    name = ctypes.create_string_buffer(size)
+    raw.FPDFFont_GetBaseFontName(font, name, size)
+    return name.value.decode("utf-8", "replace")
+
+
+def _glyphs(text: pdfium.PdfTextPage) -> Iterator[tuple[str, str]]:
+    """``(font name, character)``. The name is looked up once per run of characters."""
+    names: dict[int, str] = {}
+    for i in range(text.count_chars()):
+        obj = raw.FPDFText_GetTextObject(text, i)
+        if not obj:  # a space or line break that PDFium added
+            continue
+        key = ctypes.cast(obj, ctypes.c_void_p).value or 0
+        if key not in names:
+            names[key] = _font_name(raw.FPDFTextObj_GetFont(obj))
+        yield names[key], chr(raw.FPDFText_GetUnicode(text, i))
+
+
+def _page_text(page: pdfium.PdfPage) -> str:
+    text = page.get_textpage()
+    try:
+        fonts = {
+            _font_name(raw.FPDFTextObj_GetFont(o))
+            for o in page.get_objects([raw.FPDF_PAGEOBJ_TEXT])
+        }
+        if any(is_legacy_font(name) for name in fonts):
+            check_fonts(_glyphs(text))
+        # PDFium marks a hyphen at the end of a line with one of these.
+        return _normalise(text.get_text_range().replace("\x02", "-").replace("\ufffe", "-"))
+    finally:
+        text.close()
 
 
 def parse(
@@ -184,33 +209,36 @@ def parse(
     if not data.startswith(b"%PDF-"):
         raise ParseRejected("file content is not a PDF")
     try:
-        with pdfplumber.open(io.BytesIO(data)) as pdf:
-            count = len(pdf.pages)
-            if count > max_pages:
-                raise TooManyPages(
-                    f"PDF has {count} pages and the limit is {max_pages} pages; "
-                    "split it and upload the parts"
-                )
-            bookmarks = _bookmarks(pdf.doc, [p.page_obj.pageid for p in pdf.pages])
-            pages: list[tuple[int, str]] = []
-            total = 0
-            for number, page in enumerate(pdf.pages, start=1):
-                check_fonts((str(c.get("fontname", "")), c["text"]) for c in page.chars)
-                page_text = _normalise(page.extract_text() or "")
-                page.close()  # free pdfminer layout objects page by page
-                if page_text:
-                    total += len(page_text)
-                    if total > max_chars:
-                        raise ParseRejected(_too_long_message(max_chars))
-                    pages.append((number, page_text))
-    except ParseRejected:  # includes LegacyBangla
-        raise
-    except (PDFEncryptionError, PDFPasswordIncorrect) as exc:
-        raise ParseRejected("encrypted PDFs are not supported") from exc
-    except Exception as exc:  # pdfminer raises many types on malformed input
-        if "password" in str(exc).lower() or "encrypt" in str(exc).lower():
+        pdf = pdfium.PdfDocument(data)
+    except pdfium.PdfiumError as exc:
+        if "password" in str(exc).lower() or "security" in str(exc).lower():
             raise ParseRejected("encrypted PDFs are not supported") from exc
         raise ParseRejected("PDF could not be read") from exc
+    pages: list[tuple[int, str]] = []
+    try:
+        count = len(pdf)
+        if count > max_pages:
+            raise TooManyPages(
+                f"PDF has {count} pages and the limit is {max_pages} pages; "
+                "split it and upload the parts"
+            )
+        bookmarks = _bookmarks(pdf)
+        total = 0
+        for number in range(1, count + 1):
+            page = pdf[number - 1]
+            page_text = _page_text(page)
+            page.close()
+            if page_text:
+                total += len(page_text)
+                if total > max_chars:
+                    raise ParseRejected(_too_long_message(max_chars))
+                pages.append((number, page_text))
+    except ParseRejected:  # includes LegacyBangla
+        raise
+    except Exception as exc:
+        raise ParseRejected("PDF could not be read") from exc
+    finally:
+        pdf.close()
     if not pages:
         raise ParseRejected(
             "no text found, only images or blank pages: scanned PDFs are not supported "

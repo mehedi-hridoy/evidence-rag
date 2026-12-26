@@ -4,6 +4,7 @@
 
 | Date | Report | What it answers |
 |---|---|---|
+| 2026-12-26 | [Reading as much as the topic needs](2026-12-26-scope-search.md) | Whether a word that occurs once, and a whole section, reach the language model |
 | 2026-12-25 | [Answer quality of the local profile](2026-12-25-answer-quality.md) | How often answers are correct, faithful and rightly refused on both dev sets, AI-graded and provisional (#238) |
 | 2026-12-23 | [Retrieval on corpus B, English and Bangla](2026-12-23-corpus-b-retrieval.md) | Baseline, the four paired comparisons, language cells, bias check and failure analysis on golden B v1 (#206) |
 | 2026-12-23 | [Baseline retrieval, FastAPI golden v1](2026-12-23-baseline-fastapi-v1.md) | Vector baseline numbers, θ and budget sensitivity, determinism, timings (#51) |

@@ -101,10 +101,16 @@ class ContextStage:
     dropped_turns: int
     tokens: int
     dropped_message_ids: tuple[str, ...] = ()  # history turns cut by the token cap, oldest first
+    reasons: tuple[str, ...] = ()  # why each of ``chunks`` was read (ADR-0070); chat only
+    places: tuple[int, ...] = ()  # where each is among the ``passages`` of the collection
+    passages: int = 0
 
     def __post_init__(self) -> None:
         if min(self.history_turns, self.dropped_turns, self.tokens) < 0:
             raise ValueError("counts must be >= 0")
+        for name in ("reasons", "places"):
+            if getattr(self, name) and len(getattr(self, name)) != len(self.chunks):
+                raise ValueError(f"{name} must match chunks")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -247,6 +253,11 @@ class Trace:
             }
             if self.context.dropped_message_ids:  # omitted when empty: older hashes stay valid
                 stages["context"]["dropped_message_ids"] = list(self.context.dropped_message_ids)
+            if self.context.reasons:
+                stages["context"]["reasons"] = list(self.context.reasons)
+            if self.context.places:
+                stages["context"]["places"] = list(self.context.places)
+                stages["context"]["passages"] = self.context.passages
         if self.generate is not None:
             stages["generate"] = {
                 "model": self.generate.model,
@@ -373,6 +384,9 @@ class Trace:
                 dropped_turns=c["dropped_turns"],
                 tokens=c["tokens"],
                 dropped_message_ids=tuple(c.get("dropped_message_ids", ())),
+                reasons=tuple(c.get("reasons", ())),
+                places=tuple(c.get("places", ())),
+                passages=c.get("passages", 0),
             )
         rewrite = None
         if "rewrite" in stages:
