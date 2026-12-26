@@ -31,6 +31,8 @@ QUESTION_WORDS = frozenset(
 )
 _ARITHMETIC = re.compile(r"\d\s*(?:[-+*/×÷^=]|%|percent\b|x\s*\d)")
 
+_NO_PLURAL = frozenset({"https", "news"})
+
 
 def _stem(word: str) -> str:
     """Bangla words without their usual endings: "সুন্দরবনের" to "সুন্দরবন"."""
@@ -40,6 +42,20 @@ def _stem(word: str) -> str:
         if word.endswith(ending) and len(word) - len(ending) >= 3:
             return word[: -len(ending)]
     return word
+
+
+def singulars(word: str) -> set[str]:
+    """``word`` and what it could be the English plural of: "movies" gives "movie" and "movy". Some
+    are no words, so use them only to compare: two words match when their sets meet."""
+    out = {word}
+    if len(word) < 4 or not word.endswith("s") or word.endswith("ss") or word in _NO_PLURAL:
+        return out
+    out.add(word[:-1])
+    if word.endswith("ies") and len(word) > 4:
+        out.add(word[:-3] + "y")
+    if len(word) > 4 and word.endswith(("ses", "xes", "zes", "ches", "shes", "oes")):
+        out.add(word[:-2])
+    return out
 
 
 class Bm25Index:
@@ -91,32 +107,32 @@ class Bm25Index:
         """The passages of each content word of ``text`` that at most ``most`` of them hold."""
         out = []
         for word in sorted(self._content_words(text)):
+            exact = {i for i, _ in self._postings.get(word, ())}
             found = {i for term in self._forms(word) for i, _ in self._postings[term]}
-            if 0 < len(found) <= most:
-                out.append(tuple(self._ids[i] for i in sorted(found)))
+            for passages in (found, exact):  # "guard" can be rare where "guards" is not
+                if 0 < len(passages) <= most:
+                    out.append(tuple(self._ids[i] for i in sorted(passages)))
+                    break
         return out
 
     def _forms(self, word: str) -> list[str]:
         if not has_bengali(word):
-            return [word] if word in self._postings else []
+            ones = singulars(word)
+            forms = {o + ending for o in ones for ending in ("", "s", "es")}
+            forms |= {o[:-1] + "ies" for o in ones if o.endswith("y")}
+            return sorted(t for t in forms if t in self._postings and singulars(t) & ones)
         stem = _stem(word)
         return [term for term in self._postings if term.startswith(stem)]
 
     def mostly_lacks(self, text: str) -> bool:
-        """True when at least half of the content words of ``text`` are hardly in the passages: in
-        fewer than 1 to 3, growing with their number. One missing word means little: people say
-        "sun" for "sunlight" (ADR-0070). Without content words only plain arithmetic is True."""
+        """True when at least half of the content words of ``text`` are in no passage, not even as
+        singular or plural. One missing word means little: people say "sun" for "sunlight". One
+        mention means a lot: it may be what is asked for (ADR-0074). Without content words
+        only plain arithmetic is True."""
         words = self._content_words(text)
         if not words:
             return _ARITHMETIC.search(text) is not None
-        enough = min(3, 1 + self.n_docs // 500)
-        return 2 * sum(self._passages_with(w) < enough for w in words) >= len(words)
-
-    def _passages_with(self, word: str) -> int:
-        stem = _stem(word)
-        if not has_bengali(word):
-            return len(self._postings.get(word, ()))
-        return sum(len(p) for term, p in self._postings.items() if term.startswith(stem))
+        return 2 * sum(not self._forms(w) for w in words) >= len(words)
 
     def search(self, query: str, *, k: int, k1: float = 1.2, b: float = 0.75) -> list[Hit]:
         """Top ``k`` chunks with score > 0: score desc, ties by input position; ranks from 1."""
