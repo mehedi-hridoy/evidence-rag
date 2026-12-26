@@ -5,7 +5,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { ChartNoAxesColumn, FileText, PanelLeftClose, Search, SquarePen, Waypoints } from "lucide-react";
 import { listConversations } from "@/lib/api";
 import { groupByDate } from "@/lib/group-conversations";
-import { LIVE_PATH, RESULTS_PATH, newChatPath } from "@/lib/routes";
+import { LIVE_PATH, RESULTS_PATH, newChatPath, PRIVACY_PATH } from "@/lib/routes";
 import { cn } from "@/lib/utils";
 import { AccountControls } from "@/components/account-controls";
 import { ChatRow } from "@/components/chat-row";
@@ -129,6 +129,12 @@ export function AppSidebar({
           >
             Source code
           </a>
+          <Link
+            className="self-start rounded-lg px-2.5 py-2 text-xs text-muted hover:bg-hover focus-visible:outline-2 focus-visible:outline-neutral-500"
+            href={PRIVACY_PATH}
+          >
+            Privacy
+          </Link>
           <AccountControls />
           <DeleteMyData onDeleted={leaveDemo} />
         </>

@@ -28,8 +28,8 @@ export default function PrivacyPage() {
       <header>
         <h1 className="mt-6 text-3xl font-medium">Privacy</h1>
         <p className="mt-3 text-muted">
-          EvidenceRAG is a free demo of a personal, open-source project. It has no ads and no tracking. Please do
-          not upload anything private. Last changed on 26 December 2026.
+          EvidenceRAG is a free demo of a personal, open-source project. It has no ads, and we do no tracking.
+          Please do not upload anything private. Last changed on 26 December 2026.
         </p>
       </header>
       <Part title="What is stored">
@@ -39,10 +39,17 @@ export default function PrivacyPage() {
             A random code in your browser that opens your space. The server keeps only a one-way hash of it, so
             other visitors cannot see your files and chats.
           </li>
-          <li>Your network address, only to count the daily limits.</li>
+          <li>Your network address, only to apply the usage limits.</li>
+          <li>
+            A log of requests: the time, the page address and the result. No questions and no text from files.
+          </li>
         </ul>
       </Part>
       <Part title="If you sign in with Google">
+        <p>
+          The first page loads the sign-in button from Google. So Google sees your network address and browser
+          even if you do not sign in, and may use its own cookies.
+        </p>
         <p>
           Signing in is optional. Google sends us your basic profile: an account number, and your name, email
           address and picture. We use only the account number, and store it as a one-way hash, to find your files
@@ -52,8 +59,8 @@ export default function PrivacyPage() {
       </Part>
       <Part title="Where it goes">
         <p>
-          The text of your files and your questions are sent to Google&apos;s Gemini, which writes the answers. On
-          the free plan used here, Google may use that text to improve its products, which includes training its
+          The names and text of your files, your questions and earlier messages in the chat are sent to
+          Google&apos;s Gemini, which writes the answers. On the free plan used here, Google may use that text to improve its products, which includes training its
           AI, and people at Google may read it.
         </p>
         <p>
@@ -63,13 +70,17 @@ export default function PrivacyPage() {
       </Part>
       <Part title="When it is deleted">
         <ul className="list-disc space-y-2 pl-5">
-          <li>Without signing in: your files and chats after about 7 days without use.</li>
-          <li>Signed in with Google: after about 30 days without use.</li>
+          <li>
+            Without signing in: a chat about 7 days after its last message, and files about 7 days after the last
+            upload, once no chat uses them.
+          </li>
+          <li>Signed in with Google: the same, after about 30 days.</li>
           <li>The hash of your Google account number: about 60 days after you last signed in.</li>
           <li>The network address: after about two days.</li>
           <li>
             At any time: press &quot;Delete my data&quot; in the sidebar. Your files and chats disappear at once and
-            are erased from our database soon after. This does not reach text that Google already received.
+            are erased from our database soon after. The
+            database provider can keep its own history a little longer. This does not reach text that Google already received.
           </li>
         </ul>
       </Part>
