@@ -115,7 +115,7 @@ describe("ChatPanel", () => {
     expect(screen.queryByTestId("elapsed")).toBeNull();
     act(() => void vi.advanceTimersByTime(16_000));
     expect(screen.getByTestId("elapsed").textContent).toBe("20s");
-    expect(screen.getByText(/can take a minute or more/)).toBeTruthy();
+    expect(screen.getByText(/longer than usual/)).toBeTruthy();
 
     const source = { marker: "c1", chunk_id: null, document_id: null, filename: null, start_char: null, end_char: null };
     chat.messages = [answer("", { sources: { c1: source } })];

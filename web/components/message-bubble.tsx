@@ -104,7 +104,7 @@ function Waiting({ passages }: { passages: number }) {
         )}
       </p>
       {seconds >= 15 && (
-        <p className="mt-1 text-sm">Local models can take a minute or more. Still working.</p>
+        <p className="mt-1 text-sm">This is taking longer than usual. Still working.</p>
       )}
     </div>
   );

@@ -31,13 +31,13 @@ How often the needed text reached the language model:
 
 | Question | Closest in meaning (the usual way) | With keyword search added | EvidenceRAG |
 |---|---|---|---|
-| A word that occurs once (120 + 120) | 0.23 / 0.33 | 0.71 / 0.68 | **1.00 / 0.94** |
+| A word that occurs once (120 + 120) | 0.23 / 0.33 | 0.71 / 0.68 | **1.00 / 1.00** |
 | A whole section (28 + 60) | 0.21 / 0.28 | 0.26 / 0.35 | **0.93 / 0.96** |
 | Ordinary questions (29 + 43) | 1.00 / 0.90 | 1.00 / 0.83 | 1.00 / 0.90 |
 
 FastAPI docs / English and Bangla Wikipedia, about 2,000 passages each, same room for text (5,000 tokens) in
 every column (the demo uses this; the local setup uses 1,000). The rules were tuned on these two collections. The
-first two sets are generated, and section questions use the section's exact title. In files
+first two sets are generated: the rare words are ones that stand in a single passage, and section questions use the section's exact title. In files
 without headings the section gain disappears (0.27 / 0.36).
 [Method, intervals and limits](docs/experiments/2026-12-26-scope-search.md).
 
