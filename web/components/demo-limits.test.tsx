@@ -18,7 +18,7 @@ import { DemoContext, DemoGate } from "./demo-gate";
 import { AppSidebar } from "./app-sidebar";
 
 const LIMIT = "You have used today's 20 questions. You can ask again in 5 hours.";
-const LONG = "This file is too long for the demo (about 12 pages at most).";
+const LONG = "This file is too long for the demo (about 18 pages at most).";
 const handbook: Collection = { id: "c1", name: "Handbook", created_at: "", document_count: 0, active_build_id: "b", test_data: false };
 
 /** The server: answers by method and path; unlisted requests get an empty list. */
@@ -201,7 +201,7 @@ describe("limits before upload", () => {
   it("says where the files go and how much is taken, before one is chosen", () => {
     show(panel(), true);
     expect(note()).toBeTruthy();
-    expect(screen.getByText(/up to 5 MB, about 12 pages/)).toBeTruthy();
+    expect(screen.getByText(/up to 5 MB, about 18 pages/)).toBeTruthy();
   });
 
   it("changes nothing outside the demo", async () => {

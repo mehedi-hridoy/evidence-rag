@@ -261,7 +261,7 @@ export function ChatPanel({
             What would you like to know?
           </h2>
           <p className="mt-2 text-center text-base text-muted">
-            Add a PDF, Markdown or text file (up to {demo ? "5 MB, about 12 pages" : "50 MB"}) and
+            Add a PDF, Markdown or text file (up to {demo ? "5 MB, about 18 pages" : "50 MB"}) and
             ask about it. Every answer links to the passage it came from.
           </p>
           <div className="mt-4 flex flex-wrap justify-center gap-2">
