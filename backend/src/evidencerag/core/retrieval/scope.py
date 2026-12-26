@@ -11,7 +11,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
-from evidencerag.core.lexical.bm25 import QUESTION_WORDS, singular
+from evidencerag.core.lexical.bm25 import QUESTION_WORDS, singulars
 from evidencerag.core.lexical.tokenize import tokenize
 from evidencerag.domain.ids import ChunkId, DocumentId
 
@@ -50,8 +50,7 @@ def _section(p: Passage) -> tuple[object, ...] | None:
 
 
 def _content(text: str) -> set[str]:
-    words = set(tokenize(text, stopwords="english")) - set(QUESTION_WORDS) - _ASKING
-    return {singular(w) for w in words}
+    return set(tokenize(text, stopwords="english")) - set(QUESTION_WORDS) - _ASKING
 
 
 def _topic(
@@ -62,7 +61,7 @@ def _topic(
 ) -> set[int]:
     """The passages of the section the question is about, or none. Its title says so, or most of
     the section is among the best matches."""
-    asked = _content(question)
+    asked = {form for word in _content(question) for form in singulars(word)}
     members: dict[tuple[object, ...], set[int]] = {}
     for i, p in enumerate(passages):
         s = _section(p) or ()
@@ -77,7 +76,7 @@ def _topic(
     best: tuple[tuple[int, int, float], set[int]] = ((0, 0, 0.0), set())
     for s, inside in members.items():
         title, n = _content(_NUMBERING.sub("", str(s[-1]))), votes[s]
-        named = len(title) if title and title <= asked else 0
+        named = len(title) if title and all(singulars(w) & asked for w in title) else 0
         share = n / len(inside)
         if named or (n >= VOTES and share >= DENSE):
             best = max(best, ((named, n, share), inside), key=lambda b: b[0])

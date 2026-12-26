@@ -4,7 +4,7 @@ from uuid import UUID
 
 import pytest
 
-from evidencerag.core.lexical.bm25 import Bm25Index, singular
+from evidencerag.core.lexical.bm25 import Bm25Index, singulars
 from evidencerag.domain.ids import ChunkId
 
 TEXT = "Script kiddies use ARP tools. ছুটির নিয়ম: সুন্দরবন ভ্রমণ। Rent 240."
@@ -49,12 +49,25 @@ def test_singular_and_plural_are_one_word() -> None:
 
 
 @pytest.mark.parametrize(
-    ("word", "one"),
+    ("plural", "one"),
     [("crocodiles", "crocodile"), ("cities", "city"), ("boxes", "box"), ("classes", "class")]
-    + [("glass", "glass"), ("virus", "virus"), ("analysis", "analysis"), ("gas", "gas")],
+    + [("cookies", "cookie"), ("movies", "movie"), ("headaches", "headache"), ("caches", "cache")]
+    + [("buses", "bus"), ("heroes", "hero"), ("databases", "database")],
 )
-def test_singular(word: str, one: str) -> None:
-    assert singular(word) == one
+def test_a_plural_finds_the_only_singular_and_the_reverse(plural: str, one: str) -> None:
+    for asked, written in ((plural, one), (one, plural)):
+        docs = [(ChunkId(UUID(int=i)), "rent is due") for i in range(9)]
+        docs[4] = (docs[4][0], f"here is {written}")
+        index = Bm25Index.build(docs, stopwords="none")
+        assert index.rare_words(f"tell me about {asked}") == [(docs[4][0],)]
+        assert not index.mostly_lacks(asked)
+
+
+def test_words_that_only_look_alike() -> None:
+    assert singulars("https") == {"https"} and singulars("glass") == {"glass"}
+    assert "not" not in singulars("notes")
+    index = Bm25Index.build([(ChunkId(UUID(int=1)), "do not use http")], stopwords="none")
+    assert index.mostly_lacks("notes") and index.mostly_lacks("https")
 
 
 def test_a_rare_word_stays_rare_when_its_plural_is_common() -> None:

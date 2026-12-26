@@ -31,6 +31,8 @@ QUESTION_WORDS = frozenset(
 )
 _ARITHMETIC = re.compile(r"\d\s*(?:[-+*/×÷^=]|%|percent\b|x\s*\d)")
 
+_NO_PLURAL = frozenset({"https", "news"})
+
 
 def _stem(word: str) -> str:
     """Bangla words without their usual endings: "সুন্দরবনের" to "সুন্দরবন"."""
@@ -42,16 +44,18 @@ def _stem(word: str) -> str:
     return word
 
 
-def singular(word: str) -> str:
-    """An English plural without its ending: "crocodiles" to "crocodile". A guess by spelling: use
-    it to compare words, never to show them."""
-    if len(word) < 4 or not word.endswith("s") or word.endswith(("ss", "us", "is")):
-        return word
+def singulars(word: str) -> set[str]:
+    """``word`` and what it could be the English plural of: "movies" gives "movie" and "movy". Some
+    are no words, so use them only to compare: two words match when their sets meet."""
+    out = {word}
+    if len(word) < 4 or not word.endswith("s") or word.endswith("ss") or word in _NO_PLURAL:
+        return out
+    out.add(word[:-1])
     if word.endswith("ies") and len(word) > 4:
-        return word[:-3] + "y"
-    if word.endswith(("sses", "xes", "ches", "shes")):
-        return word[:-2]
-    return word[:-1]
+        out.add(word[:-3] + "y")
+    if len(word) > 4 and word.endswith(("ses", "xes", "zes", "ches", "shes", "oes")):
+        out.add(word[:-2])
+    return out
 
 
 class Bm25Index:
@@ -113,17 +117,17 @@ class Bm25Index:
 
     def _forms(self, word: str) -> list[str]:
         if not has_bengali(word):
-            one = singular(word)
-            plural = one[:-1] + "ies" if one.endswith("y") else one + "es"
-            forms = dict.fromkeys((word, one, one + "s", plural))
-            return [term for term in forms if term in self._postings]
+            ones = singulars(word)
+            forms = {o + ending for o in ones for ending in ("", "s", "es")}
+            forms |= {o[:-1] + "ies" for o in ones if o.endswith("y")}
+            return sorted(t for t in forms if t in self._postings and singulars(t) & ones)
         stem = _stem(word)
         return [term for term in self._postings if term.startswith(stem)]
 
     def mostly_lacks(self, text: str) -> bool:
         """True when at least half of the content words of ``text`` are in no passage, not even as
         singular or plural. One missing word means little: people say "sun" for "sunlight". One
-        mention means a lot: it may be what is asked for (ADR-0070). Without content words
+        mention means a lot: it may be what is asked for (ADR-0074). Without content words
         only plain arithmetic is True."""
         words = self._content_words(text)
         if not words:

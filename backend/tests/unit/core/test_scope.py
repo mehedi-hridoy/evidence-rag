@@ -71,6 +71,11 @@ def test_a_title_in_the_plural_is_asked_for_in_the_singular() -> None:
     passages = book(("Keys", 30), ("Chapter 2: Trojans", 6), ("Worms", 30))
     got = picked(choose("what is a trojan?", passages, [cid(30)], [], budget=2000))
     assert set(got) == set(range(30, 36))
+    passages = book(("Keys", 30), ("Cookies", 6), ("HTTPS", 30))
+    got = picked(choose("what is a cookie?", passages, [cid(30)], [], budget=2000))
+    assert set(got) == set(range(30, 36))
+    got = picked(choose("http codes", passages, [cid(0)], [], budget=2000))
+    assert "section" not in got.values()
 
 
 def test_in_a_small_file_most_passages_match_and_that_means_nothing() -> None:

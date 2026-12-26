@@ -33,13 +33,11 @@ says "sunlight"), although the other words were there.
 3. Chat only, with vector search. Evaluation pipelines do not change. If the choice fails, the ranking is used as before.
 4. The trace stores why each passage was read and where it stands. The page shows this under **How this was found**.
 5. The demo uses 5,000 tokens. The default stays 2,000, because a local model on a CPU gets slow with more.
-6. "GENERAL" is followed at once only if at least half of the content words are nowhere in the files (was: any one, and
-   "hardly" was up to 3 passages). A single mention may be what is asked for.
-7. English singular and plural count as the same word, here and in section titles.
+6. "GENERAL" is followed at once only if at least half of the content words are hardly in the files (was: any one).
 
 ## Measurement
 
-[Experiment](../experiments/2026-12-26-scope-search.md): one-word questions 100% on both, sections 93% and 96%, ordinary
+[Experiment](../experiments/2026-12-26-scope-search.md): one-word questions 100% and 94%, sections 93% and 96%, ordinary
 questions unchanged against the same budget.
 
 ## Consequences (trade-offs accepted)
