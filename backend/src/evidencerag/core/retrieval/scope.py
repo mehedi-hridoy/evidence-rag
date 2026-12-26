@@ -18,7 +18,7 @@ from evidencerag.domain.ids import ChunkId, DocumentId
 Reason = Literal["word", "section", "meaning", "between"]
 
 RARE_SLOTS = 3  # passages a rare word may bring in
-WORD_SHARE = 0.25  # of the budget
+WORD_SHARE = 0.25  # of the budget, for all of them; the first one only has to fit
 SECTION_SHARE = 0.75  # of the budget: a wrong guess leaves room for the ranking
 LOOK = 20  # best passages that vote for a section, but only the best quarter of a small file
 VOTES = 3
@@ -112,10 +112,11 @@ def choose(
     if ranking:
         add(at[ranking[0]], "meaning", budget)
     counted = Counter(c for word in rare for c in word)
+    before = spent
     for c, _ in sorted(counted.items(), key=lambda kv: (-kv[1], rank.get(kv[0], far), at[kv[0]]))[
         :RARE_SLOTS
     ]:
-        add(at[c], "word", spent + budget * WORD_SHARE)
+        add(at[c], "word", budget if spent == before else min(budget, before + budget * WORD_SHARE))
     topic = _topic(question, passages, at, ranking)
     for i in sorted(topic, key=lambda i: (rank.get(passages[i].id, far), i)):
         if not add(i, "section", budget * SECTION_SHARE):

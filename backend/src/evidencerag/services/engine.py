@@ -271,18 +271,17 @@ async def _choose_what_to_read(
             index = await deps.lexical.get(conn, build.id, "none")
             passages = await chunks_repo.outline(conn, build.id)
 
-            def work() -> list[Chosen]:
-                ranking = [h.chunk_id for h in retrieved.hits]
-                rare = index.rare_words(query)
-                return choose(query, passages, ranking, rare, budget=config.budget_tokens)
+        def work() -> list[Chosen]:
+            ranking = [h.chunk_id for h in retrieved.hits]
+            rare = index.rare_words(query)
+            return choose(query, passages, ranking, rare, budget=config.budget_tokens)
 
-            chosen = await asyncio.to_thread(work)
-            why: dict[ChunkId, str] = {c.id: c.reason for c in chosen}
-            score = {h.chunk_id: h.score for h in retrieved.hits}
-            order = [c.id for c in chosen] + [c for c in score if c not in why]
-            hits = [
-                Hit(chunk_id=c, rank=n, score=score.get(c, 0.0)) for n, c in enumerate(order, 1)
-            ]
+        chosen = await asyncio.to_thread(work)
+        why: dict[ChunkId, str] = {c.id: c.reason for c in chosen}
+        score = {h.chunk_id: h.score for h in retrieved.hits}
+        order = [c.id for c in chosen] + [c for c in score if c not in why]
+        hits = [Hit(chunk_id=c, rank=n, score=score.get(c, 0.0)) for n, c in enumerate(order, 1)]
+        async with deps.pool.connection() as conn:
             ranked = await chunks_repo.load_context(conn, hits)
         return _Reading(ranked, why, {p.id: i for i, p in enumerate(passages)})
     except Exception:

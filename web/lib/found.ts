@@ -7,7 +7,8 @@ export type Reason = (typeof REASONS)[number];
 
 export interface Read {
   source: Source;
-  reason: Reason;
+  /** Null when it was not recorded: an older answer, or a summary read from start to end. */
+  reason: Reason | null;
   /** Its place among all passages of the collection, or null when that was not recorded. */
   place: number | null;
   heading: string | null;
@@ -21,6 +22,8 @@ export interface Found {
   ms: { search: number | null; write: number | null; check: number | null };
   /** Sentences the second step compared with their passages. */
   claims: number;
+  /** The second step ran but did not finish. */
+  unchecked: boolean;
 }
 
 const obj = (v: unknown) => (typeof v === "object" && v !== null ? (v as Record<string, unknown>) : {});
@@ -49,7 +52,7 @@ export function found(t: TraceView): Found {
           end_char: at.end,
           heading_path: path,
         },
-        reason: REASONS.find((r) => r === reasons[i]) ?? "meaning",
+        reason: REASONS.find((r) => r === reasons[i]) ?? null,
         place: num(places[i]),
         heading: title,
       },
@@ -67,6 +70,7 @@ export function found(t: TraceView): Found {
       check: num(obj(verify).ms),
     },
     claims: num(obj(verify).claims) ?? 0,
+    unchecked: Boolean(obj(verify).error),
   };
 }
 

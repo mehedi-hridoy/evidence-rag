@@ -36,7 +36,8 @@ How often the needed text reached the language model:
 | Ordinary questions (29 + 43) | 1.00 / 0.90 | 1.00 / 0.83 | 1.00 / 0.90 |
 
 FastAPI docs / English and Bangla Wikipedia, about 2,000 passages each, same room for text (5,000 tokens) in
-every column. The first two sets are generated, and section questions use the section's exact title. In files
+every column (the demo uses this; the local setup uses 1,000). The rules were tuned on these two collections. The
+first two sets are generated, and section questions use the section's exact title. In files
 without headings the section gain disappears (0.27 / 0.36).
 [Method, intervals and limits](docs/experiments/2026-12-26-scope-search.md).
 
@@ -58,8 +59,8 @@ flowchart LR
 | Live streaming that resumes after a lost connection | Judging whether a passage backs a sentence |
 | Test runs, metrics, confidence intervals | |
 
-No RAG framework is used. The search code is in [core](backend/src/evidencerag/core), without any input or
-output, so it can be read and tested alone. If the files do not hold the answer, the app says so.
+No RAG framework is used. Vectors are compared by pgvector inside PostgreSQL; everything after that is in
+[core](backend/src/evidencerag/core), plain Python that can be read and tested alone. If the files do not hold the answer, the app says so.
 
 ## Where each part runs
 

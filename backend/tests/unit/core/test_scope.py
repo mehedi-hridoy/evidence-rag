@@ -37,6 +37,20 @@ def test_a_rare_word_brings_its_passage_in() -> None:
     assert picked(got)[0] == "meaning"
 
 
+def test_a_rare_word_is_read_with_little_room_too() -> None:
+    passages = [Passage(id=cid(n), document=DOC, tokens=256, path=()) for n in range(20)]
+    got = choose("caretaker?", passages, [cid(0), cid(1)], [(cid(17), cid(18))], budget=1000)
+    assert picked(got) == {0: "meaning", 17: "word", 1: "meaning"}
+
+
+def test_rare_words_never_go_over_the_budget() -> None:
+    sizes = [450, 240, 240, 240, 240]
+    passages = [Passage(id=cid(n), document=DOC, tokens=t, path=()) for n, t in enumerate(sizes)]
+    got = choose("x", passages, [cid(0)], [(cid(1), cid(2), cid(3))], budget=1000)
+    assert sum(sizes[n] for n in picked(got)) <= 1000
+    assert picked(choose("x", passages, [cid(0)], [(cid(1),)], budget=600)) == {0: "meaning"}
+
+
 def test_a_named_chapter_is_read_as_a_whole_and_leaves_room() -> None:
     passages = book(("Locks", 10), ("Chapter 2: Trojans", 5), ("Keys", 10))
     got = picked(

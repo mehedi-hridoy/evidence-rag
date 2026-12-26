@@ -26,7 +26,7 @@ says "sunlight"), although the other words were there.
 ## Decision
 
 1. `core/retrieval/scope.py` `choose` fills the budget in this order: the best passage by meaning; up to 3 passages with a
-   rare word of the question; the section the question is about, up to 75% of the budget; the ranking by meaning; and
+   rare word of the question (the first if it fits, all of them within 25%); the section the question is about, up to 75% of the budget; the ranking by meaning; and
    gaps of at most 2 passages between two chosen ones.
 2. The section is the one whose title is in the question, or else one that has at least 3 of the best 20 passages and at
    least half of its own passages among them. In a small file only the best quarter of the passages votes.
@@ -45,6 +45,7 @@ questions unchanged against the same budget.
 - Without headings the section rule adds almost nothing.
 - The outline of the whole collection is read from the database for each question.
 - 5,000 tokens use up the free tokens per minute faster, and a wrong section guess can cost up to 75% of the room.
+- A heading of one common word ("Security") counts as named when the question holds that word.
 - The rules have constants that were tuned on two collections.
 
 ## Revisit if

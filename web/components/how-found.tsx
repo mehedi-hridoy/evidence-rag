@@ -16,6 +16,7 @@ const LOOK: Record<Reason, { title: string; color: string }> = {
   between: { title: "In between", color: "bg-viz-4" },
   second_look: { title: "Second look", color: "bg-viz-3" },
 };
+const look = (r: Reason | null) => (r ? LOOK[r] : { title: "Read", color: "bg-viz-3" });
 
 function explain(reason: Reason, f: Found): string {
   const reads = f.reads.filter((r) => r.reason === reason);
@@ -47,11 +48,11 @@ function Strip({ f, cited, onOpen }: { f: Found; cited: Set<string>; onOpen: (s:
             <button
               key={i}
               type="button"
-              aria-label={`${LOOK[r.reason].title}: open passage ${r.source.marker}`}
-              title={[LOOK[r.reason].title, r.source.heading_path?.join(", ")].filter(Boolean).join(": ")}
+              aria-label={`${look(r.reason).title}: open passage ${r.source.marker}`}
+              title={[look(r.reason).title, r.source.heading_path?.join(", ")].filter(Boolean).join(": ")}
               className={cn(
                 "min-w-0 flex-1 rounded-xs hover:opacity-80 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-neutral-500",
-                LOOK[r.reason].color,
+                look(r.reason).color,
                 !cited.has(r.source.marker) && "mt-3",
               )}
               onClick={() => onOpen(r.source)}
@@ -125,7 +126,9 @@ export function HowFound({
         ))}
       </dl>
       <p className="mt-3 border-t border-line pt-3 text-muted">
+        {f.unchecked && "The sentences of this answer could not be checked. "}
         {f.claims > 0 &&
+          !f.unchecked &&
           `A second step compared ${f.claims === 1 ? "the statement" : `${f.claims} statements`} with the quoted passages: ${
             flagged > 0 ? `${flagged} could not be confirmed.` : f.claims === 1 ? "it is backed." : "all are backed."
           } `}

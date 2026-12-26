@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { strip, found } from "@/lib/found";
-import type { TraceView } from "@/lib/workbench-api";
+import { getTrace, type TraceView } from "@/lib/workbench-api";
 
 const chunk = (n: number, title: string) => ({
   document_id: "d", filename: "book.pdf", heading_path: [title, `Page ${n}`], start: n * 10, end: n * 10 + 9, token_count: 9, preview: "",
@@ -46,8 +46,21 @@ it("places the passages on a strip of limited length", () => {
   expect(cells.flatMap((c, i) => (c ? [[i, c.source.marker]] : []))).toEqual([[1, "c2"], [50, "c1"]]);
 });
 
-it("an answer stored before this had no reasons: its passages still show", () => {
+it("claims no reason for a summary or an older answer", () => {
   const old = { ...trace, stages: { context: { chunks: ["a"] } } } as unknown as TraceView;
-  expect(found(old).reads.map((r) => r.reason)).toEqual(["meaning"]);
+  expect(found(old).reads.map((r) => r.reason)).toEqual([null]);
   expect(strip(found(old))).toEqual([]);
+});
+
+it("a check that did not finish is not a pass", async () => {
+  const failed = { ...trace, stages: { ...trace.stages, verify: { ms: 5, claims: 2, error: "parse_error" } } } as unknown as TraceView;
+  vi.mocked(getTrace).mockResolvedValueOnce(failed);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <HowFound traceId="u" cited={new Set()} flagged={0} onOpen={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const box = await screen.findByRole("region");
+  expect(box.textContent).toContain("could not be checked");
+  expect(box.textContent).not.toContain("backed");
 });

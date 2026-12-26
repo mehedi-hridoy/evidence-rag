@@ -19,12 +19,12 @@ pdfplumber parses every character in Python.
 
 ## Decision
 
-`adapters/parsers/pdf.py` reads text and font sizes with `pypdfium2`; headings are found from them as before. The parser
+`adapters/parsers/pdf.py` reads the text with `pypdfium2`. Chapters come from the bookmarks or the printed table of contents, as before. The parser
 version is `pdf-0.4.0`. pdfplumber is removed. Parsing stays in its own process with time and memory limits.
 
 ## Measurement
 
-On 9 local PDFs it used 8 to 29 times less CPU, shared 98 to 100% of the words with the old output and found the same
+A comparison by hand (the script is not in the repository, because the files are private): on 9 local PDFs it used 8 to 29 times less CPU, shared 98 to 100% of the words with the old output and found the same
 chapters.
 
 ## Consequences (trade-offs accepted)

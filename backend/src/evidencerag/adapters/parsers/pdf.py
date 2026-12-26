@@ -148,13 +148,16 @@ _BLANK = re.compile(r"[\s\x00-\x1f\x7f\ufeff]+")
 
 def _bookmarks(pdf: pdfium.PdfDocument) -> list[tuple[int, str, int]]:
     """``(level, title, page number)`` of the PDF's bookmarks. Many PDFs have none, or broken ones:
-    they only name chapters, so a failure ends the list and never rejects the file."""
+    they only name chapters, so a broken one is left out and never rejects the file."""
     found: list[tuple[int, str, int]] = []
     try:
         for mark in islice(pdf.get_toc(), MAX_BOOKMARKS):
-            dest = mark.get_dest()
-            page = None if dest is None else dest.get_index()
-            name = _BLANK.sub(" ", nfc(mark.get_title())).strip()[:200]
+            try:
+                dest = mark.get_dest()
+                page = None if dest is None else dest.get_index()
+                name = _BLANK.sub(" ", nfc(mark.get_title())).strip()[:200]
+            except Exception:
+                continue
             if page is not None and name:
                 found.append((mark.level + 1, name, page + 1))
     except Exception:
