@@ -1,4 +1,4 @@
-"""A last sentence without a citation gets the passage that holds all its words (ADR-0073)."""
+"""A last sentence without a citation gets the passage that holds it word for word (ADR-0073)."""
 
 from uuid import UUID
 
@@ -33,14 +33,25 @@ READ = passages(
 )
 
 
-def test_the_passage_with_every_word_is_cited() -> None:
+def test_the_passage_with_these_words_is_cited() -> None:
     assert forgotten_citation("The lighthouse keeper was called Wrenfield.", READ) == "c2"
     assert forgotten_citation("বাউল গান লোকসংগীতের ধারা।", READ) == "c3"
 
 
 def test_only_the_last_sentence_counts() -> None:
-    text = "Locks have pins [c1]. The keeper was called Wrenfield."
+    text = "Locks have pins [c1]. The lighthouse keeper was called Wrenfield."
     assert forgotten_citation(text, READ) == "c2"
+
+
+def test_the_same_words_with_another_meaning_are_not_enough() -> None:
+    read = passages("Members may not borrow rare atlases.", "Room 12 opens at 9 and room 9 at 12.")
+    assert forgotten_citation("Members may borrow rare atlases.", read) is None
+    assert forgotten_citation("Room 9 opens at 12 and room 12 at 9.", read) is None
+
+
+def test_no_marker_where_it_would_stand_alone_or_break_a_table() -> None:
+    assert forgotten_citation("The lighthouse keeper was called Wrenfield.\n", READ) is None
+    assert forgotten_citation("| The lighthouse keeper | was called Wrenfield |", READ) is None
 
 
 def test_nothing_is_guessed() -> None:

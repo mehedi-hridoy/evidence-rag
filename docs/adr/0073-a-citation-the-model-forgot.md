@@ -17,13 +17,16 @@ without a citation. The reader got no source, and the sentence check flagged a c
 
 ## Decision
 
-In chat, when the last sentence of a finished answer has no citation, has at least 3 content words, and every one of its
-words (small ones such as "not" too) stands in a passage that was read, the first such passage is cited. The marker is
+In chat, when the last sentence of a finished answer has no citation, has at least 3 content words, and stands word for
+word in a passage that was read (letter case, punctuation and line breaks aside), the first such passage is cited. An
+answer that ends with a line break or a table row is left as it is. The marker is
 sent as a last piece of text. The sentence check then judges it like any other citation.
 
 ## Consequences (trade-offs accepted)
 
 - Only the last sentence: text that was already sent is never changed. An uncited sentence before it stays flagged.
 - Only wording from the file is covered, not a paraphrase.
-- The same words in another order can mean something else. The sentence check is the guard, and it is not perfect.
+- The same words can be part of a longer sentence with another meaning ("It is false that ..."). The sentence check is
+  the guard, and it is not perfect.
+- The trace does not say that code added the marker.
 - Evaluation runs are not changed, so they still measure what the model does.
