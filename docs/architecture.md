@@ -170,7 +170,7 @@ It is online at [evidencerag.vercel.app](https://evidencerag.vercel.app).
 |---|---|
 | Private space for each visitor without sign-up; shared read-only samples; every route closed unless listed | done |
 | Daily limits, small uploads, deletion after about a week | done, [#257](https://github.com/mehedi-hridoy/evidence-rag/pull/257) |
-| Optional Google login to keep a space longer | built; switched on once the site is registered at Google |
+| Optional Google login to keep a space longer | done, [#259](https://github.com/mehedi-hridoy/evidence-rag/pull/259) |
 | Free hosting: Vercel, Render, Neon and Google's Gemini | done, [deploy.md](deploy.md) |
 
 The demo sends questions and documents to Google. With the local model, they stay on your computer.
